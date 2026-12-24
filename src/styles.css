@@ -354,7 +354,7 @@ a { color: inherit; }
 .subject-delete-confirm > div:first-child span { color: #8b97a9; font-size: max(var(--text-min), calc(9px * var(--text-scale))); }
 .toast { position: fixed; z-index: 70; right: 22px; bottom: 22px; display: flex; align-items: center; gap: 8px; padding: 11px 15px; border: 1px solid #d9eee6; border-radius: 9px; color: #23755d; background: white; box-shadow: 0 10px 30px rgba(26,52,89,.15); font-size: max(var(--text-min), calc(10px * var(--text-scale))); animation: popup-bounce .42s cubic-bezier(.2,.8,.2,1) both; }
 
-.modal-backdrop { position: fixed; z-index: 60; inset: 0; display: grid; place-items: center; padding: 18px; background: rgba(17,31,56,.42); backdrop-filter: blur(3px); animation: fade-in .16s ease-out; }
+.modal-backdrop { position: fixed; z-index: 1000; inset: 0; display: grid; place-items: center; padding: 18px; background: rgba(12,20,36,.62); backdrop-filter: blur(6px); animation: fade-in .16s ease-out; }
 .modal { width: min(100%, 480px); max-height: min(90vh,760px); overflow: auto; border: 1px solid rgba(255,255,255,.8); border-radius: 13px; background: #fff; box-shadow: 0 25px 80px rgba(16,35,69,.23); animation: modal-enter .16s cubic-bezier(.2,.8,.2,1) both; }
 .modal-wide { width: min(100%, 620px); }
 .modal-head { display: flex; align-items: flex-start; justify-content: space-between; padding: 17px 19px 13px; border-bottom: 1px solid #edf0f5; }

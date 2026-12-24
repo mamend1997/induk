@@ -101,3 +101,69 @@ test("encodes Firestore update masks, deletes, and server timestamps", async () 
   assert.deepEqual(commit.writes[0].currentDocument, { exists: true });
   assert.equal("obsoleteField" in commit.writes[0].update.fields, false);
 });
+
+test("creates Auth users through the public sign-up endpoint with the target project", async (context) => {
+  const account = createServiceAccount();
+  const originalApiKey = process.env.VITE_FIREBASE_API_KEY;
+  process.env.VITE_FIREBASE_API_KEY = "test-web-api-key";
+  context.after(() => {
+    if (originalApiKey === undefined) delete process.env.VITE_FIREBASE_API_KEY;
+    else process.env.VITE_FIREBASE_API_KEY = originalApiKey;
+  });
+
+  let signUpRequest;
+  const fetchImpl = async (input, options = {}) => {
+    if (String(input) === "https://oauth2.googleapis.com/token") {
+      return response({ access_token: "test-access-token", expires_in: 3600 });
+    }
+    signUpRequest = {
+      url: String(input),
+      body: JSON.parse(options.body),
+      authorization: options.headers.Authorization,
+    };
+    return response({ localId: "new-user", email: "teacher@example.test", disabled: true });
+  };
+  const services = createFirebaseAdminServices({
+    projectId: "test-project",
+    serviceAccount: account,
+    fetchImpl,
+  });
+
+  const user = await services.auth.createUser({
+    email: "teacher@example.test",
+    password: "secure-password",
+    displayName: "Guru",
+    disabled: true,
+  });
+
+  assert.equal(signUpRequest.url, "https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=test-web-api-key");
+  assert.equal(signUpRequest.body.targetProjectId, "test-project");
+  assert.equal(signUpRequest.body.disabled, true);
+  assert.equal(signUpRequest.authorization, "Bearer test-access-token");
+  assert.deepEqual(user, {
+    uid: "new-user",
+    email: "teacher@example.test",
+    displayName: "Guru",
+    disabled: true,
+  });
+});
+
+test("identifies Auth IAM permission failures for actionable handling", async () => {
+  const account = createServiceAccount();
+  const fetchImpl = async (input) => {
+    if (String(input) === "https://oauth2.googleapis.com/token") {
+      return response({ access_token: "test-access-token", expires_in: 3600 });
+    }
+    return response({ error: { message: "INSUFFICIENT_PERMISSION" } }, 403);
+  };
+  const services = createFirebaseAdminServices({
+    projectId: "test-project",
+    serviceAccount: account,
+    fetchImpl,
+  });
+
+  await assert.rejects(
+    services.auth.getUser("existing-user"),
+    (error) => error.code === "auth/insufficient-permission" && error.status === 403,
+  );
+});

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { DeleteObjectCommand, S3Client } from "@aws-sdk/client-s3";
-import { createFirebaseAdminServices, FieldValue } from "./firebase-admin-rest.mjs";
+import { createFirebaseAdminServices, FieldValue, FirebaseRestError } from "./firebase-admin-rest.mjs";
 import { FirebaseTokenVerificationError, verifyFirebaseIdToken } from "./firebase-token.mjs";
 
 const TRASHABLE_COLLECTIONS = new Set(["siswa", "nilai", "foto", "absensi"]);
@@ -229,7 +229,7 @@ function profileForList(uid, profile, email) {
     uid,
     nama: profile.nama || "",
     role: profile.role || "",
-    email: email || profile.email || "",
+    email: email ?? profile.email ?? "",
     aktif: profile.aktif === true,
     hasFotoProfil: Boolean(profile.fotoProfilData),
   };
@@ -243,7 +243,11 @@ async function listUsers(actor) {
       let email = item.data().email || "";
       try { email = (await actor.auth.getUser(item.id)).email || email; }
       catch (error) {
-        if (error.code !== "auth/user-not-found") throw error;
+        if (error.code === "auth/insufficient-permission") {
+          console.warn("Firebase Authentication user lookup denied; using the saved profile email.");
+        } else if (error.code !== "auth/user-not-found") {
+          throw error;
+        }
       }
       return profileForList(item.id, item.data(), email);
     }));
@@ -279,6 +283,7 @@ async function createUser(body, actor) {
 
   const profile = {
     nama: values.nama,
+    email: values.email,
     role: values.role,
     aktif: values.aktif,
     kelas: "",
@@ -326,6 +331,7 @@ async function updateUser(body, actor) {
 
   const changes = {
     nama: values.nama,
+    email: values.email,
     role: values.role,
     aktif: values.aktif,
     updatedAt: FieldValue.serverTimestamp(),
@@ -678,9 +684,22 @@ export default async function adminHandler(request) {
     }
   } catch (error) {
     if (error instanceof RequestError) return jsonResponse(error.status, { error: error.message });
+    if (error instanceof FirebaseRestError && error.code === "auth/insufficient-permission") {
+      return jsonResponse(403, { error: "Service account Cloudflare belum memiliki izin Firebase Authentication. Berikan peran Firebase Authentication Admin (roles/firebaseauth.admin) pada service account." });
+    }
+    if (error instanceof FirebaseRestError && error.code === "firestore/insufficient-permission") {
+      return jsonResponse(403, { error: "Service account Cloudflare belum memiliki izin Firestore. Berikan peran Cloud Datastore User (roles/datastore.user) pada service account." });
+    }
+    if (error instanceof FirebaseRestError && error.code === "auth/api-key-not-configured") {
+      return jsonResponse(503, { error: error.message });
+    }
     if (error.code === "auth/email-already-exists") return jsonResponse(409, { error: "Email tersebut sudah digunakan." });
     if (error.code === "auth/user-not-found") return jsonResponse(404, { error: "Pengguna Firebase Authentication tidak ditemukan." });
-    console.error("School administrator request failed", error);
+    console.error("School administrator request failed", {
+      code: error?.code || "",
+      status: error?.status || 0,
+      message: error?.message || String(error),
+    });
     return jsonResponse(500, { error: "Permintaan administrator gagal. Periksa konfigurasi Firebase Admin dan izin service account." });
   }
 }

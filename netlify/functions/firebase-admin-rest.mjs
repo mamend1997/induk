@@ -41,12 +41,15 @@ class TimestampValue {
 
 let cachedAccessToken;
 
-function normalizeGoogleError(status, payload) {
+function normalizeGoogleError(status, payload, service = "firebase") {
   const message = payload?.error?.message || `Google API request failed (${status}).`;
   const normalized = message.toUpperCase();
   if (normalized.includes("EMAIL_EXISTS")) return new FirebaseRestError(409, "auth/email-already-exists", message);
   if (normalized.includes("INVALID_PASSWORD")) return new FirebaseRestError(400, "auth/invalid-password", message);
   if (normalized.includes("USER_NOT_FOUND")) return new FirebaseRestError(404, "auth/user-not-found", message);
+  if (status === 403 || normalized.includes("INSUFFICIENT_PERMISSION") || normalized.includes("PERMISSION_DENIED")) {
+    return new FirebaseRestError(403, `${service}/insufficient-permission`, message);
+  }
   return new FirebaseRestError(status, payload?.error?.status || "firebase/rest-error", message);
 }
 
@@ -274,7 +277,7 @@ class FirestoreRest {
       throw new FirebaseRestError(503, "firebase/network-error", `Tidak dapat menghubungi Firebase: ${error.message}`);
     }
     const payload = response.status === 204 ? {} : await responseJson(response);
-    if (!response.ok) throw normalizeGoogleError(response.status, payload);
+    if (!response.ok) throw normalizeGoogleError(response.status, payload, "firestore");
     return payload;
   }
 
@@ -428,21 +431,29 @@ class FirebaseAuthRest {
 
   async request(action, body) {
     const token = await getAccessToken(this.serviceAccount, this.fetchImpl);
+    const apiKey = process.env.VITE_FIREBASE_API_KEY;
+    const isSignUp = action === "signUp";
+    if (isSignUp && !apiKey) {
+      throw new FirebaseRestError(503, "auth/api-key-not-configured", "VITE_FIREBASE_API_KEY belum diatur untuk pengelolaan pengguna.");
+    }
+    const url = isSignUp
+      ? `${IDENTITY_API}/accounts:signUp?key=${encodeURIComponent(apiKey)}`
+      : `${IDENTITY_API}/projects/${encodeURIComponent(this.projectId)}/accounts:${action}`;
     let response;
     try {
-      response = await this.fetchImpl.call(globalThis, `${IDENTITY_API}/projects/${encodeURIComponent(this.projectId)}/accounts:${action}`, {
+      response = await this.fetchImpl.call(globalThis, url, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${token}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify(body),
+        body: JSON.stringify(isSignUp ? { ...body, targetProjectId: this.projectId } : body),
       });
     } catch (error) {
       throw new FirebaseRestError(503, "auth/network-error", `Tidak dapat menghubungi Firebase Authentication: ${error.message}`);
     }
     const payload = await responseJson(response);
-    if (!response.ok) throw normalizeGoogleError(response.status, payload);
+    if (!response.ok) throw normalizeGoogleError(response.status, payload, "auth");
     return payload;
   }
 
@@ -463,19 +474,15 @@ class FirebaseAuthRest {
       email,
       password,
       displayName,
+      disabled,
       returnSecureToken: false,
     });
-    const user = {
+    return {
       uid: result.localId,
       email: result.email || email,
       displayName: result.displayName || displayName,
-      disabled: false,
+      disabled: result.disabled === true || disabled === true,
     };
-    if (disabled) {
-      await this.updateUser(user.uid, { disabled: true });
-      user.disabled = true;
-    }
-    return user;
   }
 
   async updateUser(uid, changes) {

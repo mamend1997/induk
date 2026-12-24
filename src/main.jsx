@@ -198,13 +198,14 @@ function Modal({ title, onClose, children, wide = false }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
-  return (
+  return createPortal(
     <div className="modal-backdrop">
       <section className={`modal ${wide ? "modal-wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
         <header className="modal-head"><div><h2>{title}</h2></div><button className="icon-btn" onClick={onClose} aria-label="Tutup"><X size={19} /></button></header>
         {children}
       </section>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
