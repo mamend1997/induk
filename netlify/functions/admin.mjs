@@ -4,6 +4,7 @@ import { cert, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { getStorage } from "firebase-admin/storage";
+import { FirebaseTokenVerificationError, verifyFirebaseIdToken } from "./firebase-token.mjs";
 
 const ADMIN_APP_NAME = "netlify-school-admin";
 const TRASHABLE_COLLECTIONS = new Set(["siswa", "nilai", "foto", "absensi"]);
@@ -52,7 +53,7 @@ function getAdminServices() {
       projectId,
       storageBucket: process.env.VITE_FIREBASE_STORAGE_BUCKET || undefined,
     }, ADMIN_APP_NAME);
-  adminServices = { app, auth: getAuth(app), db: getFirestore(app) };
+  adminServices = { app, auth: getAuth(app), db: getFirestore(app), projectId };
   return adminServices;
 }
 
@@ -66,7 +67,7 @@ function readBearerToken(request) {
 async function requireStaff(request) {
   const services = getAdminServices();
   let identity;
-  try { identity = await services.auth.verifyIdToken(readBearerToken(request)); }
+  try { identity = await verifyFirebaseIdToken(readBearerToken(request), services.projectId); }
   catch (error) {
     if (error instanceof RequestError) throw error;
     console.error("Firebase ID token verification failed", {
@@ -74,6 +75,9 @@ async function requireStaff(request) {
       name: error?.name || "",
       message: error?.message || String(error),
     });
+    if (error instanceof FirebaseTokenVerificationError && error.status === 503) {
+      throw new RequestError(503, "Layanan verifikasi Firebase sementara tidak tersedia. Coba lagi sebentar.");
+    }
     throw new RequestError(401, "Sesi Firebase tidak valid atau sudah berakhir. Silakan masuk kembali.");
   }
   const profileSnapshot = await services.db.collection("users").doc(identity.uid).get();

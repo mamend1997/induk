@@ -3,7 +3,7 @@ import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectComm
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { cert, getApps, initializeApp } from "firebase-admin/app";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
-import { getAuth } from "firebase-admin/auth";
+import { FirebaseTokenVerificationError, verifyFirebaseIdToken } from "./firebase-token.mjs";
 
 const ADMIN_APP_NAME = "netlify-photo-storage";
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
@@ -46,7 +46,7 @@ function getAdminServices() {
 
   const app = getApps().find((item) => item.name === ADMIN_APP_NAME)
     || initializeApp({ credential: cert(serviceAccount), projectId }, ADMIN_APP_NAME);
-  adminServices = { auth: getAuth(app), db: getFirestore(app) };
+  adminServices = { db: getFirestore(app), projectId };
   return adminServices;
 }
 
@@ -76,9 +76,9 @@ function readBearerToken(request) {
 }
 
 async function requireActiveStaff(request) {
-  const { auth, db } = getAdminServices();
+  const { db, projectId } = getAdminServices();
   let identity;
-  try { identity = await auth.verifyIdToken(readBearerToken(request)); }
+  try { identity = await verifyFirebaseIdToken(readBearerToken(request), projectId); }
   catch (error) {
     if (error instanceof RequestError) throw error;
     console.error("Firebase ID token verification failed", {
@@ -86,6 +86,9 @@ async function requireActiveStaff(request) {
       name: error?.name || "",
       message: error?.message || String(error),
     });
+    if (error instanceof FirebaseTokenVerificationError && error.status === 503) {
+      throw new RequestError(503, "Layanan verifikasi Firebase sementara tidak tersedia. Coba lagi sebentar.");
+    }
     throw new RequestError(401, "Sesi Firebase tidak valid atau sudah berakhir. Silakan masuk kembali.");
   }
   const profile = await db.collection("users").doc(identity.uid).get();
