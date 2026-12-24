@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import {
@@ -27,7 +27,7 @@ import {
   getAvailableYears, recordBelongsToStudent, resolveStudentForRecord, formatDateId, semesterDraftScore,
   semesterPrimaryRecord, semesterSubjectAverage,
 } from "./data";
-import { encodeCsv, parseStudentCsv, STUDENT_HEADERS } from "./csv";
+import { STUDENT_HEADERS } from "./csv";
 import "./styles.css";
 
 ChartJS.register(ArcElement, BarElement, CategoryScale, LinearScale, Tooltip, Legend, ChartDataLabels);
@@ -40,7 +40,6 @@ const WEEKDAY_NAMES = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
 const NAV_ITEMS = [
   ["dashboard", "Dashboard", LayoutDashboard],
   ["siswa", "Data Siswa", Users],
-  ["tahun", "Tahun Pelajaran", CalendarDays],
   ["absensi", "Absensi", CalendarDays],
   ["buku", "Buku Induk", BookOpen],
   ["nilai", "Nilai Semester", ClipboardList],
@@ -51,7 +50,7 @@ const NAV_ITEMS = [
 const COLORS = ["#2563eb", "#10b981", "#f59e0b", "#8b5cf6", "#06b6d4"];
 const emptyData = { siswa: [], nilai: [], foto: [], absensi: [] };
 const DATA_COLLECTIONS = Object.keys(emptyData);
-const MANAGEMENT_SNAPSHOTS = ["kelas", "tahun_pelajaran", "tahunAktif"];
+const MANAGEMENT_SNAPSHOTS = ["kelas", "tahun_pelajaran", "mata_pelajaran", "tahunAktif"];
 const demoData = {
   siswa: [
     { id: "demo-student-1", nis: "9000000001", nama: "Contoh Ahmad Pratama", kelas: "VI A", jenis_kelamin: "Laki-laki", tempat_lahir: "Cilacap", tanggal_lahir: "2014-08-12", nama_wali: "Budi Pratama", no_hp_wali: "0800000001" },
@@ -76,8 +75,10 @@ const formatNumber = (value) => Number(value || 0).toLocaleString("id-ID", { max
 const formatScore = (value) => Number(value || 0).toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const getError = (error) => error?.message || "Terjadi kesalahan. Silakan coba lagi.";
 const recordStudentName = (record, students) => resolveStudentForRecord(record, students)?.nama || record.siswa || "—";
-function downloadCsv(filename, rows) {
-  const url = URL.createObjectURL(new Blob([encodeCsv(rows)], { type: "text/csv;charset=utf-8" }));
+async function downloadExcel(filename, rows, sheetName) {
+  const { createExcelBuffer } = await import("./excel.js");
+  const buffer = await createExcelBuffer(rows, sheetName);
+  const url = URL.createObjectURL(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
   const link = document.createElement("a");
   link.href = url;
   link.download = filename;
@@ -503,6 +504,7 @@ function App() {
   const [data, setData] = useState(emptyData);
   const [classes, setClasses] = useState([]);
   const [academicYears, setAcademicYears] = useState([]);
+  const [subjects, setSubjects] = useState([]);
   const [activeYear, setActiveYear] = useState(DEFAULT_ACADEMIC_YEAR);
   const [year, setYear] = useState(DEFAULT_ACADEMIC_YEAR);
   const [tab, setTab] = useState("dashboard");
@@ -542,6 +544,17 @@ function App() {
   const isAdmin = profile?.role === "Admin";
   const isDemoMode = dataReady && Object.keys(dataErrors).length === 0 && isOperationalDataEmpty(data);
   const displayData = isDemoMode ? demoData : data;
+  const subjectRecords = useMemo(() => {
+    const records = new Map(SUBJECTS.map((nama) => [nama.toLocaleLowerCase(), {
+      nama, kategori: "Umum", namaGuru: "", builtIn: true,
+    }]));
+    subjects.forEach((subject) => {
+      const nama = String(subject.nama || "").trim();
+      if (nama) records.set(nama.toLocaleLowerCase(), { ...subject, nama, builtIn: false });
+    });
+    return [...records.values()];
+  }, [subjects]);
+  const subjectNames = subjectRecords.map((subject) => subject.nama);
   const activeStudent = displayData.siswa.find((student) => student.id === selectedId) || displayData.siswa[0] || null;
   const yearGrades = filterByYear(displayData.nilai, year);
   const yearPhotos = filterByYear(displayData.foto, year);
@@ -556,7 +569,7 @@ function App() {
   };
   const preventDemoMutation = () => {
     if (!isDemoMode) return false;
-    toastMessage("Contoh hanya untuk pratinjau. Contoh tidak dapat diubah; gunakan Tambah Siswa atau Impor CSV untuk mulai mengisi data nyata.");
+    toastMessage("Contoh hanya untuk pratinjau. Contoh tidak dapat diubah; gunakan Tambah Siswa atau Impor Excel untuk mulai mengisi data nyata.");
     return true;
   };
 
@@ -618,6 +631,7 @@ function App() {
       setData(emptyData);
       setClasses([]);
       setAcademicYears([]);
+      setSubjects([]);
       setActiveYear(DEFAULT_ACADEMIC_YEAR);
       setYear(DEFAULT_ACADEMIC_YEAR);
       setDataErrors({});
@@ -630,6 +644,7 @@ function App() {
     setData(emptyData);
     setClasses([]);
     setAcademicYears([]);
+    setSubjects([]);
     setActiveYear(DEFAULT_ACADEMIC_YEAR);
     setYear(DEFAULT_ACADEMIC_YEAR);
     setDataErrors({});
@@ -677,6 +692,7 @@ function App() {
     };
     subscribeManagementCollection("kelas", setClasses);
     subscribeManagementCollection("tahun_pelajaran", setAcademicYears);
+    subscribeManagementCollection("mata_pelajaran", setSubjects);
     const activeYearUnsubscribe = onSnapshot(doc(db, "konfigurasi", "tahunPelajaran"), (snapshot) => {
       if (!active) return;
       const configuredYear = snapshot.exists() ? snapshot.data().tahunAktif : DEFAULT_ACADEMIC_YEAR;
@@ -716,18 +732,19 @@ function App() {
     let imported = 0;
     try {
       assertDataSynced();
-      if (!file.name.toLowerCase().endsWith(".csv") || file.size > 5 * 1024 * 1024) {
-        throw new Error("Pilih file .csv berukuran maksimal 5 MB.");
+      if (!file.name.toLowerCase().endsWith(".xlsx") || file.size > 5 * 1024 * 1024) {
+        throw new Error("Pilih file .xlsx berukuran maksimal 5 MB.");
       }
-      const students = parseStudentCsv(await file.text());
+      const { parseStudentExcel } = await import("./excel.js");
+      const students = await parseStudentExcel(await file.arrayBuffer());
       const normalizedNis = students.map((student) => student.nis.trim().toLocaleLowerCase());
-      if (new Set(normalizedNis).size !== normalizedNis.length) throw new Error("CSV memiliki NIS duplikat.");
+      if (new Set(normalizedNis).size !== normalizedNis.length) throw new Error("File Excel memiliki NIS duplikat.");
       const existingNis = new Set(data.siswa.map((student) => String(student.nis ?? "").trim().toLocaleLowerCase()));
-      if (normalizedNis.some((nis) => existingNis.has(nis))) throw new Error("Sebagian NIS sudah ada. Perbaiki CSV atau edit siswa yang sudah tersimpan.");
+      if (normalizedNis.some((nis) => existingNis.has(nis))) throw new Error("Sebagian NIS sudah ada. Perbaiki file Excel atau edit siswa yang sudah tersimpan.");
       for (let start = 0; start < students.length; start += 30) {
         const chunk = students.slice(start, start + 30);
         const snapshot = await getDocsFromServer(query(collection(db, "siswa"), where("nis", "in", chunk.map((student) => student.nis))));
-        if (!snapshot.empty) throw new Error("Sebagian NIS pada CSV sudah ada di Firestore.");
+        if (!snapshot.empty) throw new Error("Sebagian NIS pada file Excel sudah ada di Firestore.");
       }
       for (let start = 0; start < students.length; start += 450) {
         const batch = writeBatch(db);
@@ -746,6 +763,32 @@ function App() {
       toastMessage(`${imported} siswa berhasil diimpor.`);
     } catch (error) {
       toastMessage(imported ? `${imported} siswa sudah tersimpan; impor berhenti: ${getError(error)}` : getError(error));
+    } finally { setBusy(false); }
+  };
+  const addSubject = async (values) => {
+    setBusy(true);
+    try {
+      assertDataSynced();
+      const nama = String(values.nama || "").trim();
+      const kategori = String(values.kategori || "");
+      const namaGuru = String(values.namaGuru || "").trim();
+      const namaNormalisasi = nama.toLocaleLowerCase();
+      if (!nama || !namaGuru || !["Umum", "Mulok"].includes(kategori)) {
+        throw new Error("Nama mata pelajaran, kategori, dan nama guru wajib diisi.");
+      }
+      if (subjectRecords.some((subject) => subject.nama.toLocaleLowerCase() === namaNormalisasi)) {
+        throw new Error("Mata pelajaran tersebut sudah terdaftar.");
+      }
+      const duplicate = await getDocsFromServer(query(collection(db, "mata_pelajaran"), where("namaNormalisasi", "==", namaNormalisasi)));
+      if (!duplicate.empty) throw new Error("Mata pelajaran tersebut sudah terdaftar.");
+      await addDoc(collection(db, "mata_pelajaran"), {
+        nama, namaNormalisasi, kategori, namaGuru, createdAt: serverTimestamp(), createdBy: user.uid,
+      });
+      toastMessage("Mata pelajaran berhasil ditambahkan.");
+      return true;
+    } catch (error) {
+      toastMessage(getError(error));
+      return false;
     } finally { setBusy(false); }
   };
   const saveClass = async (values) => {
@@ -1048,22 +1091,23 @@ function App() {
     setBusy(true);
     try {
       assertDataSynced();
-      if (scores.length !== SUBJECTS.length || scores.some((score) => String(score ?? "").trim() === ""
+      if (scores.length !== subjectRecords.length || scores.some((score) => String(score ?? "").trim() === ""
         || String(score).endsWith(".") || !isValidScoreInput(score, 2))) {
         throw new Error("Semua nilai harus berupa angka antara 0 dan 100.");
       }
       const current = filterByYear(data.nilai, year).filter((item) => recordBelongsToStudent(item, student, data.siswa)
         && item.semester?.startsWith(semester)
       );
-      const rows = SUBJECTS.map((subject, index) => {
-        const primaryRecords = current.filter((item) => item.mata_pelajaran === subject
+      const rows = subjectRecords.map((subject, index) => {
+        const primaryRecords = current.filter((item) => item.mata_pelajaran === subject.nama
           && (!item.jenis_nilai || item.jenis_nilai === "Ujian Semester"));
-        if (primaryRecords.length > 1) throw new Error(`Terdapat beberapa nilai Ujian Semester untuk ${subject}. Hapus atau gabungkan duplikat sebelum menyimpan rekap.`);
+        if (primaryRecords.length > 1) throw new Error(`Terdapat beberapa nilai Ujian Semester untuk ${subject.nama}. Hapus atau gabungkan duplikat sebelum menyimpan rekap.`);
         const existing = primaryRecords[0] || null;
         return {
           id: existing?.id,
           studentId: student.id,
-          mata_pelajaran: subject,
+          mata_pelajaran: subject.nama,
+          ...(subject.id ? { mataPelajaranId: subject.id } : {}),
           jenis_nilai: existing?.jenis_nilai || "Ujian Semester",
           nilai: Number(scores[index]),
           semester: makeSemester(semester.slice(-1), year),
@@ -1102,7 +1146,6 @@ function App() {
   if (!user || !profile) return <Login onLogin={handleLogin} busy={loginBusy} error={loginError} />;
   if (!dataReady) return <LoadingSkeleton label="Menyinkronkan data Firestore..." />;
 
-  const title = NAV_ITEMS.find(([key]) => key === tab)?.[1] || "Dashboard";
   const openStudent = (student = null) => {
     if (isDemoMode && student && preventDemoMutation()) return;
     setModal({ type: "student", record: student });
@@ -1121,6 +1164,7 @@ function App() {
     }
   };
   const openClasses = () => setModal({ type: "classes" });
+  const openSubjects = () => setModal({ type: "subjects" });
   const openAcademicYear = () => setModal({ type: "academic-year" });
   const openDelete = (name, record, label) => { if (!preventDemoMutation()) setModal({ type: "confirm", name, record, label }); };
   const teacherName = profile.nama || "Guru";
@@ -1148,43 +1192,50 @@ function App() {
     {sidebarOpen && <button className="sidebar-scrim" type="button" onClick={() => setSidebarOpen(false)} aria-label="Tutup menu" />}
     <aside id="app-sidebar" className={`sidebar ${sidebarOpen ? "sidebar-open" : ""}`} aria-label="Navigasi utama">
       <div className="sidebar-brand"><img src="/assets/school-crest.svg" alt="" /><b>{SCHOOL.toUpperCase()}</b><button className="mobile-close icon-btn" type="button" onClick={() => setSidebarOpen(false)} aria-label="Tutup menu"><X size={18} /></button></div>
-      <nav className="side-nav">{NAV_ITEMS.map(([key, name, Icon]) => <button key={key} type="button" className={`nav-link ${tab === key ? "active" : ""}`} aria-current={tab === key ? "page" : undefined} onClick={() => { setTab(key); setSidebarOpen(false); }}><Icon size={17} strokeWidth={1.8} aria-hidden="true" /><span>{name}</span>{key === "dashboard" && tab === key && <i />}</button>)}</nav>
+      <nav className="side-nav">{NAV_ITEMS.map(([key, name, Icon]) => {
+        const selected = tab === key || (key === "siswa" && tab === "tahun");
+        return <button key={key} type="button" className={`nav-link ${selected ? "active" : ""}`} aria-current={selected ? "page" : undefined} onClick={() => { setTab(key); setSidebarOpen(false); }}><Icon size={17} strokeWidth={1.8} aria-hidden="true" /><span>{name}</span>{key === "dashboard" && selected && <i />}</button>;
+      })}</nav>
     </aside>
     <main className="main-panel">{header}<div className="page-content"><div className="module-transition" key={tab}>
       {isDemoMode && <div className="demo-notice" role="status"><Info size={16} /><span>Mode pratinjau: data contoh tidak dikirim ke Firestore. Tambah atau impor siswa untuk mulai memakai data nyata.</span></div>}
       {loadError && <div className="inline-error">{loadError}<button onClick={() => setDataSyncAttempt((attempt) => attempt + 1)}>Coba lagi</button></div>}
-      {tab === "dashboard" && <Dashboard data={displayData} year={year} classCount={classCount} student={activeStudent} teacherName={teacherName} setSelectedId={setSelectedId} onStudent={() => setTab("siswa")} onGrade={openGrade} onSemester={openSemesterEditor} onViewSemester={openSemesterView} onDeleteSemester={openSemesterDelete} onPhoto={openPhoto} onTab={setTab} onDelete={openDelete} isAdmin={isAdmin} />}
-      {tab === "siswa" && <StudentsPage students={displayData.siswa} busy={busy} onImport={importStudents} onClasses={openClasses} onAdd={() => openStudent()} onEdit={openStudent} onDelete={(record) => openDelete("siswa", record, record.nama)} isAdmin={isAdmin} />}
+      {tab === "dashboard" && <Dashboard data={displayData} subjects={subjectRecords} year={year} classCount={classCount} student={activeStudent} teacherName={teacherName} setSelectedId={setSelectedId} onStudent={() => setTab("siswa")} onGrade={openGrade} onSemester={openSemesterEditor} onViewSemester={openSemesterView} onDeleteSemester={openSemesterDelete} onPhoto={openPhoto} onTab={setTab} onDelete={openDelete} isAdmin={isAdmin} />}
+      {tab === "siswa" && <StudentsPage students={displayData.siswa} busy={busy} onImport={importStudents} onAcademicYears={() => setTab("tahun")} onClasses={openClasses} onAdd={() => openStudent()} onEdit={openStudent} onDelete={(record) => openDelete("siswa", record, record.nama)} isAdmin={isAdmin} />}
       {tab === "tahun" && <AcademicYearsPage years={availableYears} registeredYears={academicYears} activeYear={activeYear} onAdd={openAcademicYear} onEdit={(record) => setModal({ type: "academic-year", record })} onActivate={activateAcademicYear} busy={busy} />}
       {tab === "absensi" && <AttendancePage students={displayData.siswa} records={displayData.absensi} onAdd={() => openAttendance()} onEdit={openAttendance} onDelete={(record) => openDelete("absensi", record, `absensi ${record.siswa || "siswa"} tanggal ${record.tanggal || "—"}`)} isAdmin={isAdmin} />}
       {tab === "buku" && <BookPage students={displayData.siswa} selected={activeStudent} setSelectedId={setSelectedId} grades={yearGrades} photos={yearPhotos} onEdit={openStudent} />}
-      {tab === "nilai" && <GradesPage students={displayData.siswa} grades={yearGrades} year={year} onAdd={() => openGrade()} onEdit={openGrade} onDelete={(record) => openDelete("nilai", record, `${record.mata_pelajaran} · ${resolveStudentForRecord(record, displayData.siswa)?.nama || record.siswa || "siswa"}`)} isAdmin={isAdmin} />}
+      {tab === "nilai" && <GradesPage students={displayData.siswa} grades={yearGrades} year={year} onAdd={() => openGrade()} onSubjects={openSubjects} onEdit={openGrade} onDelete={(record) => openDelete("nilai", record, `${record.mata_pelajaran} · ${resolveStudentForRecord(record, displayData.siswa)?.nama || record.siswa || "siswa"}`)} isAdmin={isAdmin} />}
       {tab === "foto" && <PhotosPage students={displayData.siswa} photos={yearPhotos} onManageStudents={() => setTab("siswa")} onDelete={(record) => openDelete("foto", record, `foto ${resolveStudentForRecord(record, displayData.siswa)?.nama || record.siswa || "siswa"}`)} isAdmin={isAdmin} />}
-      {tab === "laporan" && <ReportsPage students={displayData.siswa} grades={yearGrades} year={year} onExport={() => {
+      {tab === "laporan" && <ReportsPage students={displayData.siswa} subjects={subjectNames} grades={yearGrades} year={year} onExport={async () => {
         const rows = [["No", "NIS", "Nama Siswa", "Kelas", "Jumlah Nilai", "Rata-rata", "Keterangan"]];
-        buildStudentReports(displayData.siswa, yearGrades, SUBJECTS).forEach((student, index) => rows.push([
+        buildStudentReports(displayData.siswa, yearGrades, subjectNames).forEach((student, index) => rows.push([
           index + 1, student.nis || "", student.nama, student.kelas || "", student.jumlahNilai,
           student.nilaiRata === undefined ? "" : formatNumber(student.nilaiRata),
           student.nilaiRata === undefined ? "Belum ada nilai" : student.nilaiRata >= 75 ? "Tuntas" : "Perlu pendampingan",
         ]));
-        downloadCsv(`laporan-${year.replace("/", "-")}.csv`, rows);
+        try { await downloadExcel(`laporan-${year.replace("/", "-")}.xlsx`, rows, "Laporan Akademik"); }
+        catch (error) { toastMessage(`Ekspor Excel gagal: ${getError(error)}`); }
       }} />}
       {tab === "pengaturan" && <SettingsPage profile={profile} user={user} onLogout={logout} />}
     </div></div><footer className="app-footer"><span><Info size={15} /> Buku Induk Digital v1.0&nbsp; | &nbsp;{SCHOOL}</span></footer></main>
     <Toast message={toast} />
     {modal?.type === "student" && <StudentModal record={modal.record} classes={classes} year={year} focusPhoto={modal.focusPhoto} busy={busy} onClose={() => setModal(null)} onSave={(values, photos) => saveRecord("siswa", modal.record?.id, values, photos)} />}
     {modal?.type === "classes" && <ClassesModal classes={classes} busy={busy} onClose={() => setModal(null)} onSave={saveClass} />}
+    {modal?.type === "subjects" && <SubjectsModal subjects={subjectRecords} busy={busy} onClose={() => setModal(null)} onSave={addSubject} />}
     {modal?.type === "academic-year" && <AcademicYearModal key={modal.record?.id || "new"} record={modal.record} years={academicYears} busy={busy} onClose={() => setModal(null)} onSave={(values, activate) => modal.record ? updateAcademicYear(modal.record, values) : addAcademicYear(values, activate)} />}
     {modal?.type === "attendance" && <AttendanceModal record={modal.record} students={displayData.siswa} busy={busy} onClose={() => setModal(null)} onSave={(values) => saveRecord("absensi", modal.record?.id, values)} />}
-    {modal?.type === "grade" && <GradeModal record={modal.record} students={displayData.siswa} year={year} busy={busy} onClose={() => setModal(null)} onSave={(values) => saveRecord("nilai", modal.record?.id, values)} />}
-    {modal?.type === "semester" && <SemesterModal student={modal.student} semester={modal.semester} rows={modal.rows} busy={busy} onClose={() => setModal(null)} onSave={saveSemester} />}
-    {modal?.type === "semester-view" && <SemesterViewModal student={modal.student} semester={modal.semester} rows={modal.rows} onClose={() => setModal(null)} />}
+    {modal?.type === "grade" && <GradeModal record={modal.record} students={displayData.siswa} subjects={subjectRecords} year={year} busy={busy} onClose={() => setModal(null)} onSave={(values) => saveRecord("nilai", modal.record?.id, values)} />}
+    {modal?.type === "semester" && <SemesterModal student={modal.student} subjects={subjectRecords} semester={modal.semester} rows={modal.rows} busy={busy} onClose={() => setModal(null)} onSave={saveSemester} />}
+    {modal?.type === "semester-view" && <SemesterViewModal student={modal.student} subjects={subjectRecords} semester={modal.semester} rows={modal.rows} onClose={() => setModal(null)} />}
     {modal?.type === "confirm" && <ConfirmModal title="Hapus data?" text={`Anda akan menghapus ${modal.label}. Tindakan ini tidak dapat dibatalkan.`} onCancel={() => setModal(null)} onConfirm={() => removeRecord(modal.name, modal.record)} busy={busy} />}
     {modal?.type === "confirm-semester" && <ConfirmModal title="Hapus nilai semester?" text={`Semua nilai ${modal.semester} untuk ${activeStudent?.nama} akan dihapus.`} onCancel={() => setModal(null)} onConfirm={() => removeSemester(modal.rows)} busy={busy} />}
   </div>;
 }
 
-function Dashboard({ data, year, classCount, student, teacherName, setSelectedId, onStudent, onGrade, onSemester, onViewSemester, onDeleteSemester, onPhoto, onTab, isAdmin }) {
+function Dashboard({ data, subjects, year, classCount, student, teacherName, setSelectedId, onStudent, onGrade, onSemester, onViewSemester, onDeleteSemester, onPhoto, onTab, isAdmin }) {
+  const subjectNames = subjects.map((subject) => subject.nama);
+  const subjectColor = (name) => COLORS[Math.max(0, subjectNames.indexOf(name)) % COLORS.length];
   const grades = filterByYear(data.nilai, year);
   const photos = filterByYear(data.foto, year);
   const resolveStudent = createStudentResolver(data.siswa);
@@ -1193,7 +1244,7 @@ function Dashboard({ data, year, classCount, student, teacherName, setSelectedId
   const photoStudentCount = new Set(photos.map((item) => resolveStudentForRecord(item, data.siswa)?.id).filter(Boolean)).size;
   const photoRate = data.siswa.length ? Math.min(100, Math.round(photoStudentCount / data.siswa.length * 100)) : 0;
   const selectedGrades = grades.filter((item) => resolveStudent(item)?.id === student?.id);
-  const subjectAverages = SUBJECTS.map((subject) => {
+  const subjectAverages = subjectNames.map((subject) => {
     const scores = selectedGrades.filter((item) => item.mata_pelajaran === subject).map((item) => item.nilai);
     return { subject, scores, value: average(scores) };
   }).filter((item) => item.scores.length > 0);
@@ -1202,7 +1253,7 @@ function Dashboard({ data, year, classCount, student, teacherName, setSelectedId
   const terms = ["Semester 1", "Semester 2"];
   const semesterData = terms.map((semester) => {
     const records = selectedGrades.filter((item) => item.semester?.startsWith(semester));
-    const scores = SUBJECTS.map((subject) => {
+    const scores = subjectNames.map((subject) => {
       const subjectScores = records.filter((item) => item.mata_pelajaran === subject).map((item) => item.nilai);
       return subjectScores.length ? average(subjectScores) : undefined;
     });
@@ -1210,7 +1261,7 @@ function Dashboard({ data, year, classCount, student, teacherName, setSelectedId
     const calculated = availableScores.length ? average(availableScores) : undefined;
     return { semester, records, scores, average: calculated };
   });
-  const chartSubjects = SUBJECTS.map((subject) => ({
+  const chartSubjects = subjectNames.map((subject) => ({
     subject,
     first: semesterSubjectAverage(selectedGrades, subject, "Semester 1"),
     second: semesterSubjectAverage(selectedGrades, subject, "Semester 2"),
@@ -1221,7 +1272,7 @@ function Dashboard({ data, year, classCount, student, teacherName, setSelectedId
     labels: subjectAverages.map((item) => item.subject),
     datasets: [{
       data: subjectAverages.map((item) => item.value),
-      backgroundColor: subjectAverages.map((item) => COLORS[SUBJECTS.indexOf(item.subject)]),
+      backgroundColor: subjectAverages.map((item) => subjectColor(item.subject)),
       borderWidth: 0,
       hoverOffset: 3,
     }],
@@ -1245,7 +1296,7 @@ function Dashboard({ data, year, classCount, student, teacherName, setSelectedId
     categoryPercentage: .68,
   };
   const barData = {
-    labels: SUBJECTS.map((subject) => subject.replace("Bahasa ", "B. ")),
+    labels: subjectNames.map((subject) => subject.replace("Bahasa ", "B. ")),
     datasets: chartRange === "Semester 1" ? [semesterOneDataset] : chartRange === "Semester 2" ? [semesterTwoDataset] : [semesterOneDataset, semesterTwoDataset],
   };
   const doughnutOptions = {
@@ -1294,7 +1345,7 @@ function Dashboard({ data, year, classCount, student, teacherName, setSelectedId
       </article>
       <article className="panel grade-summary-panel">
         <PanelHeading icon={BarChart3} title="Rekap Nilai Rata-Rata" />
-        {subjectAverages.length ? <div className="donut-wrap"><div className="donut"><Doughnut data={doughnutData} options={doughnutOptions} /><div className="donut-hole"><b>{formatScore(overall)}</b><span className="excellent-label">Rata-rata nilai</span></div></div><div className="legend-list">{subjectAverages.map((item) => <div className="legend-row" key={item.subject}><i style={{ background: COLORS[SUBJECTS.indexOf(item.subject)] }} /><span>{item.subject}</span><b>{formatScore(item.value)}</b></div>)}</div></div> : <EmptyState text="Nilai untuk tahun pelajaran ini belum tersedia." action="+ Input Nilai" onClick={onGrade} />}
+        {subjectAverages.length ? <div className="donut-wrap"><div className="donut"><Doughnut data={doughnutData} options={doughnutOptions} /><div className="donut-hole"><b>{formatScore(overall)}</b><span className="excellent-label">Rata-rata nilai</span></div></div><div className="legend-list">{subjectAverages.map((item) => <div className="legend-row" key={item.subject}><i style={{ background: subjectColor(item.subject) }} /><span>{item.subject}</span><b>{formatScore(item.value)}</b></div>)}</div></div> : <EmptyState text="Nilai untuk tahun pelajaran ini belum tersedia." action="+ Input Nilai" onClick={onGrade} />}
       </article>
       <article className="panel photo-panel">
         <PanelHeading icon={Album} title="Foto Semester" trailing={<button className="text-link compact-link" onClick={() => onTab("foto")}>Lihat Semua <ArrowRight size={12} /></button>} />
@@ -1308,7 +1359,7 @@ function Dashboard({ data, year, classCount, student, teacherName, setSelectedId
     <section className="dashboard-lower">
       <article className="panel semester-table-panel">
         <PanelHeading icon={ClipboardList} title="Data Nilai per Semester" trailing={<button className="text-link" onClick={() => onTab("nilai")}>Kelola Nilai <ArrowRight size={13} /></button>} />
-        <div className="table-scroll"><table className="data-table semester-data-table"><thead><tr><th>Semester</th>{SUBJECTS.map((subject) => <th key={subject}>{subject}</th>)}<th>Rata-Rata</th><th>Aksi</th></tr></thead><tbody>{semesterData.map((item) => <tr key={item.semester}><td className="term-cell">{item.semester}<small>({year})</small></td>{item.scores.map((score, index) => <td key={SUBJECTS[index]}>{score === undefined ? "—" : formatScore(score)}</td>)}<td><span className="score-pill">{item.average === undefined ? "—" : formatScore(item.average)}</span></td><td><div className="row-actions"><button className="row-icon" title="Lihat nilai semester" onClick={() => onViewSemester(item.semester, item.records)}><Eye size={13} /></button><button className="row-icon" title="Edit nilai semester" onClick={() => onSemester(item.semester, item.records)}><Pencil size={13} /></button><button className="row-icon danger-icon" title="Hapus nilai semester" disabled={!isAdmin || !item.records.length} onClick={() => isAdmin && item.records.length && onDeleteSemester(item.semester, item.records)}><Trash2 size={13} /></button></div></td></tr>)}</tbody></table></div>
+        <div className="table-scroll"><table className="data-table semester-data-table"><thead><tr><th>Semester</th>{subjectNames.map((subject) => <th key={subject}>{subject}</th>)}<th>Rata-Rata</th><th>Aksi</th></tr></thead><tbody>{semesterData.map((item) => <tr key={item.semester}><td className="term-cell">{item.semester}<small>({year})</small></td>{item.scores.map((score, index) => <td key={subjectNames[index]}>{score === undefined ? "—" : formatScore(score)}</td>)}<td><span className="score-pill">{item.average === undefined ? "—" : formatScore(item.average)}</span></td><td><div className="row-actions"><button className="row-icon" title="Lihat nilai semester" onClick={() => onViewSemester(item.semester, item.records)}><Eye size={13} /></button><button className="row-icon" title="Edit nilai semester" onClick={() => onSemester(item.semester, item.records)}><Pencil size={13} /></button><button className="row-icon danger-icon" title="Hapus nilai semester" disabled={!isAdmin || !item.records.length} onClick={() => isAdmin && item.records.length && onDeleteSemester(item.semester, item.records)}><Trash2 size={13} /></button></div></td></tr>)}</tbody></table></div>
         <button className="button button-primary add-semester-button" disabled={!student || semesterData.every((entry) => entry.records.length > 0)} onClick={() => { const next = semesterData.find((entry) => !entry.records.length)?.semester; if (next) onSemester(next, []); }}><Plus size={15} /> {semesterData.every((entry) => entry.records.length > 0) ? "Kedua semester sudah tersedia" : "Tambah Semester"}</button>
       </article>
       <article className="panel performance-panel">
@@ -1333,13 +1384,14 @@ function PageTitle({ title, action }) {
   return <div className="page-title-row"><div><h2>{title}</h2></div>{action}</div>;
 }
 
-function StudentsPage({ students, busy, onImport, onClasses, onAdd, onEdit, onDelete, isAdmin }) {
+function StudentsPage({ students, busy, onImport, onAcademicYears, onClasses, onAdd, onEdit, onDelete, isAdmin }) {
   const [search, setSearch] = useState("");
   const [classFilter, setClassFilter] = useState("Semua kelas");
   const [genderFilter, setGenderFilter] = useState("Semua jenis kelamin");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [importFile, setImportFile] = useState(null);
+  const [templateError, setTemplateError] = useState("");
   const classOptions = [...new Set(students.map((item) => item.kelas).filter(Boolean))]
     .sort((left, right) => String(left).localeCompare(String(right), "id"));
   const genderOptions = [...new Set(students.map((item) => item.jenis_kelamin).filter(Boolean))]
@@ -1348,14 +1400,14 @@ function StudentsPage({ students, busy, onImport, onClasses, onAdd, onEdit, onDe
   const filtered = students.filter((item) => `${item.nama} ${item.nis} ${item.kelas}`.toLowerCase().includes(search.toLowerCase())
     && (classFilter === "Semua kelas" || item.kelas === classFilter)
     && (genderFilter === "Semua jenis kelamin" || item.jenis_kelamin === genderFilter));
-  const importCsv = async (event) => {
+  const submitImport = async (event) => {
     event.preventDefault();
     if (!importFile) return;
     await onImport(importFile);
     setImportOpen(false);
     setImportFile(null);
   };
-  return <><PageTitle eyebrow="DATA MASTER" title="Data Siswa" description="Kelola identitas dan informasi dasar seluruh siswa." action={<div className="page-actions"><button className="button button-quiet" onClick={() => setImportOpen(true)}><Upload size={15} /> Import</button><button className="button button-quiet" onClick={onClasses}>Data Kelas</button><button className="button button-primary" onClick={onAdd}><Plus size={17} /> Tambah Siswa</button></div>} />
+  return <><PageTitle eyebrow="DATA MASTER" title="Data Siswa" description="Kelola identitas dan informasi dasar seluruh siswa." action={<div className="page-actions"><button className="button button-quiet" onClick={() => setImportOpen(true)}><Upload size={15} /> Import</button><button className="button button-quiet" onClick={onAcademicYears}><CalendarDays size={15} /> Tahun Pelajaran</button><button className="button button-quiet" onClick={onClasses}>Data Kelas</button><button className="button button-primary" onClick={onAdd}><Plus size={17} /> Tambah Siswa</button></div>} />
     <div className="panel page-panel"><div className="toolbar student-toolbar"><div className="search-field"><Search size={16} /><input placeholder="Cari nama, NIS, atau kelas..." value={search} onChange={(event) => setSearch(event.target.value)} /></div><button type="button" className={`button ${activeFilters ? "button-primary" : "button-quiet"} student-filter-toggle`} aria-expanded={filtersOpen} aria-controls="student-filter-fields" onClick={() => setFiltersOpen((open) => !open)}><Filter size={15} /> Filter{activeFilters > 0 && <span className="filter-count">{activeFilters}</span>}</button><span className="result-count">{filtered.length} siswa</span></div>
       {filtersOpen && <div id="student-filter-fields" className="student-filter-fields">
         <Field label="Kelas"><CustomSelect className="filter-select" value={classFilter} onChange={(event) => setClassFilter(event.target.value)} ariaLabel="Filter kelas" options={["Semua kelas", ...classOptions]} /></Field>
@@ -1364,9 +1416,10 @@ function StudentsPage({ students, busy, onImport, onClasses, onAdd, onEdit, onDe
       </div>}
       <div className="table-scroll"><table className="data-table full-table"><thead><tr><th>Siswa</th><th>NIS</th><th>Kelas</th><th>Jenis Kelamin</th><th>Wali Murid</th><th>No. HP Wali</th><th>Aksi</th></tr></thead><tbody>{filtered.map((student) => <tr key={student.id}><td><div className="student-cell"><div className="avatar">{student.nama?.slice(0, 1)}</div><b>{student.nama}</b></div></td><td>{student.nis || "—"}</td><td><span className="class-tag">{student.kelas || "—"}</span></td><td>{student.jenis_kelamin || "—"}</td><td>{student.nama_wali || "—"}</td><td>{student.no_hp_wali || "—"}</td><td><div className="row-actions"><button className="row-icon" title="Edit siswa" onClick={() => onEdit(student)}><Pencil size={15} /></button>{isAdmin && <button className="row-icon danger-icon" title="Hapus siswa" onClick={() => onDelete(student)}><Trash2 size={15} /></button>}</div></td></tr>)}</tbody></table>{!filtered.length && <EmptyState text={students.length ? "Tidak ada siswa yang cocok dengan pencarian atau filter." : "Belum ada data siswa."} action={!students.length ? "+ Tambah Siswa" : null} onClick={onAdd} />}</div>
     </div>
-    {importOpen && <Modal title="Import Data Siswa" onClose={() => { setImportOpen(false); setImportFile(null); }} wide><form onSubmit={importCsv}><div className="modal-body form-grid">
-      <div className="import-template-card span-two"><span>Unduh template CSV untuk menyiapkan data siswa.</span><button type="button" className="button button-quiet button-small" onClick={() => downloadCsv("template-siswa.csv", [STUDENT_HEADERS, STUDENT_HEADERS.map(() => "")])}><ArrowDownToLine size={15} /> Template CSV</button></div>
-      <Field label="Pilih file CSV" required><input className="field file-field" type="file" accept=".csv,text/csv" required onChange={(event) => setImportFile(event.target.files?.[0] || null)} /></Field>
+    {importOpen && <Modal title="Import Data Siswa" onClose={() => { setImportOpen(false); setImportFile(null); setTemplateError(""); }} wide><form onSubmit={submitImport}><div className="modal-body form-grid">
+      <div className="import-template-card span-two"><span>Unduh template Excel untuk menyiapkan data siswa.</span><button type="button" className="button button-quiet button-small" onClick={() => downloadExcel("template-siswa.xlsx", [STUDENT_HEADERS, STUDENT_HEADERS.map(() => "")], "Data Siswa").catch((error) => setTemplateError(getError(error)))}><ArrowDownToLine size={15} /> Template Excel</button></div>
+      <Field label="Pilih file Excel (.xlsx)" required><input className="field file-field" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required onChange={(event) => { setImportFile(event.target.files?.[0] || null); setTemplateError(""); }} /></Field>
+      {templateError && <p className="form-error span-two">{templateError}</p>}
     </div><footer className="modal-foot"><button type="button" className="button button-quiet" onClick={() => { setImportOpen(false); setImportFile(null); }}>Batal</button><button className="button button-primary" disabled={busy || !importFile}>{busy ? "Mengimpor..." : "Import Siswa"}</button></footer></form></Modal>}
   </>;
 }
@@ -1395,15 +1448,38 @@ function ClassesModal({ classes, busy, onClose, onSave }) {
   </Modal>;
 }
 
+function SubjectsModal({ subjects, busy, onClose, onSave }) {
+  const [adding, setAdding] = useState(false);
+  const [form, setForm] = useState({ nama: "", kategori: "", namaGuru: "" });
+  const save = async (event) => {
+    event.preventDefault();
+    if (await onSave(form)) {
+      setForm({ nama: "", kategori: "", namaGuru: "" });
+      setAdding(false);
+    }
+  };
+  const sortedSubjects = [...subjects].sort((left, right) => String(left.nama || "").localeCompare(String(right.nama || ""), "id"));
+  return <Modal title="Data Mata Pelajaran" onClose={onClose} wide>
+    <div className="modal-body">
+      {adding ? <form className="form-grid" onSubmit={save}>
+        <Field label="Nama mata pelajaran" required><input className="field" value={form.nama} onChange={(event) => setForm((current) => ({ ...current, nama: event.target.value }))} placeholder="Contoh: Bahasa Jawa" required /></Field>
+        <Field label="Kategori" required><CustomSelect className="field" value={form.kategori} onChange={(event) => setForm((current) => ({ ...current, kategori: event.target.value }))} required ariaLabel="Kategori mata pelajaran" placeholder="Pilih kategori" options={[{ value: "", label: "Pilih kategori", disabled: true }, "Umum", "Mulok"]} /></Field>
+        <Field label="Nama guru" required><input className="field" value={form.namaGuru} onChange={(event) => setForm((current) => ({ ...current, namaGuru: event.target.value }))} required /></Field>
+        <footer className="modal-foot span-two"><button type="button" className="button button-quiet" onClick={() => setAdding(false)}>Kembali</button><button className="button button-primary" disabled={busy}>{busy ? "Menyimpan..." : "Simpan Mata Pelajaran"}</button></footer>
+      </form> : <div className="table-scroll"><table className="data-table full-table"><thead><tr><th>Nama Mata Pelajaran</th><th>Kategori</th><th>Nama Guru</th></tr></thead><tbody>{sortedSubjects.map((item) => <tr key={item.id || item.nama}><td><b>{item.nama}</b>{item.builtIn && <span className="subject-source-tag">Bawaan</span>}</td><td>{item.kategori || "Umum"}</td><td>{item.namaGuru || "—"}</td></tr>)}</tbody></table>{!sortedSubjects.length && <EmptyState text="Belum ada data mata pelajaran." />}</div>}
+    </div>
+    {!adding && <footer className="modal-foot"><button type="button" className="button button-quiet" onClick={onClose}>Tutup</button><button type="button" className="button button-primary" onClick={() => setAdding(true)}><Plus size={16} /> Tambah Mata Pelajaran</button></footer>}
+  </Modal>;
+}
+
 function AcademicYearsPage({ years, registeredYears, activeYear, onAdd, onEdit, onActivate, busy }) {
-  const registered = new Set(registeredYears.map((item) => item.tahun));
   const recordByYear = new Map(registeredYears.map((item) => [item.tahun, item]));
   return <><PageTitle title="Tahun Pelajaran" action={<button className="button button-primary" onClick={onAdd}><Plus size={16} /> Tambah Tahun Pelajaran</button>} />
     <div className="panel page-panel">
       <div className="active-year-banner"><CalendarDays size={18} /><span>Tahun pelajaran aktif</span><b>{activeYear}</b></div>
-      <div className="table-scroll"><table className="data-table full-table"><thead><tr><th>Tahun Pelajaran</th><th>Mulai Tanggal</th><th>Akhir Tanggal</th><th>Status Data</th><th>Status</th><th>Aksi</th></tr></thead><tbody>{years.map((item) => {
+      <div className="table-scroll"><table className="data-table full-table"><thead><tr><th>Tahun Pelajaran</th><th>Mulai Tanggal</th><th>Akhir Tanggal</th><th>Status</th><th>Aksi</th></tr></thead><tbody>{years.map((item) => {
         const record = recordByYear.get(item);
-        return <tr key={item}><td><b>{item}</b></td><td>{record?.tanggalMulai ? formatDateId(record.tanggalMulai) : "—"}</td><td>{record?.tanggalAkhir ? formatDateId(record.tanggalAkhir) : "—"}</td><td>{registered.has(item) ? "Terdaftar" : "Ada di arsip"}</td><td><span className={`status-tag ${item === activeYear ? "status-ok" : "status-warn"}`}>{item === activeYear ? "Aktif" : "Tidak aktif"}</span></td><td><div className="row-actions">{record && <button className="row-icon" title="Edit tahun pelajaran" onClick={() => onEdit(record)}><Pencil size={15} /></button>}{item !== activeYear && <button className="button button-quiet button-small" disabled={busy} onClick={() => onActivate(item)}>Jadikan Aktif</button>}</div></td></tr>;
+        return <tr key={item}><td><b>{item}</b></td><td>{record?.tanggalMulai ? formatDateId(record.tanggalMulai) : "—"}</td><td>{record?.tanggalAkhir ? formatDateId(record.tanggalAkhir) : "—"}</td><td><span className={`status-tag ${item === activeYear ? "status-ok" : "status-warn"}`}>{item === activeYear ? "Aktif" : "Tidak aktif"}</span></td><td><div className="row-actions">{record && <button className="row-icon" title="Edit tahun pelajaran" onClick={() => onEdit(record)}><Pencil size={15} /></button>}{item !== activeYear && <button className="button button-quiet button-small" disabled={busy} onClick={() => onActivate(item)}>Jadikan Aktif</button>}</div></td></tr>;
       })}</tbody></table></div>
     </div>
   </>;
@@ -1482,13 +1558,13 @@ function BookPage({ students, selected, setSelectedId, grades, photos, onEdit })
     </div></>;
 }
 
-function GradesPage({ students, grades, year, onAdd, onEdit, onDelete, isAdmin }) {
+function GradesPage({ students, grades, year, onAdd, onSubjects, onEdit, onDelete, isAdmin }) {
   const [search, setSearch] = useState("");
   const [semester, setSemester] = useState("Semua semester");
   const resolveStudent = createStudentResolver(students);
   const filtered = grades.filter((item) => `${resolveStudent(item)?.nama || item.siswa || "—"} ${item.mata_pelajaran}`.toLowerCase().includes(search.toLowerCase()) && (semester === "Semua semester" || item.semester?.startsWith(semester)));
   const subjectAverages = aggregateGradesByStudentSubject(filtered, students);
-  return <><PageTitle eyebrow={`TAHUN PELAJARAN ${year}`} title="Nilai Semester" description="Input dan tinjau nilai mata pelajaran per siswa dan semester." action={<button className="button button-primary" onClick={onAdd}><Plus size={17} /> Input Nilai</button>} />
+  return <><PageTitle eyebrow={`TAHUN PELAJARAN ${year}`} title="Nilai Semester" description="Input dan tinjau nilai mata pelajaran per siswa dan semester." action={<div className="page-actions"><button className="button button-quiet" onClick={onSubjects}><GraduationCap size={16} /> Mata Pelajaran</button><button className="button button-primary" onClick={onAdd}><Plus size={17} /> Input Nilai</button></div>} />
     <div className="panel page-panel"><div className="toolbar"><div className="search-field"><Search size={16} /><input placeholder="Cari siswa atau mata pelajaran..." value={search} onChange={(event) => setSearch(event.target.value)} /></div><CustomSelect className="filter-select" value={semester} onChange={(event) => setSemester(event.target.value)} ariaLabel="Filter semester" options={["Semua semester", "Semester 1", "Semester 2"]} /><span className="result-count">{filtered.length} nilai</span></div>
       <div className="table-scroll"><table className="data-table full-table"><thead><tr><th>Nama Siswa</th><th>Mata Pelajaran</th><th>Jenis Nilai</th><th>Nilai</th><th>Semester</th><th>Rata-rata mapel</th><th>Aksi</th></tr></thead><tbody>{filtered.map((item) => { const ownerId = resolveStudent(item)?.id; const subjectAverage = ownerId ? subjectAverages.get(`${ownerId}\u0000${item.mata_pelajaran}`) : undefined; return <tr key={item.id}><td><b>{resolveStudent(item)?.nama || item.siswa || "—"}</b></td><td>{item.mata_pelajaran}</td><td>{item.jenis_nilai || "Ujian Semester"}</td><td><span className="score-pill">{formatNumber(item.nilai)}</span></td><td>{item.semester}</td><td>{subjectAverage === undefined ? "—" : formatNumber(subjectAverage)}</td><td><div className="row-actions"><button className="row-icon" onClick={() => onEdit(item)} title="Edit"><Pencil size={15} /></button>{isAdmin && <button className="row-icon danger-icon" onClick={() => onDelete(item)} title="Hapus"><Trash2 size={15} /></button>}</div></td></tr>; })}</tbody></table>{!filtered.length && <EmptyState text="Nilai untuk filter ini belum tersedia." action="+ Input Nilai" onClick={onAdd} />}</div>
     </div></>;
@@ -1503,11 +1579,11 @@ function PhotosPage({ students, photos, onManageStudents, onDelete, isAdmin }) {
     </div></>;
 }
 
-function ReportsPage({ students, grades, year, onExport }) {
-  const report = buildStudentReports(students, grades, SUBJECTS);
-  return <><PageTitle eyebrow="REKAPITULASI" title="Laporan Akademik" description={`Ringkasan capaian siswa tahun pelajaran ${year}.`} action={<div className="page-actions"><button className="button button-quiet" onClick={onExport}><ArrowDownToLine size={16} /> Ekspor CSV</button><button className="button button-primary" onClick={() => window.print()}><ArrowDownToLine size={16} /> Cetak / Simpan PDF</button></div>} />
+function ReportsPage({ students, subjects, grades, year, onExport }) {
+  const report = buildStudentReports(students, grades, subjects);
+  return <><PageTitle eyebrow="REKAPITULASI" title="Laporan Akademik" description={`Ringkasan capaian siswa tahun pelajaran ${year}.`} action={<div className="page-actions"><button className="button button-quiet" onClick={onExport}><ArrowDownToLine size={16} /> Ekspor Excel</button><button className="button button-primary" onClick={() => window.print()}><ArrowDownToLine size={16} /> Cetak / Simpan PDF</button></div>} />
     <div className="report-stats"><div className="panel report-stat"><span>Total siswa</span><b>{students.length}</b><small>Peserta didik terdaftar</small></div><div className="panel report-stat"><span>Rata-rata sekolah</span><b>{formatNumber(average(report.filter((item) => item.nilaiRata !== undefined).map((item) => item.nilaiRata)))}</b><small>Dari nilai yang tersedia</small></div><div className="panel report-stat"><span>Data nilai masuk</span><b>{grades.length}</b><small>Nilai semester tercatat</small></div></div>
-    <div className="panel page-panel print-panel"><PanelHeading title="Rekap Nilai Siswa" subtitle={`${SCHOOL} · ${year}`} /><div className="table-scroll"><table className="data-table full-table"><thead><tr><th>No.</th><th>NIS</th><th>Nama Siswa</th><th>Kelas</th><th>Jumlah Nilai</th><th>Rata-rata</th><th>Keterangan</th></tr></thead><tbody>{report.map((item, index) => <tr key={item.id}><td>{index + 1}</td><td>{item.nis || "—"}</td><td><b>{item.nama}</b></td><td>{item.kelas || "—"}</td><td>{item.jumlahNilai}</td><td><span className="score-pill">{item.nilaiRata === undefined ? "—" : formatNumber(item.nilaiRata)}</span></td><td>{item.nilaiRata === undefined ? "Belum ada nilai" : item.nilaiRata >= 75 ? "Tuntas" : "Perlu pendampingan"}</td></tr>)}</tbody></table></div></div>
+    <div className="panel page-panel print-panel"><PanelHeading title="Rekap Nilai Siswa" /><div className="table-scroll"><table className="data-table full-table"><thead><tr><th>No.</th><th>NIS</th><th>Nama Siswa</th><th>Kelas</th><th>Jumlah Nilai</th><th>Rata-rata</th><th>Keterangan</th></tr></thead><tbody>{report.map((item, index) => <tr key={item.id}><td>{index + 1}</td><td>{item.nis || "—"}</td><td><b>{item.nama}</b></td><td>{item.kelas || "—"}</td><td>{item.jumlahNilai}</td><td><span className="score-pill">{item.nilaiRata === undefined ? "—" : formatNumber(item.nilaiRata)}</span></td><td>{item.nilaiRata === undefined ? "Belum ada nilai" : item.nilaiRata >= 75 ? "Tuntas" : "Perlu pendampingan"}</td></tr>)}</tbody></table></div></div>
   </>;
 }
 
@@ -1612,39 +1688,45 @@ function ScoreInput({ value, onChange, decimals = 2, placeholder = "0–100" }) 
   return <input className="field" type="text" inputMode="decimal" maxLength={3 + (decimals ? decimals + 1 : 0)} pattern={pattern} value={value ?? ""} onChange={handleChange} placeholder={placeholder} required />;
 }
 
-function SemesterModal({ student, semester, rows, busy, onClose, onSave }) {
-  const [scores, setScores] = useState(SUBJECTS.map((subject) => semesterDraftScore(rows, subject)));
+function SemesterModal({ student, subjects, semester, rows, busy, onClose, onSave }) {
+  const [scores, setScores] = useState(subjects.map((subject) => semesterDraftScore(rows, subject.nama)));
   return <Modal title={`Nilai ${semester}`} onClose={onClose} wide><form onSubmit={(event) => { event.preventDefault(); onSave({ student, semester, scores }); }}><div className="modal-body semester-form-grid">
     <p className="semester-modal-student"><b>{student?.nama || "Siswa"}</b><span>NIS {student?.nis || "—"} · {student?.kelas || "—"}</span></p>
-    {SUBJECTS.map((subject, index) => <Field label={subject} required key={subject}><ScoreInput value={scores[index]} onChange={(event) => setScores(scores.map((score, current) => current === index ? event.target.value : score))} /></Field>)}
+    {subjects.map((subject, index) => <Field label={subject.nama} required key={subject.id || subject.nama}><ScoreInput value={scores[index]} onChange={(event) => setScores(scores.map((score, current) => current === index ? event.target.value : score))} /></Field>)}
   </div><footer className="modal-foot"><button type="button" className="button button-quiet" onClick={onClose}>Batal</button><button className="button button-primary" disabled={busy || !student}>{busy ? "Menyimpan..." : "Simpan Semester"}</button></footer></form></Modal>;
 }
 
-function SemesterViewModal({ student, semester, rows, onClose }) {
+function SemesterViewModal({ student, subjects, semester, rows, onClose }) {
   const scoreFor = (subject) => {
     const scores = rows.filter((item) => item.mata_pelajaran === subject).map((item) => item.nilai);
     return scores.length ? average(scores) : undefined;
   };
-  const scores = SUBJECTS.map(scoreFor).filter((value) => value !== undefined);
+  const scores = subjects.map((subject) => scoreFor(subject.nama)).filter((value) => value !== undefined);
   return <Modal title={`Rekap ${semester}`} onClose={onClose}>
     <div className="modal-body semester-view-body"><div className="semester-modal-student"><b>{student?.nama || "Siswa"}</b><span>NIS {student?.nis || "—"} · {student?.kelas || "—"}</span></div>
-      <div className="semester-view-list">{SUBJECTS.map((subject) => <div key={subject}><span>{subject}</span><b>{scoreFor(subject) === undefined ? "—" : formatScore(scoreFor(subject))}</b></div>)}</div>
+      <div className="semester-view-list">{subjects.map((subject) => <div key={subject.id || subject.nama}><span>{subject.nama}</span><b>{scoreFor(subject.nama) === undefined ? "—" : formatScore(scoreFor(subject.nama))}</b></div>)}</div>
       <div className="semester-view-total"><span>Rata-rata semester</span><b>{scores.length ? formatScore(average(scores)) : "—"}</b></div>
     </div><footer className="modal-foot"><button className="button button-primary" onClick={onClose}>Tutup</button></footer>
   </Modal>;
 }
 
-function GradeModal({ record, students, year, busy, onClose, onSave }) {
+function GradeModal({ record, students, subjects, year, busy, onClose, onSave }) {
   const linkedStudent = record ? resolveStudentForRecord(record, students) : null;
   const [form, setForm] = useState({
     studentId: linkedStudent?.id || "", mata_pelajaran: record?.mata_pelajaran || "",
+    mataPelajaranId: record?.mataPelajaranId || subjects.find((subject) => subject.nama === record?.mata_pelajaran)?.id || "",
     jenis_nilai: record?.jenis_nilai || "Ujian Semester", nilai: record?.nilai ?? "",
     semester: record ? (record.semester?.startsWith("Semester 2") ? "Semester 2" : "Semester 1") : "",
   });
   const student = students.find((item) => item.id === form.studentId);
   const change = (key) => (event) => setForm({ ...form, [key]: event.target.value });
+  const changeSubject = (event) => {
+    const mata_pelajaran = event.target.value;
+    const subject = subjects.find((item) => item.nama === mata_pelajaran);
+    setForm((current) => ({ ...current, mata_pelajaran, mataPelajaranId: subject?.id || "" }));
+  };
   return <Modal title={record ? "Edit nilai semester" : "Input nilai semester"} onClose={onClose} wide><form onSubmit={(event) => { event.preventDefault(); onSave({ ...form, nilai: Number(form.nilai), semester: makeSemester(form.semester.slice(-1), year), tahunPelajaran: year }); }}><div className="modal-body form-grid">
-    <Field label="Nama siswa" required><CustomSelect className="field" value={form.studentId} onChange={change("studentId")} required ariaLabel="Nama siswa" placeholder="Pilih siswa" disabled={!students.length} searchable options={[{ value: "", label: "Pilih siswa", disabled: true }, ...students.map((item) => ({ value: item.id, label: `${item.nama} · ${item.kelas}` }))]} /></Field><Field label="Mata pelajaran" required><CustomSelect className="field" value={form.mata_pelajaran} onChange={change("mata_pelajaran")} required ariaLabel="Mata pelajaran" placeholder="Pilih mata pelajaran" options={[{ value: "", label: "Pilih mata pelajaran", disabled: true }, ...SUBJECTS]} /></Field>
+    <Field label="Nama siswa" required><CustomSelect className="field" value={form.studentId} onChange={change("studentId")} required ariaLabel="Nama siswa" placeholder="Pilih siswa" disabled={!students.length} searchable options={[{ value: "", label: "Pilih siswa", disabled: true }, ...students.map((item) => ({ value: item.id, label: `${item.nama} · ${item.kelas}` }))]} /></Field><Field label="Mata pelajaran" required><CustomSelect className="field" value={form.mata_pelajaran} onChange={changeSubject} required ariaLabel="Mata pelajaran" placeholder="Pilih mata pelajaran" options={[{ value: "", label: "Pilih mata pelajaran", disabled: true }, ...subjects.map((subject) => subject.nama)]} /></Field>
     <Field label="Semester" required><CustomSelect className="field" value={form.semester} onChange={change("semester")} required ariaLabel="Semester" placeholder="Pilih semester" options={[{ value: "", label: "Pilih semester", disabled: true }, "Semester 1", "Semester 2"]} /></Field><Field label="Jenis nilai" required><input className="field" value={form.jenis_nilai} onChange={change("jenis_nilai")} required /></Field>
     <Field label="Nilai (0–100)" required><ScoreInput value={form.nilai} decimals={1} placeholder="Masukkan nilai" onChange={change("nilai")} /></Field>
   </div><footer className="modal-foot"><button type="button" className="button button-quiet" onClick={onClose}>Batal</button><button className="button button-primary" disabled={busy || !students.length}>{busy ? "Menyimpan..." : "Simpan Nilai"}</button></footer></form></Modal>;

@@ -34,6 +34,22 @@ service cloud.firestore {
         && nonBlank(data.waliKelas);
     }
 
+    function validSubject(data) {
+      return data.keys().hasAll(['nama', 'namaNormalisasi', 'kategori', 'namaGuru'])
+        && nonBlank(data.nama)
+        && nonBlank(data.namaNormalisasi)
+        && data.kategori in ['Umum', 'Mulok']
+        && nonBlank(data.namaGuru);
+    }
+
+    function hasSubjectReference(data) {
+      return ('mataPelajaranId' in data)
+        && data.mataPelajaranId is string
+        && exists(/databases/$(database)/documents/mata_pelajaran/$(data.mataPelajaranId))
+        && get(/databases/$(database)/documents/mata_pelajaran/$(data.mataPelajaranId)).data.nama
+          == data.mata_pelajaran;
+    }
+
     function studentIsComplete(data) {
       return nonBlank(data.nis)
         && nonBlank(data.nama)
@@ -78,9 +94,11 @@ service cloud.firestore {
 
     function validGrade() {
       return hasStudentReference(request.resource.data)
-        && request.resource.data.mata_pelajaran in [
+        && request.resource.data.mata_pelajaran is string
+        && nonBlank(request.resource.data.mata_pelajaran)
+        && (request.resource.data.mata_pelajaran in [
           'Matematika', 'Bahasa Indonesia', 'IPA', 'IPS', 'PKn'
-        ]
+        ] || hasSubjectReference(request.resource.data))
         && request.resource.data.nilai is number
         && request.resource.data.nilai >= 0
         && request.resource.data.nilai <= 100
@@ -161,6 +179,12 @@ service cloud.firestore {
     match /kelas/{recordId} {
       allow read: if activeStaff();
       allow create, update: if activeStaff() && validClass(request.resource.data);
+      allow delete: if admin();
+    }
+
+    match /mata_pelajaran/{recordId} {
+      allow read: if activeStaff();
+      allow create, update: if activeStaff() && validSubject(request.resource.data);
       allow delete: if admin();
     }
 
