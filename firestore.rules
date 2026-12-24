@@ -62,14 +62,6 @@ service cloud.firestore {
         && validImageData(data.logoData);
     }
 
-    function hasSubjectReference(data) {
-      return ('mataPelajaranId' in data)
-        && data.mataPelajaranId is string
-        && exists(/databases/$(database)/documents/mata_pelajaran/$(data.mataPelajaranId))
-        && get(/databases/$(database)/documents/mata_pelajaran/$(data.mataPelajaranId)).data.nama
-          == data.mata_pelajaran;
-    }
-
     function studentIsComplete(data) {
       return nonBlank(data.nis)
         && nonBlank(data.nama)
@@ -79,6 +71,14 @@ service cloud.firestore {
         && nonBlank(data.tanggal_lahir)
         && nonBlank(data.nama_wali)
         && nonBlank(data.no_hp_wali);
+    }
+
+    function hasSubjectReference(data) {
+      return ('mataPelajaranId' in data)
+        && data.mataPelajaranId is string
+        && exists(/databases/$(database)/documents/mata_pelajaran/$(data.mataPelajaranId))
+        && get(/databases/$(database)/documents/mata_pelajaran/$(data.mataPelajaranId)).data.nama
+          == data.mata_pelajaran;
     }
 
     function validStudent() {
@@ -116,9 +116,6 @@ service cloud.firestore {
       return hasStudentReference(request.resource.data)
         && request.resource.data.mata_pelajaran is string
         && nonBlank(request.resource.data.mata_pelajaran)
-        && (request.resource.data.mata_pelajaran in [
-          'Matematika', 'Bahasa Indonesia', 'IPA', 'IPS', 'PKn'
-        ] || hasSubjectReference(request.resource.data))
         && request.resource.data.nilai is number
         && request.resource.data.nilai >= 0
         && request.resource.data.nilai <= 100
@@ -180,7 +177,10 @@ service cloud.firestore {
 
     match /nilai/{recordId} {
       allow read: if activeStaff();
-      allow create, update: if activeStaff() && validGrade();
+      allow create: if activeStaff() && validGrade() && hasSubjectReference(request.resource.data);
+      allow update: if activeStaff() && validGrade()
+        && (hasSubjectReference(request.resource.data)
+          || request.resource.data.mata_pelajaran == resource.data.mata_pelajaran);
       allow delete: if admin();
     }
 

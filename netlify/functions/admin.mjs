@@ -63,7 +63,7 @@ function readBearerToken(request) {
   return match[1];
 }
 
-async function requireAdmin(request) {
+async function requireStaff(request) {
   const services = getAdminServices();
   let identity;
   try { identity = await services.auth.verifyIdToken(readBearerToken(request)); }
@@ -73,10 +73,18 @@ async function requireAdmin(request) {
   }
   const profileSnapshot = await services.db.collection("users").doc(identity.uid).get();
   const profile = profileSnapshot.data();
-  if (!profileSnapshot.exists || profile?.aktif !== true || profile?.role !== "Admin") {
+  if (!profileSnapshot.exists || profile?.aktif !== true || !ALLOWED_ROLES.has(profile?.role)) {
+    throw new RequestError(403, "Hanya staf aktif yang dapat mengakses data ini.");
+  }
+  return { ...services, uid: identity.uid, role: profile.role };
+}
+
+async function requireAdmin(request) {
+  const actor = await requireStaff(request);
+  if (actor.role !== "Admin") {
     throw new RequestError(403, "Hanya administrator aktif yang dapat mengelola pengaturan ini.");
   }
-  return { ...services, uid: identity.uid };
+  return actor;
 }
 
 function validateId(value, label) {
@@ -84,6 +92,67 @@ function validateId(value, label) {
     throw new RequestError(400, `${label} tidak valid.`);
   }
   return value.trim();
+}
+
+export function validateSubject(body) {
+  const nama = typeof body.nama === "string" ? body.nama.trim() : "";
+  const kategori = typeof body.kategori === "string" ? body.kategori : "";
+  const namaGuru = typeof body.namaGuru === "string" ? body.namaGuru.trim() : "";
+  if (!nama || nama.length > 120) throw new RequestError(400, "Nama mata pelajaran wajib diisi (maksimal 120 karakter).");
+  if (!["Umum", "Mulok"].includes(kategori)) throw new RequestError(400, "Kategori mata pelajaran tidak valid.");
+  if (!namaGuru || namaGuru.length > 120) throw new RequestError(400, "Nama guru wajib diisi (maksimal 120 karakter).");
+  return { nama, namaNormalisasi: nama.toLocaleLowerCase("id-ID"), kategori, namaGuru };
+}
+
+async function listSubjects(actor) {
+  const snapshot = await actor.db.collection("mata_pelajaran").get();
+  const subjects = snapshot.docs
+    .map((item) => ({ ...item.data(), id: item.id }))
+    .sort((left, right) => String(left.nama || "").localeCompare(String(right.nama || ""), "id"));
+  return jsonResponse(200, { subjects });
+}
+
+async function saveSubject(body, actor) {
+  const values = validateSubject(body);
+  const collectionRef = actor.db.collection("mata_pelajaran");
+  const subjectId = body.subjectId ? validateId(body.subjectId, "ID mata pelajaran") : "";
+  const subjectRef = subjectId ? collectionRef.doc(subjectId) : collectionRef.doc();
+  let created = false;
+
+  await actor.db.runTransaction(async (transaction) => {
+    const records = await transaction.get(collectionRef);
+    const current = subjectId ? await transaction.get(subjectRef) : null;
+    if (subjectId && !current.exists) throw new RequestError(404, "Mata pelajaran tidak ditemukan.");
+    if (records.docs.some((item) => item.id !== subjectRef.id
+      && String(item.data().nama || "").trim().toLocaleLowerCase("id-ID") === values.namaNormalisasi)) {
+      throw new RequestError(409, "Mata pelajaran tersebut sudah terdaftar.");
+    }
+
+    created = !current;
+    const changes = {
+      ...values,
+      updatedAt: FieldValue.serverTimestamp(),
+      updatedBy: actor.uid,
+    };
+    if (created) {
+      changes.createdAt = FieldValue.serverTimestamp();
+      changes.createdBy = actor.uid;
+    }
+    transaction.set(subjectRef, changes, { merge: true });
+  });
+
+  return jsonResponse(created ? 201 : 200, {
+    subject: { ...values, id: subjectRef.id },
+  });
+}
+
+async function deleteSubject(body, actor) {
+  const subjectId = validateId(body.subjectId, "ID mata pelajaran");
+  const subjectRef = actor.db.collection("mata_pelajaran").doc(subjectId);
+  const subject = await subjectRef.get();
+  if (!subject.exists) throw new RequestError(404, "Mata pelajaran tidak ditemukan.");
+  await subjectRef.delete();
+  return jsonResponse(200, { deleted: true, subjectId });
 }
 
 function validateImageData(value, fieldName, optional = true) {
@@ -542,6 +611,11 @@ export default async function adminHandler(request) {
 
   try {
     const body = await readBody(request);
+    if (body?.action === "list-subjects" || body?.action === "save-subject") {
+      const actor = await requireStaff(request);
+      if (body.action === "list-subjects") return await listSubjects(actor);
+      return await saveSubject(body, actor);
+    }
     const actor = await requireAdmin(request);
     switch (body?.action) {
       case "list-users": return await listUsers(actor);
@@ -552,6 +626,7 @@ export default async function adminHandler(request) {
       case "list-trash": return await listTrash(actor);
       case "restore-trash": return await restoreTrash(body, actor);
       case "permanently-delete-trash": return await permanentlyDeleteTrash(body, actor);
+      case "delete-subject": return await deleteSubject(body, actor);
       default: throw new RequestError(400, "Aksi administrator tidak dikenal.");
     }
   } catch (error) {
