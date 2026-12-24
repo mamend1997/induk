@@ -29,6 +29,16 @@ export function isValidNumericField(value) {
   return /^\d{1,10}$/.test(String(value ?? ""));
 }
 
+export function isValidScoreInput(value, decimals = 2) {
+  const input = String(value ?? "");
+  if (input === "") return true;
+  const pattern = new RegExp(`^\\d{0,3}(?:\\.\\d{0,${decimals}})?$`);
+  if (!pattern.test(input)) return false;
+  if (input.endsWith(".")) return true;
+  const score = Number(input);
+  return Number.isFinite(score) && score <= 100;
+}
+
 export function getCalendarDays(year, month) {
   const firstWeekday = new Date(year, month, 1).getDay();
   const daysInMonth = new Date(year, month + 1, 0).getDate();

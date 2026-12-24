@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  aggregateGradesByStudentSubject, average, buildStudentReports, createStudentResolver, filterByYear, formatDateId, getCalendarDays, isOperationalDataEmpty, isStudentComplete, isValidIsoDate, isValidNumericField,
+  aggregateGradesByStudentSubject, average, buildStudentReports, createStudentResolver, filterByYear, formatDateId, getCalendarDays, isOperationalDataEmpty, isStudentComplete, isValidIsoDate, isValidNumericField, isValidScoreInput,
   getAvailableYears, recordBelongsToStudent, resolveStudentForRecord, semesterDraftScore, semesterPrimaryRecord,
   semesterSubjectAverage, sanitizeNumericInput,
 } from "./data.js";
@@ -75,6 +75,16 @@ test("sanitizes and validates numeric student fields up to ten digits", () => {
   assert.equal(isValidNumericField("001234"), true);
   assert.equal(isValidNumericField("12345678901"), false);
   assert.equal(isValidNumericField("12-34"), false);
+});
+
+test("keeps score input within 0–100 and at most three integer digits", () => {
+  assert.equal(isValidScoreInput("100", 1), true);
+  assert.equal(isValidScoreInput("100.00", 2), true);
+  assert.equal(isValidScoreInput("99.99", 2), true);
+  assert.equal(isValidScoreInput("100.1", 1), false);
+  assert.equal(isValidScoreInput("101", 2), false);
+  assert.equal(isValidScoreInput("1000", 2), false);
+  assert.equal(isValidScoreInput("10.123", 2), false);
 });
 
 test("builds calendar days with weekday offset and leap years", () => {

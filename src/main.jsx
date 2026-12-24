@@ -22,7 +22,7 @@ import {
 import { auth, db, isFirebaseConfigured, storage } from "./firebase";
 import {
   aggregateGradesByStudentSubject, average, buildStudentReports, createStudentResolver, filterByYear, getCalendarDays,
-  isOperationalDataEmpty, isStudentComplete, isValidIsoDate, isValidNumericField, sanitizeNumericInput,
+  isOperationalDataEmpty, isStudentComplete, isValidIsoDate, isValidNumericField, isValidScoreInput, sanitizeNumericInput,
   getAvailableYears, recordBelongsToStudent, resolveStudentForRecord, formatDateId, semesterDraftScore,
   semesterPrimaryRecord, semesterSubjectAverage,
 } from "./data";
@@ -181,28 +181,33 @@ function Modal({ title, onClose, children, wide = false }) {
   );
 }
 
-function CustomSelect({ value, onChange, options, placeholder = "Pilih...", className = "", ariaLabel, required = false, disabled = false }) {
+function CustomSelect({ value, onChange, options, placeholder = "Pilih...", className = "", ariaLabel, required = false, disabled = false, searchable = false }) {
   const listboxId = useId();
   const rootRef = useRef(null);
   const triggerRef = useRef(null);
   const menuRef = useRef(null);
+  const searchRef = useRef(null);
   const optionRefs = useRef([]);
   const focusPending = useRef(false);
   const [open, setOpen] = useState(false);
   const [menuPosition, setMenuPosition] = useState(null);
+  const [searchTerm, setSearchTerm] = useState("");
   const normalizedOptions = options.map((option) => typeof option === "string"
     ? { value: option, label: option }
     : option);
+  const visibleOptions = normalizedOptions.filter((option) => !searchable
+    || String(option.label).toLocaleLowerCase().includes(searchTerm.trim().toLocaleLowerCase()));
   const selectedIndex = normalizedOptions.findIndex((option) => option.value === value);
   const selected = selectedIndex >= 0 ? normalizedOptions[selectedIndex] : null;
+  const visibleSelectedIndex = visibleOptions.findIndex((option) => option.value === value);
   const isField = className.split(/\s+/).includes("field");
   const wrapperClassName = className.split(/\s+/).filter((name) => name && name !== "field").join(" ");
-  const enabledIndices = normalizedOptions.reduce((indices, option, index) => {
+  const enabledIndices = visibleOptions.reduce((indices, option, index) => {
     if (!option.disabled) indices.push(index);
     return indices;
   }, []);
-  const initialFocusIndex = selectedIndex >= 0 && !normalizedOptions[selectedIndex]?.disabled
-    ? selectedIndex
+  const initialFocusIndex = visibleSelectedIndex >= 0 && !visibleOptions[visibleSelectedIndex]?.disabled
+    ? visibleSelectedIndex
     : enabledIndices[0];
 
   useEffect(() => {
@@ -242,16 +247,22 @@ function CustomSelect({ value, onChange, options, placeholder = "Pilih...", clas
     if (!focusPending.current) return undefined;
     focusPending.current = false;
     const focusFrame = window.requestAnimationFrame(() => {
-      optionRefs.current[initialFocusIndex]?.focus();
+      if (searchable) searchRef.current?.focus();
+      else optionRefs.current[initialFocusIndex]?.focus();
     });
     return () => window.cancelAnimationFrame(focusFrame);
-  }, [open, menuPosition, initialFocusIndex]);
+  }, [open, menuPosition, initialFocusIndex, searchable]);
+
+  useEffect(() => {
+    if (!open) setSearchTerm("");
+  }, [open]);
 
   const showMenu = () => {
     focusPending.current = true;
+    setSearchTerm("");
     setMenuPosition(null);
     setOpen(true);
-    if (initialFocusIndex !== undefined) optionRefs.current[initialFocusIndex]?.focus();
+    if (!searchable && initialFocusIndex !== undefined) optionRefs.current[initialFocusIndex]?.focus();
   };
   const chooseOption = (option) => {
     if (option.disabled) return;
@@ -262,6 +273,7 @@ function CustomSelect({ value, onChange, options, placeholder = "Pilih...", clas
   const handleKeyDown = (event) => {
     if (event.key === "Escape" && open) {
       event.preventDefault();
+      event.stopPropagation();
       setOpen(false);
       triggerRef.current?.focus();
       return;
@@ -271,7 +283,18 @@ function CustomSelect({ value, onChange, options, placeholder = "Pilih...", clas
       showMenu();
       return;
     }
+    if (searchable && event.target === searchRef.current
+      && ["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+      if (!enabledIndices.length) return;
+      event.preventDefault();
+      const optionIndex = event.key === "ArrowUp" || event.key === "End"
+        ? enabledIndices[enabledIndices.length - 1]
+        : enabledIndices[0];
+      optionRefs.current[optionIndex]?.focus();
+      return;
+    }
     if (!open || !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    if (!enabledIndices.length) return;
     event.preventDefault();
     const currentPosition = enabledIndices.indexOf(Number(event.target.dataset.optionIndex));
     const nextPosition = event.key === "Home" ? 0
@@ -288,8 +311,12 @@ function CustomSelect({ value, onChange, options, placeholder = "Pilih...", clas
     <select className="custom-select-validation" value={value} required={required} disabled={disabled} tabIndex={-1} aria-hidden="true" onChange={() => {}} onInvalid={(event) => { event.preventDefault(); showMenu(); triggerRef.current?.focus(); }}>
       {normalizedOptions.map((option) => <option key={option.value} value={option.value} disabled={option.disabled}>{option.label}</option>)}
     </select>
-    {open && menuPosition && createPortal(<div ref={menuRef} id={listboxId} className="custom-select-menu" role="listbox" aria-label={ariaLabel || placeholder} onKeyDown={handleKeyDown} style={{ top: menuPosition.top, left: menuPosition.left, width: menuPosition.width, maxHeight: menuPosition.maxHeight }}>
-      {normalizedOptions.map((option, index) => <button key={option.value} ref={(element) => { optionRefs.current[index] = element; }} type="button" role="option" aria-selected={value === option.value} data-option-index={index} className={`custom-select-option ${value === option.value ? "selected" : ""}`} disabled={option.disabled} onClick={() => chooseOption(option)}>{option.label}{value === option.value && <Check size={14} />}</button>)}
+    {open && menuPosition && createPortal(<div ref={menuRef} className={`custom-select-menu ${searchable ? "searchable-select-menu" : ""}`} onKeyDown={handleKeyDown} style={{ top: menuPosition.top, left: menuPosition.left, width: menuPosition.width, maxHeight: menuPosition.maxHeight }}>
+      {searchable && <div className="custom-select-search"><Search size={15} aria-hidden="true" /><input ref={searchRef} type="search" role="searchbox" aria-label="Cari nama siswa" aria-autocomplete="list" placeholder="Cari nama siswa..." value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)} /></div>}
+      <div id={listboxId} className="custom-select-options" role="listbox" aria-label={ariaLabel || placeholder}>
+        {visibleOptions.map((option, index) => <button key={option.value} ref={(element) => { optionRefs.current[index] = element; }} type="button" role="option" aria-selected={value === option.value} data-option-index={index} className={`custom-select-option ${value === option.value ? "selected" : ""}`} disabled={option.disabled} onClick={() => chooseOption(option)}>{option.label}{value === option.value && <Check size={14} />}</button>)}
+        {!visibleOptions.length && <div className="custom-select-empty">Nama siswa tidak ditemukan.</div>}
+      </div>
     </div>, document.body)}
   </div>;
 }
@@ -702,6 +729,9 @@ function App() {
         if (id) await updateStudentAndLinkedRecords(id, studentValues);
         else await addDoc(collection(db, name), { ...studentValues, createdAt: serverTimestamp(), createdBy: user.uid });
       } else if (name === "nilai") {
+        if (!Number.isFinite(Number(values.nilai)) || !isValidScoreInput(values.nilai, 1)) {
+          throw new Error("Nilai harus berupa angka antara 0 dan 100.");
+        }
         const duplicate = data.nilai.find((item) => item.id !== id
           && recordBelongsToStudent(item, { id: values.studentId }, data.siswa)
           && item.mata_pelajaran === values.mata_pelajaran
@@ -788,6 +818,10 @@ function App() {
     setBusy(true);
     try {
       assertDataSynced();
+      if (scores.length !== SUBJECTS.length || scores.some((score) => String(score ?? "").trim() === ""
+        || String(score).endsWith(".") || !isValidScoreInput(score, 2))) {
+        throw new Error("Semua nilai harus berupa angka antara 0 dan 100.");
+      }
       const current = filterByYear(data.nilai, year).filter((item) => recordBelongsToStudent(item, student, data.siswa)
         && item.semester?.startsWith(semester)
       );
@@ -1195,17 +1229,27 @@ function AttendanceModal({ record, students, busy, onClose, onSave }) {
   });
   const change = (key) => (event) => setForm({ ...form, [key]: event.target.value });
   return <Modal title={record ? "Edit absensi" : "Catat absensi"} onClose={onClose}><form onSubmit={(event) => { event.preventDefault(); onSave(form); }}><div className="modal-body form-grid">
-    <Field label="Nama siswa" required><CustomSelect className="field" value={form.studentId} onChange={change("studentId")} required ariaLabel="Nama siswa" placeholder="Pilih siswa" disabled={!students.length} options={[{ value: "", label: "Pilih siswa", disabled: true }, ...students.map((student) => ({ value: student.id, label: `${student.nama} · ${student.kelas}` }))]} /></Field>
+    <Field label="Nama siswa" required><CustomSelect className="field" value={form.studentId} onChange={change("studentId")} required ariaLabel="Nama siswa" placeholder="Pilih siswa" disabled={!students.length} searchable options={[{ value: "", label: "Pilih siswa", disabled: true }, ...students.map((student) => ({ value: student.id, label: `${student.nama} · ${student.kelas}` }))]} /></Field>
     <Field label="Tanggal" required><DatePicker ariaLabel="Tanggal absensi" value={form.tanggal} onChange={change("tanggal")} required /></Field>
     <Field label="Status kehadiran" required><CustomSelect className="field" value={form.status} onChange={change("status")} required ariaLabel="Status kehadiran" placeholder="Pilih status" options={[{ value: "", label: "Pilih status", disabled: true }, "Hadir", "Izin", "Sakit", "Alpa"]} /></Field>
   </div><footer className="modal-foot"><button type="button" className="button button-quiet" onClick={onClose}>Batal</button><button className="button button-primary" disabled={busy || !students.length}>{busy ? "Menyimpan..." : "Simpan Absensi"}</button></footer></form></Modal>;
+}
+
+function ScoreInput({ value, onChange, decimals = 2, placeholder = "0–100" }) {
+  const pattern = decimals
+    ? `[0-9]{1,3}(\\.[0-9]{1,${decimals}})?`
+    : "[0-9]{1,3}";
+  const handleChange = (event) => {
+    if (isValidScoreInput(event.target.value, decimals)) onChange({ target: { value: event.target.value } });
+  };
+  return <input className="field" type="text" inputMode="decimal" maxLength={3 + (decimals ? decimals + 1 : 0)} pattern={pattern} value={value ?? ""} onChange={handleChange} placeholder={placeholder} required />;
 }
 
 function SemesterModal({ student, semester, rows, busy, onClose, onSave }) {
   const [scores, setScores] = useState(SUBJECTS.map((subject) => semesterDraftScore(rows, subject)));
   return <Modal title={`Nilai ${semester}`} onClose={onClose} wide><form onSubmit={(event) => { event.preventDefault(); onSave({ student, semester, scores }); }}><div className="modal-body semester-form-grid">
     <p className="semester-modal-student"><b>{student?.nama || "Siswa"}</b><span>NIS {student?.nis || "—"} · {student?.kelas || "—"}</span></p>
-    {SUBJECTS.map((subject, index) => <Field label={subject} required key={subject}><input className="field" type="number" min="0" max="100" step="0.01" value={scores[index]} onChange={(event) => setScores(scores.map((score, current) => current === index ? event.target.value : score))} placeholder="0–100" required /></Field>)}
+    {SUBJECTS.map((subject, index) => <Field label={subject} required key={subject}><ScoreInput value={scores[index]} onChange={(event) => setScores(scores.map((score, current) => current === index ? event.target.value : score))} /></Field>)}
   </div><footer className="modal-foot"><button type="button" className="button button-quiet" onClick={onClose}>Batal</button><button className="button button-primary" disabled={busy || !student}>{busy ? "Menyimpan..." : "Simpan Semester"}</button></footer></form></Modal>;
 }
 
@@ -1233,9 +1277,9 @@ function GradeModal({ record, students, year, busy, onClose, onSave }) {
   const student = students.find((item) => item.id === form.studentId);
   const change = (key) => (event) => setForm({ ...form, [key]: event.target.value });
   return <Modal title={record ? "Edit nilai semester" : "Input nilai semester"} onClose={onClose} wide><form onSubmit={(event) => { event.preventDefault(); onSave({ ...form, nilai: Number(form.nilai), semester: makeSemester(form.semester.slice(-1), year), tahunPelajaran: year }); }}><div className="modal-body form-grid">
-    <Field label="Nama siswa" required><CustomSelect className="field" value={form.studentId} onChange={change("studentId")} required ariaLabel="Nama siswa" placeholder="Pilih siswa" disabled={!students.length} options={[{ value: "", label: "Pilih siswa", disabled: true }, ...students.map((item) => ({ value: item.id, label: `${item.nama} · ${item.kelas}` }))]} /></Field><Field label="Mata pelajaran" required><CustomSelect className="field" value={form.mata_pelajaran} onChange={change("mata_pelajaran")} required ariaLabel="Mata pelajaran" placeholder="Pilih mata pelajaran" options={[{ value: "", label: "Pilih mata pelajaran", disabled: true }, ...SUBJECTS]} /></Field>
+    <Field label="Nama siswa" required><CustomSelect className="field" value={form.studentId} onChange={change("studentId")} required ariaLabel="Nama siswa" placeholder="Pilih siswa" disabled={!students.length} searchable options={[{ value: "", label: "Pilih siswa", disabled: true }, ...students.map((item) => ({ value: item.id, label: `${item.nama} · ${item.kelas}` }))]} /></Field><Field label="Mata pelajaran" required><CustomSelect className="field" value={form.mata_pelajaran} onChange={change("mata_pelajaran")} required ariaLabel="Mata pelajaran" placeholder="Pilih mata pelajaran" options={[{ value: "", label: "Pilih mata pelajaran", disabled: true }, ...SUBJECTS]} /></Field>
     <Field label="Semester" required><CustomSelect className="field" value={form.semester} onChange={change("semester")} required ariaLabel="Semester" placeholder="Pilih semester" options={[{ value: "", label: "Pilih semester", disabled: true }, "Semester 1", "Semester 2"]} /></Field><Field label="Jenis nilai" required><input className="field" value={form.jenis_nilai} onChange={change("jenis_nilai")} required /></Field>
-    <Field label="Nilai (0–100)" required><input className="field" type="number" min="0" max="100" step="0.1" value={form.nilai} onChange={change("nilai")} placeholder="Masukkan nilai" required /></Field>
+    <Field label="Nilai (0–100)" required><ScoreInput value={form.nilai} decimals={1} placeholder="Masukkan nilai" onChange={change("nilai")} /></Field>
   </div><footer className="modal-foot"><button type="button" className="button button-quiet" onClick={onClose}>Batal</button><button className="button button-primary" disabled={busy || !students.length}>{busy ? "Menyimpan..." : "Simpan Nilai"}</button></footer></form></Modal>;
 }
 
@@ -1260,8 +1304,8 @@ function PhotoModal({ students, year, busy, onClose, onSave }) {
   };
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
   return <Modal title="Unggah foto semester" onClose={onClose} wide><form onSubmit={(event) => { event.preventDefault(); onSave({ studentId, semester, tahunPelajaran: year, url }, file); }}><div className="modal-body form-grid">
-    <Field label="Nama siswa" required><CustomSelect className="field" value={studentId} onChange={(event) => setStudentId(event.target.value)} required ariaLabel="Nama siswa" placeholder="Pilih siswa" disabled={!students.length} options={[{ value: "", label: "Pilih siswa", disabled: true }, ...students.map((item) => ({ value: item.id, label: `${item.nama} · ${item.kelas}` }))]} /></Field><Field label="Semester" required><CustomSelect className="field" value={semester} onChange={(event) => setSemester(event.target.value)} required ariaLabel="Semester" placeholder="Pilih semester" options={[{ value: "", label: "Pilih semester", disabled: true }, "Semester 1", "Semester 2"]} /></Field>
-    <Field label="File foto (opsional)"><input ref={fileInput} className="field file-field" type="file" accept="image/*" onChange={handleFile} /><small className="field-help">Foto akan diperkecil otomatis sebelum disimpan ke Firebase Storage.</small></Field><Field label="Atau tautan foto HTTPS"><input className="field" type="url" placeholder="https://..." value={url} onChange={(event) => setUrl(event.target.value)} /><small className="field-help">Tautan Firebase Storage bertoken tidak disimpan; unggah file agar akses tetap mengikuti autentikasi staf.</small></Field>
+    <Field label="Nama siswa" required><CustomSelect className="field" value={studentId} onChange={(event) => setStudentId(event.target.value)} required ariaLabel="Nama siswa" placeholder="Pilih siswa" disabled={!students.length} searchable options={[{ value: "", label: "Pilih siswa", disabled: true }, ...students.map((item) => ({ value: item.id, label: `${item.nama} · ${item.kelas}` }))]} /></Field><Field label="Semester" required><CustomSelect className="field" value={semester} onChange={(event) => setSemester(event.target.value)} required ariaLabel="Semester" placeholder="Pilih semester" options={[{ value: "", label: "Pilih semester", disabled: true }, "Semester 1", "Semester 2"]} /></Field>
+    <Field label="File foto (opsional)"><input ref={fileInput} className="field file-field" type="file" accept="image/*" onChange={handleFile} /></Field><Field label="Atau tautan foto HTTPS"><input className="field" type="url" placeholder="https://..." value={url} onChange={(event) => setUrl(event.target.value)} /></Field>
     {preview && <div className="upload-preview"><img src={preview} alt="Pratinjau foto" /><span>{file?.name}</span><button type="button" className="icon-btn" onClick={() => { setFile(null); setPreview(""); if (fileInput.current) fileInput.current.value = ""; }}><X size={15} /></button></div>}
     {error && <div className="form-error span-two">{error}</div>}
     {!students.length && <div className="form-error span-two">Tambahkan siswa sebelum mengunggah foto.</div>}
