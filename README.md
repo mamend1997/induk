@@ -1,6 +1,6 @@
 # Buku Induk Digital
 
-Aplikasi Vite + React untuk deploy ke Cloudflare Pages dengan Firebase Authentication, Cloud Firestore, Cloudflare R2 privat, dan Pages Functions. `netlify/functions` tetap menjadi sumber handler bersama agar deploy Netlify lama masih dapat dipakai, sedangkan aplikasi memanggil endpoint same-origin `/api/admin` dan `/api/photo-storage`.
+Aplikasi Vite + React untuk deploy ke Cloudflare Pages dengan Firebase Authentication, Cloud Firestore, Cloudflare R2 privat, dan Pages Functions. `netlify/functions` tetap menjadi sumber handler bersama agar deploy Netlify lama masih dapat dipakai, sedangkan aplikasi memanggil endpoint same-origin `/api/admin` dan `/api/photo-storage`. Pages middleware mengambil nama sekolah dari `konfigurasi/identitasSekolah` untuk metadata Open Graph sehingga pratinjau tautan sosial menampilkan nama sekolah yang sedang dikonfigurasi.
 
 Setiap modul memiliki URL slug, misalnya `/dashboard`, `/data-siswa`, `/nilai-semester`, dan `/pengaturan/manajemen-pengguna`. URL dapat dibuka langsung, disegarkan, dan dinavigasi dengan tombol Back/Forward browser; Cloudflare Pages melayani aplikasi SPA untuk slug selain endpoint `/api/*`.
 
