@@ -15,13 +15,14 @@ import {
 import { deleteObject, getBlob, ref, uploadBytes } from "firebase/storage";
 import {
   Album, ArrowDownToLine, ArrowRight, BarChart3, BookOpen, CalendarDays, Check,
-  CheckCircle2, ChevronDown, ChevronRight, CircleHelp, ClipboardList, Eye, GraduationCap,
+  CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, ClipboardList, Eye, GraduationCap,
   Info, LayoutDashboard, LockKeyhole, LogOut, Menu, Pencil, Plus, Search, Settings,
   ShieldCheck, Sparkles, Trash2, Upload, UserRound, Users, X,
 } from "lucide-react";
 import { auth, db, isFirebaseConfigured, storage } from "./firebase";
 import {
-  aggregateGradesByStudentSubject, average, buildStudentReports, createStudentResolver, filterByYear, isOperationalDataEmpty, isStudentComplete,
+  aggregateGradesByStudentSubject, average, buildStudentReports, createStudentResolver, filterByYear, getCalendarDays,
+  isOperationalDataEmpty, isStudentComplete, isValidIsoDate, isValidNumericField, sanitizeNumericInput,
   getAvailableYears, recordBelongsToStudent, resolveStudentForRecord, formatDateId, semesterDraftScore,
   semesterPrimaryRecord, semesterSubjectAverage,
 } from "./data";
@@ -32,6 +33,8 @@ ChartJS.register(ArcElement, BarElement, CategoryScale, LinearScale, Tooltip, Le
 
 const SCHOOL = "SD Muhammadiyah Cimanggu";
 const SUBJECTS = ["Matematika", "Bahasa Indonesia", "IPA", "IPS", "PKn"];
+const MONTH_NAMES = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+const WEEKDAY_NAMES = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
 const NAV_ITEMS = [
   ["dashboard", "Dashboard", LayoutDashboard],
   ["siswa", "Data Siswa", Users],
@@ -47,8 +50,8 @@ const emptyData = { siswa: [], nilai: [], foto: [], absensi: [] };
 const DATA_COLLECTIONS = Object.keys(emptyData);
 const demoData = {
   siswa: [
-    { id: "demo-student-1", nis: "DEMO-001", nama: "Contoh Ahmad Pratama", kelas: "VI A", jenis_kelamin: "Laki-laki", tempat_lahir: "Cilacap", tanggal_lahir: "2014-08-12", nama_wali: "Budi Pratama", no_hp_wali: "080000000001" },
-    { id: "demo-student-2", nis: "DEMO-002", nama: "Contoh Aisyah Putri", kelas: "VI B", jenis_kelamin: "Perempuan", tempat_lahir: "Banyumas", tanggal_lahir: "2014-11-03", nama_wali: "Siti Aminah", no_hp_wali: "080000000002" },
+    { id: "demo-student-1", nis: "9000000001", nama: "Contoh Ahmad Pratama", kelas: "VI A", jenis_kelamin: "Laki-laki", tempat_lahir: "Cilacap", tanggal_lahir: "2014-08-12", nama_wali: "Budi Pratama", no_hp_wali: "0800000001" },
+    { id: "demo-student-2", nis: "9000000002", nama: "Contoh Aisyah Putri", kelas: "VI B", jenis_kelamin: "Perempuan", tempat_lahir: "Banyumas", tanggal_lahir: "2014-11-03", nama_wali: "Siti Aminah", no_hp_wali: "0800000002" },
   ],
   nilai: [
     { id: "demo-grade-1", studentId: "demo-student-1", siswa: "Contoh Ahmad Pratama", mata_pelajaran: "Matematika", jenis_nilai: "Ujian Semester", nilai: 92, semester: "Semester 1 (2025/2026)", tahunPelajaran: "2025/2026" },
@@ -287,6 +290,107 @@ function CustomSelect({ value, onChange, options, placeholder = "Pilih...", clas
     </select>
     {open && menuPosition && createPortal(<div ref={menuRef} id={listboxId} className="custom-select-menu" role="listbox" aria-label={ariaLabel || placeholder} onKeyDown={handleKeyDown} style={{ top: menuPosition.top, left: menuPosition.left, width: menuPosition.width, maxHeight: menuPosition.maxHeight }}>
       {normalizedOptions.map((option, index) => <button key={option.value} ref={(element) => { optionRefs.current[index] = element; }} type="button" role="option" aria-selected={value === option.value} data-option-index={index} className={`custom-select-option ${value === option.value ? "selected" : ""}`} disabled={option.disabled} onClick={() => chooseOption(option)}>{option.label}{value === option.value && <Check size={14} />}</button>)}
+    </div>, document.body)}
+  </div>;
+}
+
+function DatePicker({ value, onChange, required = false, ariaLabel = "Pilih tanggal" }) {
+  const menuId = useId();
+  const rootRef = useRef(null);
+  const triggerRef = useRef(null);
+  const menuRef = useRef(null);
+  const [open, setOpen] = useState(false);
+  const [menuPosition, setMenuPosition] = useState(null);
+  const selectedDate = isValidIsoDate(value)
+    ? new Date(`${value}T00:00:00`)
+    : null;
+  const initialDate = selectedDate || new Date();
+  const [view, setView] = useState({ year: initialDate.getFullYear(), month: initialDate.getMonth() });
+  const maxYear = Math.max(new Date().getFullYear() + 5, view.year);
+  const days = getCalendarDays(view.year, view.month);
+  const today = new Date();
+  const selected = selectedDate ? value : "";
+  const setViewFromDate = (date) => setView({ year: date.getFullYear(), month: date.getMonth() });
+  const showPicker = () => {
+    setViewFromDate(selectedDate || new Date());
+    setMenuPosition(null);
+    setOpen(true);
+  };
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const updatePosition = () => {
+      const bounds = triggerRef.current?.getBoundingClientRect();
+      if (!bounds) return;
+      const availableBelow = window.innerHeight - bounds.bottom - 12;
+      const availableAbove = bounds.top - 12;
+      const openAbove = availableBelow < 360 && availableAbove > availableBelow;
+      const maxHeight = Math.max(220, Math.min(420, openAbove ? availableAbove : availableBelow));
+      const width = Math.min(320, window.innerWidth - 24);
+      setMenuPosition({
+        top: openAbove ? Math.max(12, bounds.top - maxHeight - 6) : bounds.bottom + 6,
+        left: Math.max(12, Math.min(bounds.left, window.innerWidth - width - 12)),
+        width,
+        maxHeight,
+      });
+    };
+    const closeOutside = (event) => {
+      if (!rootRef.current?.contains(event.target) && !menuRef.current?.contains(event.target)) setOpen(false);
+    };
+    const closeOnEscape = (event) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+      triggerRef.current?.focus();
+    };
+    updatePosition();
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("keydown", closeOnEscape, true);
+    window.addEventListener("resize", updatePosition);
+    window.addEventListener("scroll", updatePosition, true);
+    return () => {
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("keydown", closeOnEscape, true);
+      window.removeEventListener("resize", updatePosition);
+      window.removeEventListener("scroll", updatePosition, true);
+    };
+  }, [open]);
+
+  const shiftMonth = (amount) => {
+    const next = new Date(view.year, view.month + amount, 1);
+    setViewFromDate(next);
+  };
+  const selectDay = (day) => {
+    const isoDate = `${view.year}-${String(view.month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    onChange({ target: { value: isoDate } });
+    setOpen(false);
+    triggerRef.current?.focus();
+  };
+
+  return <div ref={rootRef} className="date-picker">
+    <button ref={triggerRef} type="button" className="field date-picker-trigger" aria-label={ariaLabel} aria-haspopup="dialog" aria-expanded={open} aria-controls={menuId} aria-required={required} onClick={() => open ? setOpen(false) : showPicker()}>
+      <span>{value ? formatDateId(value) : "Pilih tanggal"}</span><CalendarDays size={16} aria-hidden="true" />
+    </button>
+    <input className="custom-select-validation" type="text" value={value} onChange={() => {}} pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" required={required} tabIndex={-1} aria-hidden="true" onInvalid={(event) => { event.preventDefault(); showPicker(); triggerRef.current?.focus(); }} />
+    {open && menuPosition && createPortal(<div ref={menuRef} id={menuId} className="date-picker-menu" role="dialog" aria-label={ariaLabel} style={{ top: menuPosition.top, left: menuPosition.left, width: menuPosition.width, maxHeight: menuPosition.maxHeight }}>
+      <div className="date-picker-heading">
+        <b>{MONTH_NAMES[view.month]} {view.year}</b>
+        <div><button type="button" className="date-nav-button" aria-label="Bulan sebelumnya" onClick={() => shiftMonth(-1)}><ChevronLeft size={16} /></button><button type="button" className="date-nav-button" aria-label="Bulan berikutnya" onClick={() => shiftMonth(1)}><ChevronRight size={16} /></button></div>
+      </div>
+      <div className="date-slider-grid">
+        <label><span>Bulan <b>{MONTH_NAMES[view.month]}</b></span><input type="range" min="0" max="11" step="1" value={view.month} aria-label="Pilih bulan" aria-valuetext={MONTH_NAMES[view.month]} onChange={(event) => setView((current) => ({ ...current, month: Number(event.target.value) }))} /></label>
+        <label><span>Tahun <b>{view.year}</b></span><input type="range" min="1900" max={maxYear} step="1" value={view.year} aria-label="Pilih tahun" aria-valuetext={String(view.year)} onChange={(event) => setView((current) => ({ ...current, year: Number(event.target.value) }))} /></label>
+      </div>
+      <div className="date-calendar-grid">
+        {WEEKDAY_NAMES.map((weekday) => <span className="date-weekday" key={weekday}>{weekday}</span>)}
+        {days.map((day, index) => {
+          if (!day) return <span className="date-empty" key={`empty-${index}`} />;
+          const isoDate = `${view.year}-${String(view.month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+          const isToday = today.getFullYear() === view.year && today.getMonth() === view.month && today.getDate() === day;
+          return <button type="button" key={day} className={`date-day ${selected === isoDate ? "selected" : ""} ${isToday ? "today" : ""}`} aria-pressed={selected === isoDate} onClick={() => selectDay(day)}>{day}</button>;
+        })}
+      </div>
     </div>, document.body)}
   </div>;
 }
@@ -582,6 +686,9 @@ function App() {
       if (name === "siswa") {
         const normalizedValues = Object.fromEntries(Object.entries(values)
           .map(([key, value]) => [key, typeof value === "string" ? value.trim() : value]));
+        if (!isValidNumericField(normalizedValues.nis)) throw new Error("NIS harus berisi 1–10 digit angka.");
+        if (!isValidNumericField(normalizedValues.no_hp_wali)) throw new Error("Nomor HP wali harus berisi 1–10 digit angka.");
+        if (!isValidIsoDate(normalizedValues.tanggal_lahir)) throw new Error("Tanggal lahir tidak valid.");
         const duplicateNis = await getDocsFromServer(query(collection(db, "siswa"), where("nis", "==", normalizedValues.nis)));
         if (duplicateNis.docs.some((student) => student.id !== id)
           || data.siswa.some((student) => student.id !== id
@@ -605,6 +712,7 @@ function App() {
         if (id) await updateDoc(doc(db, name, id), payload);
         else await addDoc(collection(db, name), { ...payload, createdAt: serverTimestamp(), createdBy: user.uid });
       } else if (name === "absensi") {
+        if (!isValidIsoDate(values.tanggal)) throw new Error("Tanggal absensi tidak valid.");
         const student = data.siswa.find((item) => item.id === values.studentId);
         if (!student) throw new Error("Pilih siswa yang masih terdaftar.");
         const duplicate = data.absensi.find((item) => item.id !== id
@@ -1067,11 +1175,12 @@ function StudentModal({ record, busy, onClose, onSave }) {
     no_hp_wali: record?.no_hp_wali || "",
   });
   const change = (key) => (event) => setForm({ ...form, [key]: event.target.value });
+  const changeDigits = (key) => (event) => setForm({ ...form, [key]: sanitizeNumericInput(event.target.value) });
   return <Modal title={record ? "Edit data siswa" : "Tambah siswa baru"} onClose={onClose} wide><form onSubmit={(event) => { event.preventDefault(); onSave(form); }}><div className="modal-body form-grid">
-    <Field label="NIS" required><input className="field" value={form.nis} onChange={change("nis")} required /></Field><Field label="Nama lengkap" required><input className="field" value={form.nama} onChange={change("nama")} required /></Field>
+    <Field label="NIS" required><input className="field" type="text" inputMode="numeric" autoComplete="off" maxLength={10} pattern="[0-9]{1,10}" value={form.nis} onChange={changeDigits("nis")} required /></Field><Field label="Nama lengkap" required><input className="field" value={form.nama} onChange={change("nama")} required /></Field>
     <Field label="Kelas" required><input className="field" value={form.kelas} onChange={change("kelas")} required /></Field><Field label="Jenis kelamin" required><CustomSelect className="field" value={form.jenis_kelamin} onChange={change("jenis_kelamin")} required ariaLabel="Jenis kelamin" placeholder="Pilih jenis kelamin" options={[{ value: "", label: "Pilih jenis kelamin", disabled: true }, "Laki-laki", "Perempuan"]} /></Field>
-    <Field label="Tempat lahir" required><input className="field" value={form.tempat_lahir} onChange={change("tempat_lahir")} required /></Field><Field label="Tanggal lahir" required><input className="field" type="date" value={form.tanggal_lahir} onChange={change("tanggal_lahir")} required /></Field>
-    <Field label="Nama wali" required><input className="field" value={form.nama_wali} onChange={change("nama_wali")} required /></Field><Field label="No. HP wali" required><input className="field" type="tel" value={form.no_hp_wali} onChange={change("no_hp_wali")} required /></Field>
+    <Field label="Tempat lahir" required><input className="field" value={form.tempat_lahir} onChange={change("tempat_lahir")} required /></Field><Field label="Tanggal lahir" required><DatePicker ariaLabel="Tanggal lahir" value={form.tanggal_lahir} onChange={change("tanggal_lahir")} required /></Field>
+    <Field label="Nama wali" required><input className="field" value={form.nama_wali} onChange={change("nama_wali")} required /></Field><Field label="No. HP wali" required><input className="field" type="text" inputMode="numeric" autoComplete="tel-national" maxLength={10} pattern="[0-9]{1,10}" value={form.no_hp_wali} onChange={changeDigits("no_hp_wali")} required /></Field>
   </div><footer className="modal-foot"><button type="button" className="button button-quiet" onClick={onClose}>Batal</button><button className="button button-primary" disabled={busy}>{busy ? "Menyimpan..." : "Simpan Data"}</button></footer></form></Modal>;
 }
 
@@ -1087,7 +1196,7 @@ function AttendanceModal({ record, students, busy, onClose, onSave }) {
   const change = (key) => (event) => setForm({ ...form, [key]: event.target.value });
   return <Modal title={record ? "Edit absensi" : "Catat absensi"} onClose={onClose}><form onSubmit={(event) => { event.preventDefault(); onSave(form); }}><div className="modal-body form-grid">
     <Field label="Nama siswa" required><CustomSelect className="field" value={form.studentId} onChange={change("studentId")} required ariaLabel="Nama siswa" placeholder="Pilih siswa" disabled={!students.length} options={[{ value: "", label: "Pilih siswa", disabled: true }, ...students.map((student) => ({ value: student.id, label: `${student.nama} · ${student.kelas}` }))]} /></Field>
-    <Field label="Tanggal" required><input className="field" type="date" value={form.tanggal} onChange={change("tanggal")} required /></Field>
+    <Field label="Tanggal" required><DatePicker ariaLabel="Tanggal absensi" value={form.tanggal} onChange={change("tanggal")} required /></Field>
     <Field label="Status kehadiran" required><CustomSelect className="field" value={form.status} onChange={change("status")} required ariaLabel="Status kehadiran" placeholder="Pilih status" options={[{ value: "", label: "Pilih status", disabled: true }, "Hadir", "Izin", "Sakit", "Alpa"]} /></Field>
   </div><footer className="modal-foot"><button type="button" className="button button-quiet" onClick={onClose}>Batal</button><button className="button button-primary" disabled={busy || !students.length}>{busy ? "Menyimpan..." : "Simpan Absensi"}</button></footer></form></Modal>;
 }

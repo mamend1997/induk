@@ -15,6 +15,8 @@ test("student CSV parsing requires schema and validates essential fields", () =>
   assert.equal(student.nis, "001");
   assert.equal(student.nama, "Nama, Siswa");
   assert.throws(() => parseStudentCsv(`${header}\n001,Nama,VI A,L,Cilacap,2014-08-12,Wali,08123`), /jenis_kelamin/);
+  assert.throws(() => parseStudentCsv(`${header}\n12345678901,Nama,VI A,Perempuan,Cilacap,2014-08-12,Wali,08123`), /nis harus/);
+  assert.throws(() => parseStudentCsv(`${header}\n001,Nama,VI A,Perempuan,Cilacap,2014-08-12,Wali,08123456789`), /no_hp_wali harus/);
   assert.throws(() => parseStudentCsv("nis,nama\n001,A"), /Kolom wajib tidak ditemukan/);
   assert.throws(() => parseCsv('"baris tidak selesai'), /tanda kutip/);
 });

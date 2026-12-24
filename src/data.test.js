@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  aggregateGradesByStudentSubject, average, buildStudentReports, createStudentResolver, filterByYear, formatDateId, isOperationalDataEmpty, isStudentComplete, isValidIsoDate,
+  aggregateGradesByStudentSubject, average, buildStudentReports, createStudentResolver, filterByYear, formatDateId, getCalendarDays, isOperationalDataEmpty, isStudentComplete, isValidIsoDate, isValidNumericField,
   getAvailableYears, recordBelongsToStudent, resolveStudentForRecord, semesterDraftScore, semesterPrimaryRecord,
-  semesterSubjectAverage,
+  semesterSubjectAverage, sanitizeNumericInput,
 } from "./data.js";
 
 test("resolves related records by stable student ID before copied names", () => {
@@ -67,6 +67,23 @@ test("formats ISO dates and Firestore Timestamp-compatible values safely", () =>
   assert.equal(formatDateId("date tidak dikenal"), "date tidak dikenal");
   assert.equal(isValidIsoDate("2014-08-12"), true);
   assert.equal(isValidIsoDate("2014-02-31"), false);
+});
+
+test("sanitizes and validates numeric student fields up to ten digits", () => {
+  assert.equal(sanitizeNumericInput("08a12-34567890"), "0812345678");
+  assert.equal(sanitizeNumericInput("123456789012"), "1234567890");
+  assert.equal(isValidNumericField("001234"), true);
+  assert.equal(isValidNumericField("12345678901"), false);
+  assert.equal(isValidNumericField("12-34"), false);
+});
+
+test("builds calendar days with weekday offset and leap years", () => {
+  const february2024 = getCalendarDays(2024, 1);
+  assert.equal(february2024[0], null);
+  assert.equal(february2024.length, 33);
+  assert.equal(february2024[february2024.length - 1], 29);
+  const february2025 = getCalendarDays(2025, 1);
+  assert.equal(february2025[february2025.length - 1], 28);
 });
 
 test("semester editing targets exam entries and averages other types for a starting value", () => {

@@ -21,6 +21,20 @@ export function isStudentComplete(student) {
   return COMPLETE_STUDENT_FIELDS.every((key) => String(student[key] ?? "").trim().length > 0);
 }
 
+export function sanitizeNumericInput(value, maxLength = 10) {
+  return String(value ?? "").replace(/\D/g, "").slice(0, maxLength);
+}
+
+export function isValidNumericField(value) {
+  return /^\d{1,10}$/.test(String(value ?? ""));
+}
+
+export function getCalendarDays(year, month) {
+  const firstWeekday = new Date(year, month, 1).getDay();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  return [...Array(firstWeekday).fill(null), ...Array.from({ length: daysInMonth }, (_, index) => index + 1)];
+}
+
 export function formatDateId(value) {
   if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && !isValidIsoDate(value)) return value;
   if (!value) return "—";

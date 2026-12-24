@@ -1,4 +1,4 @@
-import { isValidIsoDate } from "./data.js";
+import { isValidIsoDate, isValidNumericField } from "./data.js";
 
 const STUDENT_HEADERS = [
   "nis", "nama", "kelas", "jenis_kelamin", "tempat_lahir", "tanggal_lahir", "nama_wali", "no_hp_wali",
@@ -58,6 +58,12 @@ export function parseStudentCsv(text) {
     if (invalid.length) throw new Error(`Baris ${line}: kolom wajib kosong (${invalid.join(", ")}).`);
     if (!["Laki-laki", "Perempuan"].includes(student.jenis_kelamin)) {
       throw new Error(`Baris ${line}: jenis_kelamin harus Laki-laki atau Perempuan.`);
+    }
+    if (!isValidNumericField(student.nis)) {
+      throw new Error(`Baris ${line}: nis harus berisi 1–10 digit angka.`);
+    }
+    if (!isValidNumericField(student.no_hp_wali)) {
+      throw new Error(`Baris ${line}: no_hp_wali harus berisi 1–10 digit angka.`);
     }
     if (!isValidIsoDate(student.tanggal_lahir)) {
       throw new Error(`Baris ${line}: tanggal_lahir harus berformat YYYY-MM-DD.`);
