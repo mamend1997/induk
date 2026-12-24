@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from "react";
-import { createPortal, createRoot } from "react-dom";
+import { createPortal } from "react-dom";
+import { createRoot } from "react-dom/client";
 import {
   ArcElement, BarElement, CategoryScale, Chart as ChartJS, Legend, LinearScale, Tooltip,
 } from "chart.js";
@@ -20,7 +21,7 @@ import {
 } from "lucide-react";
 import { auth, db, isFirebaseConfigured, storage } from "./firebase";
 import {
-  aggregateGradesByStudentSubject, average, buildStudentReports, createStudentResolver, filterByYear, isStudentComplete,
+  aggregateGradesByStudentSubject, average, buildStudentReports, createStudentResolver, filterByYear, isOperationalDataEmpty, isStudentComplete,
   getAvailableYears, recordBelongsToStudent, resolveStudentForRecord, formatDateId, semesterDraftScore,
   semesterPrimaryRecord, semesterSubjectAverage,
 } from "./data";
@@ -44,6 +45,24 @@ const NAV_ITEMS = [
 const COLORS = ["#2563eb", "#10b981", "#f59e0b", "#8b5cf6", "#06b6d4"];
 const emptyData = { siswa: [], nilai: [], foto: [], absensi: [] };
 const DATA_COLLECTIONS = Object.keys(emptyData);
+const demoData = {
+  siswa: [
+    { id: "demo-student-1", nis: "DEMO-001", nama: "Contoh Ahmad Pratama", kelas: "VI A", jenis_kelamin: "Laki-laki", tempat_lahir: "Cilacap", tanggal_lahir: "2014-08-12", nama_wali: "Budi Pratama", no_hp_wali: "080000000001" },
+    { id: "demo-student-2", nis: "DEMO-002", nama: "Contoh Aisyah Putri", kelas: "VI B", jenis_kelamin: "Perempuan", tempat_lahir: "Banyumas", tanggal_lahir: "2014-11-03", nama_wali: "Siti Aminah", no_hp_wali: "080000000002" },
+  ],
+  nilai: [
+    { id: "demo-grade-1", studentId: "demo-student-1", siswa: "Contoh Ahmad Pratama", mata_pelajaran: "Matematika", jenis_nilai: "Ujian Semester", nilai: 92, semester: "Semester 1 (2025/2026)", tahunPelajaran: "2025/2026" },
+    { id: "demo-grade-2", studentId: "demo-student-1", siswa: "Contoh Ahmad Pratama", mata_pelajaran: "Bahasa Indonesia", jenis_nilai: "Ujian Semester", nilai: 90, semester: "Semester 1 (2025/2026)", tahunPelajaran: "2025/2026" },
+    { id: "demo-grade-3", studentId: "demo-student-1", siswa: "Contoh Ahmad Pratama", mata_pelajaran: "IPA", jenis_nilai: "Ujian Semester", nilai: 91, semester: "Semester 2 (2025/2026)", tahunPelajaran: "2025/2026" },
+    { id: "demo-grade-4", studentId: "demo-student-2", siswa: "Contoh Aisyah Putri", mata_pelajaran: "Matematika", jenis_nilai: "Ujian Semester", nilai: 86, semester: "Semester 1 (2025/2026)", tahunPelajaran: "2025/2026" },
+    { id: "demo-grade-5", studentId: "demo-student-2", siswa: "Contoh Aisyah Putri", mata_pelajaran: "Bahasa Indonesia", jenis_nilai: "Ujian Semester", nilai: 89, semester: "Semester 2 (2025/2026)", tahunPelajaran: "2025/2026" },
+  ],
+  foto: [],
+  absensi: [
+    { id: "demo-attendance-1", studentId: "demo-student-1", siswa: "Contoh Ahmad Pratama", kelas: "VI A", tanggal: "2025-08-04", status: "Hadir" },
+    { id: "demo-attendance-2", studentId: "demo-student-2", siswa: "Contoh Aisyah Putri", kelas: "VI B", tanggal: "2025-08-04", status: "Izin" },
+  ],
+};
 const yearsAround = () => {
   const year = new Date().getFullYear();
   return [...new Set(["2025/2026", ...Array.from({ length: 7 }, (_, index) => {
@@ -339,10 +358,11 @@ function App() {
   const toastTimer = useRef(null);
 
   const isAdmin = profile?.role === "Admin";
-  const displayData = data;
-  const activeStudent = data.siswa.find((student) => student.id === selectedId) || data.siswa[0] || null;
-  const yearGrades = filterByYear(data.nilai, year);
-  const yearPhotos = filterByYear(data.foto, year);
+  const isDemoMode = dataReady && Object.keys(dataErrors).length === 0 && isOperationalDataEmpty(data);
+  const displayData = isDemoMode ? demoData : data;
+  const activeStudent = displayData.siswa.find((student) => student.id === selectedId) || displayData.siswa[0] || null;
+  const yearGrades = filterByYear(displayData.nilai, year);
+  const yearPhotos = filterByYear(displayData.foto, year);
   const loadError = Object.entries(dataErrors).map(([name, error]) => `${name}: ${error}`).join(" · ");
   const toastMessage = (message) => {
     setToast(message);
@@ -351,6 +371,11 @@ function App() {
   };
   const assertDataSynced = () => {
     if (Object.keys(dataErrors).length) throw new Error("Perubahan diblokir karena sebagian data Firestore belum tersinkron. Perbaiki koneksi lalu coba lagi.");
+  };
+  const preventDemoMutation = () => {
+    if (!isDemoMode) return false;
+    toastMessage("Contoh hanya untuk pratinjau. Contoh tidak dapat diubah; gunakan Tambah Siswa atau Impor CSV untuk mulai mengisi data nyata.");
+    return true;
   };
 
   useEffect(() => () => clearPhotoUrlCache(), [user?.uid]);
@@ -550,6 +575,7 @@ function App() {
   };
 
   const saveRecord = async (name, id, values) => {
+    if (isDemoMode && !(name === "siswa" && !id) && preventDemoMutation()) return;
     setBusy(true);
     try {
       assertDataSynced();
@@ -601,6 +627,7 @@ function App() {
     finally { setBusy(false); }
   };
   const removeRecord = async (name, record) => {
+    if (preventDemoMutation()) return;
     setBusy(true);
     try {
       assertDataSynced();
@@ -649,6 +676,7 @@ function App() {
   };
 
   const saveSemester = async ({ student, semester, scores }) => {
+    if (preventDemoMutation()) return;
     setBusy(true);
     try {
       assertDataSynced();
@@ -684,6 +712,7 @@ function App() {
   };
 
   const removeSemester = async (rows) => {
+    if (preventDemoMutation()) return;
     setBusy(true);
     try {
       assertDataSynced();
@@ -702,17 +731,20 @@ function App() {
   if (!dataReady) return <LoadingSkeleton label="Menyinkronkan data Firestore..." />;
 
   const title = NAV_ITEMS.find(([key]) => key === tab)?.[1] || "Dashboard";
-  const openStudent = (student = null) => setModal({ type: "student", record: student });
-  const openGrade = (grade = null) => setModal({ type: "grade", record: grade });
-  const openAttendance = (record = null) => setModal({ type: "attendance", record });
-  const openSemesterEditor = (semester, rows = []) => setModal({ type: "semester", semester, rows, student: activeStudent });
+  const openStudent = (student = null) => {
+    if (isDemoMode && student && preventDemoMutation()) return;
+    setModal({ type: "student", record: student });
+  };
+  const openGrade = (grade = null) => { if (!preventDemoMutation()) setModal({ type: "grade", record: grade }); };
+  const openAttendance = (record = null) => { if (!preventDemoMutation()) setModal({ type: "attendance", record }); };
+  const openSemesterEditor = (semester, rows = []) => { if (!preventDemoMutation()) setModal({ type: "semester", semester, rows, student: activeStudent }); };
   const openSemesterView = (semester, rows) => setModal({ type: "semester-view", semester, rows, student: activeStudent });
-  const openSemesterDelete = (semester, rows) => setModal({ type: "confirm-semester", semester, rows });
-  const openPhoto = () => setModal({ type: "photo" });
-  const openDelete = (name, record, label) => setModal({ type: "confirm", name, record, label });
+  const openSemesterDelete = (semester, rows) => { if (!preventDemoMutation()) setModal({ type: "confirm-semester", semester, rows }); };
+  const openPhoto = () => { if (!preventDemoMutation()) setModal({ type: "photo" }); };
+  const openDelete = (name, record, label) => { if (!preventDemoMutation()) setModal({ type: "confirm", name, record, label }); };
   const teacherName = profile.nama || "Guru";
   const teacherRole = profile.role === "Guru" ? `Guru Kelas ${profile.kelas || "VI"}` : "Administrator";
-  const availableYears = getAvailableYears([...data.nilai, ...data.foto], yearsAround());
+  const availableYears = getAvailableYears([...displayData.nilai, ...displayData.foto], yearsAround());
   const header = <header className="topbar">
     <button className="mobile-menu icon-btn" type="button" onClick={() => setSidebarOpen(!sidebarOpen)} aria-label="Buka menu" aria-controls="app-sidebar" aria-expanded={sidebarOpen}><Menu size={20} /></button>
     <div className="top-brand"><BookOpen size={35} strokeWidth={2.2} /><div><b>Buku Induk Digital</b><span>{SCHOOL}</span></div></div>
@@ -730,6 +762,7 @@ function App() {
       <nav className="side-nav">{NAV_ITEMS.map(([key, name, Icon]) => <button key={key} type="button" className={`nav-link ${key === "buku" ? "nav-link-no-icon " : ""}${tab === key ? "active" : ""}`} aria-current={tab === key ? "page" : undefined} onClick={() => { setTab(key); setSidebarOpen(false); }}>{key !== "buku" && <Icon size={17} strokeWidth={1.8} aria-hidden="true" />}<span>{name}</span>{key === "dashboard" && tab === key && <i />}</button>)}</nav>
     </aside>
     <main className="main-panel">{header}<div className="page-content"><div className="module-transition" key={tab}>
+      {isDemoMode && <div className="demo-notice" role="status"><Info size={16} /><span>Mode pratinjau: data contoh tidak dikirim ke Firestore. Tambah atau impor siswa untuk mulai memakai data nyata.</span></div>}
       {loadError && <div className="inline-error">{loadError}<button onClick={() => setDataSyncAttempt((attempt) => attempt + 1)}>Coba lagi</button></div>}
       {tab === "dashboard" && <Dashboard data={displayData} year={year} student={activeStudent} teacherName={teacherName} setSelectedId={setSelectedId} onStudent={() => setTab("siswa")} onGrade={openGrade} onSemester={openSemesterEditor} onViewSemester={openSemesterView} onDeleteSemester={openSemesterDelete} onPhoto={openPhoto} onTab={setTab} onDelete={openDelete} isAdmin={isAdmin} />}
       {tab === "siswa" && <StudentsPage students={displayData.siswa} busy={busy} onImport={importStudents} onAdd={() => openStudent()} onEdit={openStudent} onDelete={(record) => openDelete("siswa", record, record.nama)} isAdmin={isAdmin} />}
@@ -755,6 +788,7 @@ function App() {
     {modal?.type === "semester" && <SemesterModal student={modal.student} semester={modal.semester} rows={modal.rows} busy={busy} onClose={() => setModal(null)} onSave={saveSemester} />}
     {modal?.type === "semester-view" && <SemesterViewModal student={modal.student} semester={modal.semester} rows={modal.rows} onClose={() => setModal(null)} />}
     {modal?.type === "photo" && <PhotoModal students={displayData.siswa} year={year} busy={busy} onClose={() => setModal(null)} onSave={async (values, file) => {
+      if (preventDemoMutation()) return;
       setBusy(true);
       let uploadedPath = "";
       try {

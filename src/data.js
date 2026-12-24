@@ -2,6 +2,11 @@ export const COMPLETE_STUDENT_FIELDS = [
   "nis", "nama", "kelas", "jenis_kelamin", "tempat_lahir", "tanggal_lahir", "nama_wali", "no_hp_wali",
 ];
 
+export function isOperationalDataEmpty(data) {
+  const collections = Object.values(data);
+  return collections.length > 0 && collections.every((records) => Array.isArray(records) && records.length === 0);
+}
+
 export function average(values) {
   const numericValues = values
     .filter((value) => value !== null && value !== undefined && String(value).trim() !== "")

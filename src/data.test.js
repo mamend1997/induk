@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  aggregateGradesByStudentSubject, average, buildStudentReports, createStudentResolver, filterByYear, formatDateId, isStudentComplete, isValidIsoDate,
+  aggregateGradesByStudentSubject, average, buildStudentReports, createStudentResolver, filterByYear, formatDateId, isOperationalDataEmpty, isStudentComplete, isValidIsoDate,
   getAvailableYears, recordBelongsToStudent, resolveStudentForRecord, semesterDraftScore, semesterPrimaryRecord,
   semesterSubjectAverage,
 } from "./data.js";
@@ -42,6 +42,12 @@ test("averages numeric values and returns zero for no records", () => {
   assert.equal(average([80, 90]), 85);
   assert.equal(average([]), 0);
   assert.equal(average([80, null, "", "invalid"]), 80);
+});
+
+test("uses demo data only when every operational collection is empty", () => {
+  assert.equal(isOperationalDataEmpty({ siswa: [], nilai: [], foto: [], absensi: [] }), true);
+  assert.equal(isOperationalDataEmpty({ siswa: [{ id: "s1" }], nilai: [], foto: [], absensi: [] }), false);
+  assert.equal(isOperationalDataEmpty({}), false);
 });
 
 test("counts student data as complete only when all required fields are nonblank", () => {

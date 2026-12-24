@@ -2,7 +2,7 @@
 
 Aplikasi Vite + React untuk deploy ke Netlify dengan Firebase Authentication, Cloud Firestore, dan Cloud Storage.
 
-Semua halaman membaca koleksi Firestore yang sama melalui listener real-time. Perubahan dari halaman lain, pengguna lain, atau Firebase Console akan memperbarui dashboard dan modul terkait tanpa memuat ulang halaman. Jika koleksi belum berisi data, UI menampilkan keadaan kosong; aplikasi tidak mengisi atau menyimpan data contoh.
+Semua halaman membaca koleksi Firestore yang sama melalui listener real-time. Perubahan dari halaman lain, pengguna lain, atau Firebase Console akan memperbarui dashboard dan modul terkait tanpa memuat ulang halaman. Setelah sinkronisasi berhasil, jika seluruh koleksi operasional (`siswa`, `nilai`, `foto`, dan `absensi`) kosong, aplikasi menampilkan sedikit data contoh lokal dalam mode pratinjau. Contoh tidak dapat diedit atau dihapus dan tidak pernah ditulis ke Firestore; Tambah Siswa dan Impor CSV tetap tersedia untuk mulai memasukkan data nyata. Contoh tidak ditampilkan jika Firestore sudah berisi data atau gagal disinkronkan.
 
 Dashboard, laporan, rekap nilai, dan foto mengambil angka dari data siswa/nilai/foto Firestore untuk tahun pelajaran aktif. Nilai/foto/absensi baru ditautkan memakai `studentId`; nama siswa ditampilkan dari dokumen siswa, termasuk relasi legacy yang nama salinannya masih unik. Penghapusan siswa mengunci pembuatan relasi baru lalu memeriksa nilai, foto, dan absensi terbaru dari server sebelum menghapus.
 
@@ -21,7 +21,7 @@ Modul **Absensi** menyediakan pencatatan harian satu status per siswa per tangga
 | `Absensi` | `absensi/{id}` | `studentId`, `tanggal`, `kelas`, `siswa`, `status`; data lama masih dapat dibaca dan dilink saat diedit. |
 | Statistik dashboard / filter tahun | Diolah dari koleksi Firestore | Persentase kelengkapan, cakupan foto, rata-rata, dan grafik dihitung dari data sesuai tahun pelajaran aktif. |
 
-`Code.gs` mengisi data contoh saat setup. Migrasi ini **tidak** menyalin data contoh atau data Sheets secara otomatis. Untuk siswa, unduh template CSV dari halaman Data Siswa dan impor file yang sudah diisi. Untuk data nilai/foto/absensi lama, impor melalui Firebase Console/Admin SDK, pertahankan NIS sebagai string, isi `studentId`, dan isi `tahunPelajaran` pada nilai/foto agar relasinya tidak bergantung nama siswa. Foto Firebase lama tanpa `storagePath` perlu diunggah ulang atau dipetakan ke path Storage sebelum bisa ditampilkan.
+`Code.gs` lama mengisi data contoh saat setup. Migrasi ini **tidak** menyalin data contoh atau data Sheets secara otomatis; contoh lokal yang tampil saat Firestore kosong hanya untuk pratinjau dan tidak tersimpan. Untuk siswa sebenarnya, unduh template CSV dari halaman Data Siswa dan impor file yang sudah diisi, atau tambahkan siswa dari form. Untuk data nilai/foto/absensi lama, impor melalui Firebase Console/Admin SDK, pertahankan NIS sebagai string, isi `studentId`, dan isi `tahunPelajaran` pada nilai/foto agar relasinya tidak bergantung nama siswa. Foto Firebase lama tanpa `storagePath` perlu diunggah ulang atau dipetakan ke path Storage sebelum bisa ditampilkan.
 
 ## Menyiapkan Firebase
 

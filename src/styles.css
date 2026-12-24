@@ -213,6 +213,8 @@ a { color: inherit; }
 .empty-state { min-height: 132px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: #9aa5b5; text-align: center; font-size: max(var(--text-min), calc(9px * var(--text-scale))); }
 .empty-icon { width: 33px; height: 33px; display: grid; place-items: center; border-radius: 11px; color: #93a8cb; background: #f1f5fa; }
 .empty-state button { padding: 0; border: 0; color: #2d69ce; background: transparent; font-size: max(var(--text-min), calc(9px * var(--text-scale))); font-weight: 700; }
+.demo-notice { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 11px; padding: 9px 11px; border: 1px solid #d5e5fb; border-radius: 9px; color: #395a8b; background: #f1f7ff; font-size: max(var(--text-min), calc(10px * var(--text-scale))); line-height: 1.45; }
+.demo-notice svg { flex: 0 0 auto; margin-top: 1px; color: #3270d6; }
 .inline-error { display: flex; justify-content: space-between; gap: 12px; margin: 0 0 13px; padding: 10px 13px; border: 1px solid #ffd6d8; border-radius: 8px; color: #a53d45; background: #fff7f7; font-size: max(var(--text-min), calc(11px * var(--text-scale))); }
 .inline-error button { border: 0; color: #a53d45; background: transparent; font-weight: 700; }
 
