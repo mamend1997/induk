@@ -1,15 +1,39 @@
 export const COMPLETE_STUDENT_FIELDS = [
-  "nis", "nama", "kelas", "jenis_kelamin", "tanggal_lahir", "nama_wali", "no_hp_wali",
+  "nis", "nama", "kelas", "jenis_kelamin", "tempat_lahir", "tanggal_lahir", "nama_wali", "no_hp_wali",
 ];
 
 export function average(values) {
-  return values.length
-    ? values.reduce((sum, value) => sum + Number(value || 0), 0) / values.length
+  const numericValues = values
+    .filter((value) => value !== null && value !== undefined && String(value).trim() !== "")
+    .map(Number)
+    .filter(Number.isFinite);
+  return numericValues.length
+    ? numericValues.reduce((sum, value) => sum + value, 0) / numericValues.length
     : 0;
 }
 
 export function isStudentComplete(student) {
   return COMPLETE_STUDENT_FIELDS.every((key) => String(student[key] ?? "").trim().length > 0);
+}
+
+export function formatDateId(value) {
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && !isValidIsoDate(value)) return value;
+  if (!value) return "—";
+  const date = value instanceof Date
+    ? value
+    : typeof value?.toDate === "function"
+      ? value.toDate()
+      : typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
+        ? new Date(`${value}T00:00:00`)
+        : null;
+  if (!date || Number.isNaN(date.getTime())) return typeof value === "string" ? value : "—";
+  return new Intl.DateTimeFormat("id-ID", { day: "2-digit", month: "2-digit", year: "numeric" }).format(date).replaceAll("/", "-");
+}
+
+export function isValidIsoDate(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
 export function semesterPrimaryRecord(rows, subject) {
@@ -24,9 +48,26 @@ export function semesterDraftScore(rows, subject) {
   return subjectScores.length ? String(average(subjectScores)) : "";
 }
 
+export function semesterSubjectAverage(rows, subject, semester) {
+  const scores = rows.filter((record) => record.mata_pelajaran === subject
+    && record.semester?.startsWith(semester)).map((record) => record.nilai);
+  return scores.length ? average(scores) : null;
+}
+
 export function filterByYear(records, year) {
   return records.filter((record) => record.tahunPelajaran === year
     || (!record.tahunPelajaran && record.semester?.includes(year)));
+}
+
+export function getAvailableYears(records, suggestedYears) {
+  const discovered = records.flatMap((record) => {
+    const values = [record.tahunPelajaran || ""];
+    const semester = String(record.semester || "");
+    values.push(...[...semester.matchAll(/(\d{4}\/\d{4})/g)].map((match) => match[1]));
+    return values;
+  }).filter((value) => /^\d{4}\/\d{4}$/.test(value));
+  return [...new Set([...suggestedYears, ...discovered])]
+    .sort((left, right) => Number(right.slice(0, 4)) - Number(left.slice(0, 4)));
 }
 
 export function resolveStudentForRecord(record, students) {
@@ -34,6 +75,51 @@ export function resolveStudentForRecord(record, students) {
   if (!record.siswa) return null;
   const matches = students.filter((student) => student.nama === record.siswa);
   return matches.length === 1 ? matches[0] : null;
+}
+
+export function createStudentResolver(students) {
+  const byId = new Map(students.map((student) => [student.id, student]));
+  const byName = new Map();
+  students.forEach((student) => {
+    if (byName.has(student.nama)) byName.set(student.nama, null);
+    else byName.set(student.nama, student);
+  });
+  return (record) => {
+    if (record.studentId) return byId.get(record.studentId) || null;
+    return record.siswa ? byName.get(record.siswa) || null : null;
+  };
+}
+
+export function aggregateGradesByStudentSubject(records, students) {
+  const resolveStudent = createStudentResolver(students);
+  const groups = new Map();
+  records.forEach((record) => {
+    const student = resolveStudent(record);
+    if (!student || !record.mata_pelajaran) return;
+    const key = `${student.id}\u0000${record.mata_pelajaran}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(record.nilai);
+  });
+  return new Map([...groups].map(([key, scores]) => [key, average(scores)]));
+}
+
+export function buildStudentReports(students, grades, subjects) {
+  const averagesBySubject = aggregateGradesByStudentSubject(grades, students);
+  const gradeCounts = new Map();
+  const resolveStudent = createStudentResolver(students);
+  grades.forEach((grade) => {
+    const owner = resolveStudent(grade);
+    if (owner) gradeCounts.set(owner.id, (gradeCounts.get(owner.id) || 0) + 1);
+  });
+  return students.map((student) => {
+    const averages = subjects.map((subject) => averagesBySubject.get(`${student.id}\u0000${subject}`))
+      .filter((value) => value !== undefined);
+    return {
+      ...student,
+      nilaiRata: averages.length ? average(averages) : undefined,
+      jumlahNilai: gradeCounts.get(student.id) || 0,
+    };
+  });
 }
 
 export function recordBelongsToStudent(record, student, students) {

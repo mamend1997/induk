@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  average, filterByYear, isStudentComplete, recordBelongsToStudent, resolveStudentForRecord,
-  semesterDraftScore, semesterPrimaryRecord,
+  aggregateGradesByStudentSubject, average, buildStudentReports, createStudentResolver, filterByYear, formatDateId, isStudentComplete, isValidIsoDate,
+  getAvailableYears, recordBelongsToStudent, resolveStudentForRecord, semesterDraftScore, semesterPrimaryRecord,
+  semesterSubjectAverage,
 } from "./data.js";
 
 test("resolves related records by stable student ID before copied names", () => {
@@ -31,19 +32,35 @@ test("filters records by explicit or legacy semester year", () => {
   assert.equal(filterByYear(records, "2025/2026").length, 2);
 });
 
+test("adds historic years found in records to the selectable year list", () => {
+  assert.deepEqual(getAvailableYears([{ tahunPelajaran: "2019/2020" }, { semester: "Semester 2 (2018/2019)" }], ["2025/2026"]), [
+    "2025/2026", "2019/2020", "2018/2019",
+  ]);
+});
+
 test("averages numeric values and returns zero for no records", () => {
   assert.equal(average([80, 90]), 85);
   assert.equal(average([]), 0);
+  assert.equal(average([80, null, "", "invalid"]), 80);
 });
 
 test("counts student data as complete only when all required fields are nonblank", () => {
   const student = {
     nis: "123", nama: "Name", kelas: "VI A", jenis_kelamin: "Laki-laki",
-    tanggal_lahir: "2014-08-12", nama_wali: "Guardian", no_hp_wali: "08123",
+    tempat_lahir: "Cilacap", tanggal_lahir: "2014-08-12", nama_wali: "Guardian", no_hp_wali: "08123",
   };
 
   assert.equal(isStudentComplete(student), true);
   assert.equal(isStudentComplete({ ...student, tanggal_lahir: "  " }), false);
+  assert.equal(isStudentComplete({ ...student, tempat_lahir: "" }), false);
+});
+
+test("formats ISO dates and Firestore Timestamp-compatible values safely", () => {
+  assert.equal(formatDateId("2014-08-12"), "12-08-2014");
+  assert.equal(formatDateId({ toDate: () => new Date(2014, 7, 12) }), "12-08-2014");
+  assert.equal(formatDateId("date tidak dikenal"), "date tidak dikenal");
+  assert.equal(isValidIsoDate("2014-08-12"), true);
+  assert.equal(isValidIsoDate("2014-02-31"), false);
 });
 
 test("semester editing targets exam entries and averages other types for a starting value", () => {
@@ -55,4 +72,36 @@ test("semester editing targets exam entries and averages other types for a start
   assert.equal(semesterPrimaryRecord(rows, "Matematika"), rows[1]);
   assert.equal(semesterDraftScore(rows, "Matematika"), "90");
   assert.equal(semesterDraftScore(rows.slice(0, 1), "Matematika"), "80");
+});
+
+test("missing semester scores remain empty instead of becoming zero", () => {
+  assert.equal(semesterSubjectAverage([{ mata_pelajaran: "Matematika", semester: "Semester 1 (2025/2026)", nilai: 80 }], "Matematika", "Semester 2"), null);
+});
+
+test("builds student-subject aggregates in one pass and ignores ambiguous legacy names", () => {
+  const students = [{ id: "s1", nama: "A" }, { id: "s2", nama: "B" }, { id: "s3", nama: "B" }];
+  const grades = [
+    { studentId: "s1", siswa: "old A", mata_pelajaran: "IPA", nilai: 80 },
+    { studentId: "s1", mata_pelajaran: "IPA", nilai: 90 },
+    { siswa: "B", mata_pelajaran: "IPA", nilai: 100 },
+  ];
+  const resolver = createStudentResolver(students);
+  const aggregates = aggregateGradesByStudentSubject(grades, students);
+
+  assert.equal(resolver({ studentId: "s1" }), students[0]);
+  assert.equal(resolver({ siswa: "B" }), null);
+  assert.equal(aggregates.get("s1\u0000IPA"), 85);
+  assert.equal(aggregates.has("s2\u0000IPA"), false);
+});
+
+test("builds per-student report summaries with missing grades left empty", () => {
+  const students = [{ id: "s1", nama: "A" }, { id: "s2", nama: "B" }];
+  const report = buildStudentReports(students, [
+    { studentId: "s1", mata_pelajaran: "IPA", nilai: 80 },
+    { studentId: "s1", mata_pelajaran: "IPA", nilai: 90 },
+  ], ["IPA"]);
+  assert.equal(report[0].nilaiRata, 85);
+  assert.equal(report[0].jumlahNilai, 2);
+  assert.equal(report[1].nilaiRata, undefined);
+  assert.equal(report[1].jumlahNilai, 0);
 });

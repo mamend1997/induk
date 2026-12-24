@@ -1,0 +1,21 @@
+[
+  {
+    "origin": [
+      "https://induk-mlpn.netlify.app",
+      "http://localhost:5173",
+      "http://127.0.0.1:5173",
+      "http://localhost:4173",
+      "http://127.0.0.1:4173"
+    ],
+    "method": ["GET", "HEAD"],
+    "responseHeader": [
+      "Content-Type",
+      "Content-Length",
+      "Content-Range",
+      "x-goog-generation",
+      "x-goog-metageneration",
+      "x-goog-hash"
+    ],
+    "maxAgeSeconds": 3600
+  }
+]

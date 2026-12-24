@@ -19,14 +19,19 @@ service cloud.firestore {
       return activeStaff() && profile().role == 'Admin';
     }
 
+    function nonBlank(value) {
+      return value is string && value.matches('.*\\S.*');
+    }
+
     function studentIsComplete(data) {
-      return data.nis.size() > 0
-        && data.nama.size() > 0
-        && data.kelas.size() > 0
-        && data.jenis_kelamin.size() > 0
-        && data.tanggal_lahir.size() > 0
-        && data.nama_wali.size() > 0
-        && data.no_hp_wali.size() > 0;
+      return nonBlank(data.nis)
+        && nonBlank(data.nama)
+        && nonBlank(data.kelas)
+        && nonBlank(data.jenis_kelamin)
+        && nonBlank(data.tempat_lahir)
+        && nonBlank(data.tanggal_lahir)
+        && nonBlank(data.nama_wali)
+        && nonBlank(data.no_hp_wali);
     }
 
     function validStudent() {
@@ -35,18 +40,19 @@ service cloud.firestore {
           'tanggal_lahir', 'nama_wali', 'no_hp_wali', 'status_data'
         ])
         && request.resource.data.nis is string
-        && request.resource.data.nis.size() > 0
+        && nonBlank(request.resource.data.nis)
         && request.resource.data.nama is string
-        && request.resource.data.nama.size() > 0
+        && nonBlank(request.resource.data.nama)
         && request.resource.data.kelas is string
-        && request.resource.data.kelas.size() > 0
+        && nonBlank(request.resource.data.kelas)
         && request.resource.data.jenis_kelamin in ['Laki-laki', 'Perempuan']
         && request.resource.data.tempat_lahir is string
         && request.resource.data.tanggal_lahir is string
+        && request.resource.data.tanggal_lahir.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && request.resource.data.nama_wali is string
-        && request.resource.data.nama_wali.size() > 0
+        && nonBlank(request.resource.data.nama_wali)
         && request.resource.data.no_hp_wali is string
-        && request.resource.data.no_hp_wali.size() > 0
+        && nonBlank(request.resource.data.no_hp_wali)
         && request.resource.data.status_data in ['Lengkap', 'Belum Lengkap']
         && request.resource.data.status_data
           == (studentIsComplete(request.resource.data) ? 'Lengkap' : 'Belum Lengkap');
@@ -54,7 +60,9 @@ service cloud.firestore {
 
     function hasStudentReference(data) {
       return data.studentId is string
-        && exists(/databases/$(database)/documents/siswa/$(data.studentId));
+        && exists(/databases/$(database)/documents/siswa/$(data.studentId))
+        && (!('deleting' in get(/databases/$(database)/documents/siswa/$(data.studentId)).data)
+          || get(/databases/$(database)/documents/siswa/$(data.studentId)).data.deleting != true);
     }
 
     function validGrade() {
@@ -75,13 +83,30 @@ service cloud.firestore {
     function validPhoto() {
       return hasStudentReference(request.resource.data)
         && request.resource.data.url is string
-        && request.resource.data.url.size() > 0
         && request.resource.data.storagePath is string
+        && (request.resource.data.storagePath.size() > 0
+          || (request.resource.data.url.size() > 0
+            && request.resource.data.url.matches('https://.+')))
         && request.resource.data.semester is string
         && request.resource.data.semester.size() > 0
         && request.resource.data.tahunPelajaran is string
         && request.resource.data.tahunPelajaran.size() > 0
         && (!('siswa' in request.resource.data) || request.resource.data.siswa is string);
+    }
+
+    function validAttendance() {
+      return hasStudentReference(request.resource.data)
+        && request.resource.data.tanggal is string
+        && request.resource.data.tanggal.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.kelas is string
+        && request.resource.data.kelas.size() > 0
+        && request.resource.data.kelas
+          == get(/databases/$(database)/documents/siswa/$(request.resource.data.studentId)).data.kelas
+        && request.resource.data.siswa is string
+        && request.resource.data.siswa.size() > 0
+        && request.resource.data.siswa
+          == get(/databases/$(database)/documents/siswa/$(request.resource.data.studentId)).data.nama
+        && request.resource.data.status in ['Hadir', 'Izin', 'Sakit', 'Alpa'];
     }
 
     match /users/{uid} {
@@ -91,8 +116,17 @@ service cloud.firestore {
 
     match /siswa/{recordId} {
       allow read: if activeStaff();
-      allow create, update: if activeStaff() && validStudent();
-      allow delete: if admin();
+      allow create: if activeStaff()
+        && validStudent()
+        && (!('deleting' in request.resource.data) || request.resource.data.deleting != true);
+      allow update: if activeStaff()
+        && validStudent()
+        && (!('deleting' in request.resource.data) || request.resource.data.deleting != true || admin())
+        && (!('deleting' in resource.data) || resource.data.deleting != true
+          || (admin() && request.resource.data.deleting == false));
+      allow delete: if admin()
+        && ('deleting' in resource.data)
+        && resource.data.deleting == true;
     }
 
     match /nilai/{recordId} {
@@ -109,7 +143,7 @@ service cloud.firestore {
 
     match /absensi/{recordId} {
       allow read: if activeStaff();
-      allow create, update: if activeStaff();
+      allow create, update: if activeStaff() && validAttendance();
       allow delete: if admin();
     }
   }
