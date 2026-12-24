@@ -12,7 +12,9 @@ const config = {
   appId: import.meta.env.VITE_FIREBASE_APP_ID,
 };
 
-export const isFirebaseConfigured = Object.values(config).every(Boolean);
+export const isFirebaseConfigured = Object.entries(config)
+  .filter(([key]) => key !== "storageBucket")
+  .every(([, value]) => Boolean(value));
 const app = isFirebaseConfigured
   ? getApps().length
     ? getApp()
@@ -21,4 +23,4 @@ const app = isFirebaseConfigured
 
 export const auth = app ? getAuth(app) : null;
 export const db = app ? getFirestore(app) : null;
-export const storage = app ? getStorage(app) : null;
+export const storage = app && config.storageBucket ? getStorage(app) : null;

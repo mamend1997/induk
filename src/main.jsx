@@ -12,7 +12,7 @@ import {
 import {
   onAuthStateChanged, signInWithEmailAndPassword, signOut,
 } from "firebase/auth";
-import { deleteObject, getBlob, ref, uploadBytes } from "firebase/storage";
+import { deleteObject, getBlob, ref } from "firebase/storage";
 import {
   Album, ArrowDownToLine, ArrowRight, BarChart3, BookOpen, CalendarDays, Check,
   CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, ClipboardList, Eye, EyeOff, GraduationCap,
@@ -20,6 +20,7 @@ import {
   ShieldCheck, Trash2, Upload, UserRound, Users, X,
 } from "lucide-react";
 import { auth, db, isFirebaseConfigured, storage } from "./firebase";
+import { photoStorageRequest, uploadPhotoToR2 } from "./photo-storage";
 import {
   aggregateGradesByStudentSubject, average, buildStudentReports, createStudentResolver, filterByYear, getCalendarDays,
   isOperationalDataEmpty, isStudentComplete, isValidAcademicYear, isValidIsoDate, isValidNumericField, isValidScoreInput, sanitizeNumericInput,
@@ -85,6 +86,7 @@ function downloadCsv(filename, rows) {
 }
 
 const photoUrlCache = new Map();
+const signedPhotoUrlCache = new Map();
 const pendingPhotoUrls = new Map();
 let photoCacheGeneration = 0;
 const isFirebaseDownloadUrl = (value) => {
@@ -99,13 +101,35 @@ const clearPhotoUrlCache = () => {
   photoCacheGeneration += 1;
   photoUrlCache.forEach((url) => URL.revokeObjectURL(url));
   photoUrlCache.clear();
+  signedPhotoUrlCache.clear();
   pendingPhotoUrls.clear();
 };
 async function getPhotoSource(photo) {
+  if (photo?.storageProvider === "r2") {
+    if (!photo.id) throw new Error("ID foto R2 tidak tersedia.");
+    const cached = signedPhotoUrlCache.get(photo.id);
+    if (cached && cached.expiresAt > Date.now() + 30000) return cached.url;
+    const pendingKey = `r2:${photo.id}`;
+    let pending = pendingPhotoUrls.get(pendingKey);
+    if (!pending) {
+      const generation = photoCacheGeneration;
+      pending = photoStorageRequest("read", { photoId: photo.id }).then(({ url, expiresIn }) => {
+        if (generation !== photoCacheGeneration) return "";
+        signedPhotoUrlCache.set(photo.id, { url, expiresAt: Date.now() + expiresIn * 1000 });
+        return url;
+      }).finally(() => {
+        if (pendingPhotoUrls.get(pendingKey) === pending) pendingPhotoUrls.delete(pendingKey);
+      });
+      pendingPhotoUrls.set(pendingKey, pending);
+    }
+    return pending;
+  }
   if (!photo?.storagePath) return isExternalPhotoUrl(photo?.url) ? photo.url : "";
+  if (!storage) throw new Error("Foto lama berada di Firebase Storage, tetapi bucket Firebase belum dikonfigurasi.");
   const cachedUrl = photoUrlCache.get(photo.storagePath);
   if (cachedUrl) return cachedUrl;
-  let pending = pendingPhotoUrls.get(photo.storagePath);
+  const pendingKey = `firebase:${photo.storagePath}`;
+  let pending = pendingPhotoUrls.get(pendingKey);
   if (!pending) {
     const generation = photoCacheGeneration;
     pending = getBlob(ref(storage, photo.storagePath)).then((blob) => {
@@ -117,9 +141,9 @@ async function getPhotoSource(photo) {
       photoUrlCache.set(photo.storagePath, url);
       return url;
     }).finally(() => {
-      if (pendingPhotoUrls.get(photo.storagePath) === pending) pendingPhotoUrls.delete(photo.storagePath);
+      if (pendingPhotoUrls.get(pendingKey) === pending) pendingPhotoUrls.delete(pendingKey);
     });
-    pendingPhotoUrls.set(photo.storagePath, pending);
+    pendingPhotoUrls.set(pendingKey, pending);
   }
   return pending;
 }
@@ -127,6 +151,8 @@ function usePhotoSource(photo) {
   const [source, setSource] = useState("");
   const [failed, setFailed] = useState(false);
   const storagePath = photo?.storagePath || "";
+  const photoId = photo?.id || "";
+  const storageProvider = photo?.storageProvider || "";
   const externalUrl = isExternalPhotoUrl(photo?.url) ? photo.url : "";
   useEffect(() => {
     let active = true;
@@ -136,13 +162,13 @@ function usePhotoSource(photo) {
       setFailed(true);
       return () => { active = false; };
     }
-    getPhotoSource({ storagePath, url: externalUrl }).then((url) => {
+    getPhotoSource({ id: photoId, storagePath, storageProvider, url: externalUrl }).then((url) => {
       if (active) setSource(url);
     }).catch(() => {
       if (active) setFailed(true);
     });
     return () => { active = false; };
-  }, [storagePath, externalUrl]);
+  }, [storagePath, photoId, storageProvider, externalUrl]);
   return { source, failed, setFailed };
 }
 function PhotoImage({ photo, alt, className = "", fallback = null }) {
@@ -842,36 +868,20 @@ function App() {
   };
 
   const saveStudentPhoto = async (studentId, studentName, photo) => {
-    let uploadedPath = "";
-    try {
-      let photoUrl = photo.url.trim();
-      let storagePath = "";
-      if (photo.file) {
-        const blob = await compressImage(photo.file);
-        if (blob.size >= 5 * 1024 * 1024) throw new Error("Hasil kompresi foto masih melebihi batas 5 MB.");
-        storagePath = `fotos/${user.uid}/${studentId}/${year.replace("/", "-")}/${crypto.randomUUID()}.jpg`;
-        uploadedPath = storagePath;
-        await uploadBytes(ref(storage, storagePath), blob, { contentType: "image/jpeg" });
-        photoUrl = "";
-      } else if (!isExternalPhotoUrl(photoUrl)) {
-        throw new Error("Tautan foto eksternal harus menggunakan HTTPS. Untuk foto Firebase, unggah file langsung.");
-      }
-      await addDoc(collection(db, "foto"), {
-        studentId, siswa: studentName, url: photoUrl, storagePath,
-        semester: makeSemester(photo.semester, year), tahunPelajaran: year,
-        createdAt: serverTimestamp(), createdBy: user.uid,
-      });
-    } catch (error) {
-      if (uploadedPath) {
-        try { await deleteObject(ref(storage, uploadedPath)); }
-        catch (cleanupError) {
-          if (cleanupError.code !== "storage/object-not-found") {
-            throw new Error(`Foto gagal dicatat dan berkas Storage belum dapat dibersihkan: ${getError(cleanupError)} (penyebab awal: ${getError(error)})`);
-          }
-        }
-      }
-      throw error;
+    if (photo.file) {
+      const blob = await compressImage(photo.file);
+      if (blob.size >= 5 * 1024 * 1024) throw new Error("Hasil kompresi foto masih melebihi batas 5 MB.");
+      await uploadPhotoToR2(blob, { studentId, year, semester: photo.semester });
+      return;
     }
+    const photoUrl = photo.url.trim();
+    if (!isExternalPhotoUrl(photoUrl)) throw new Error("Tautan foto eksternal harus menggunakan HTTPS.");
+    await addDoc(collection(db, "foto"), {
+      studentId, siswa: studentName, url: photoUrl, storagePath: "",
+      storageProvider: "external",
+      semester: makeSemester(photo.semester, year), tahunPelajaran: year,
+      createdAt: serverTimestamp(), createdBy: user.uid,
+    });
   };
 
   const saveRecord = async (name, id, values, photoDraft = null) => {
@@ -986,9 +996,19 @@ function App() {
           throw error;
         }
       }
+      if (name === "foto" && record.storageProvider === "r2") {
+        await photoStorageRequest("delete", { photoId: record.id });
+        setModal(null);
+        toastMessage("Foto R2 dan data Firestore berhasil dihapus.");
+        return;
+      }
       await deleteDoc(doc(db, name, record.id));
       setModal(null);
       if (name === "foto" && record.storagePath) {
+        if (!storage) {
+          toastMessage("Data foto dihapus; berkas Firebase lama belum dibersihkan karena bucket Firebase tidak dikonfigurasi.");
+          return;
+        }
         try {
           await deleteObject(ref(storage, record.storagePath));
           toastMessage("Foto dan berkas Storage berhasil dihapus.");

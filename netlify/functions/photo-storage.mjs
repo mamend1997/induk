@@ -1,0 +1,257 @@
+import { createHash, randomUUID } from "node:crypto";
+import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { cert, getApps, initializeApp } from "firebase-admin/app";
+import { FieldValue, getFirestore } from "firebase-admin/firestore";
+import { getAuth } from "firebase-admin/auth";
+
+const ADMIN_APP_NAME = "netlify-photo-storage";
+const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+const SIGNED_URL_SECONDS = 3600;
+
+class RequestError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function jsonResponse(status, data) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "Cache-Control": "no-store",
+      "Content-Type": "application/json; charset=utf-8",
+    },
+  });
+}
+
+let adminServices;
+function getAdminServices() {
+  if (adminServices) return adminServices;
+  const rawAccount = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+  if (!rawAccount) throw new RequestError(503, "FIREBASE_SERVICE_ACCOUNT_JSON belum diatur pada Netlify.");
+
+  let serviceAccount;
+  try { serviceAccount = JSON.parse(rawAccount); }
+  catch { throw new RequestError(503, "FIREBASE_SERVICE_ACCOUNT_JSON bukan JSON yang valid."); }
+
+  const projectId = process.env.VITE_FIREBASE_PROJECT_ID || serviceAccount.project_id;
+  if (!projectId || !serviceAccount.client_email || !serviceAccount.private_key) {
+    throw new RequestError(503, "Konfigurasi Firebase Admin belum lengkap pada Netlify.");
+  }
+  if (serviceAccount.project_id && serviceAccount.project_id !== projectId) {
+    throw new RequestError(503, "Service account Firebase tidak cocok dengan proyek aplikasi.");
+  }
+
+  const app = getApps().find((item) => item.name === ADMIN_APP_NAME)
+    || initializeApp({ credential: cert(serviceAccount), projectId }, ADMIN_APP_NAME);
+  adminServices = { auth: getAuth(app), db: getFirestore(app) };
+  return adminServices;
+}
+
+let r2Resources;
+function getR2Resources() {
+  if (r2Resources) return r2Resources;
+  const { R2_ACCOUNT_ID, R2_BUCKET_NAME, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY } = process.env;
+  if (!R2_ACCOUNT_ID || !R2_BUCKET_NAME || !R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY) {
+    throw new RequestError(503, "Konfigurasi bucket Cloudflare R2 belum lengkap pada Netlify.");
+  }
+  r2Resources = {
+    bucket: R2_BUCKET_NAME,
+    client: new S3Client({
+      region: "auto",
+      endpoint: `https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+      credentials: { accessKeyId: R2_ACCESS_KEY_ID, secretAccessKey: R2_SECRET_ACCESS_KEY },
+    }),
+  };
+  return r2Resources;
+}
+
+function readBearerToken(request) {
+  const authorization = request.headers.get("authorization") || "";
+  const match = /^Bearer\s+(.+)$/i.exec(authorization);
+  if (!match) throw new RequestError(401, "Sesi Firebase tidak ditemukan.");
+  return match[1];
+}
+
+async function requireActiveStaff(request) {
+  const { auth, db } = getAdminServices();
+  let identity;
+  try { identity = await auth.verifyIdToken(readBearerToken(request)); }
+  catch (error) {
+    if (error instanceof RequestError) throw error;
+    throw new RequestError(401, "Sesi Firebase tidak valid atau sudah berakhir. Silakan masuk kembali.");
+  }
+  const profile = await db.collection("users").doc(identity.uid).get();
+  const data = profile.data();
+  if (!profile.exists || data?.aktif !== true || !["Admin", "Guru"].includes(data?.role)) {
+    throw new RequestError(403, "Akun tidak aktif atau tidak memiliki akses staf.");
+  }
+  return { uid: identity.uid, role: data.role, db };
+}
+
+function validateMetadata(body) {
+  const studentId = typeof body.studentId === "string" ? body.studentId.trim() : "";
+  const year = typeof body.year === "string" ? body.year : "";
+  const semester = typeof body.semester === "string" ? body.semester : "";
+  const match = /^(\d{4})\/(\d{4})$/.exec(year);
+  if (!studentId || studentId.length > 1500 || studentId.includes("/") || studentId.trim() !== studentId) {
+    throw new RequestError(400, "ID siswa tidak valid.");
+  }
+  if (!match || Number(match[2]) !== Number(match[1]) + 1) throw new RequestError(400, "Tahun pelajaran tidak valid.");
+  if (!["Semester 1", "Semester 2"].includes(semester)) throw new RequestError(400, "Semester foto tidak valid.");
+  return { studentId, year, semester };
+}
+
+function validateOwnedObjectKey(uid, { studentId, year, objectKey }) {
+  if (typeof objectKey !== "string") throw new RequestError(400, "Kunci foto tidak valid.");
+  const prefix = `fotos/${uid}/${studentId}/${year.replace("/", "-")}/`;
+  const filename = objectKey.startsWith(prefix) ? objectKey.slice(prefix.length) : "";
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.jpg$/i.test(filename)) {
+    throw new RequestError(403, "Kunci foto tidak sesuai dengan akun dan siswa.");
+  }
+  return objectKey;
+}
+
+async function getStudent(db, studentId) {
+  const snapshot = await db.collection("siswa").doc(studentId).get();
+  const data = snapshot.data();
+  if (!snapshot.exists || data?.deleting === true) throw new RequestError(404, "Siswa tidak ditemukan atau sedang dihapus.");
+  return data;
+}
+
+async function handleStartUpload(body, actor) {
+  const metadata = validateMetadata(body);
+  await getStudent(actor.db, metadata.studentId);
+  const { bucket, client } = getR2Resources();
+  const objectKey = `fotos/${actor.uid}/${metadata.studentId}/${metadata.year.replace("/", "-")}/${randomUUID()}.jpg`;
+  const uploadUrl = await getSignedUrl(client, new PutObjectCommand({
+    Bucket: bucket,
+    Key: objectKey,
+    ContentType: "image/jpeg",
+  }), { expiresIn: 300 });
+  return jsonResponse(200, { uploadUrl, objectKey });
+}
+
+async function handleFinishUpload(body, actor) {
+  const metadata = validateMetadata(body);
+  const objectKey = validateOwnedObjectKey(actor.uid, { ...metadata, objectKey: body.objectKey });
+  const student = await getStudent(actor.db, metadata.studentId);
+  const { bucket, client } = getR2Resources();
+
+  let object;
+  try { object = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: objectKey })); }
+  catch (error) {
+    if (error?.name === "NotFound" || error?.name === "NoSuchKey" || error?.$metadata?.httpStatusCode === 404) {
+      throw new RequestError(400, "Berkas unggahan tidak ditemukan. Coba unggah ulang.");
+    }
+    throw error;
+  }
+  if (!object.ContentLength || object.ContentLength > MAX_PHOTO_BYTES || object.ContentType !== "image/jpeg") {
+    await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: objectKey }));
+    throw new RequestError(400, "Foto harus berupa JPEG dengan ukuran di bawah 5 MB setelah kompresi.");
+  }
+
+  const photoId = createHash("sha256").update(objectKey).digest("hex");
+  const photoRef = actor.db.collection("foto").doc(photoId);
+  const photoData = {
+    studentId: metadata.studentId,
+    siswa: student.nama || "",
+    url: "",
+    storagePath: objectKey,
+    storageProvider: "r2",
+    semester: `${metadata.semester} (${metadata.year})`,
+    tahunPelajaran: metadata.year,
+    createdAt: FieldValue.serverTimestamp(),
+    createdBy: actor.uid,
+  };
+  try {
+    await actor.db.runTransaction(async (transaction) => {
+      const current = await transaction.get(photoRef);
+      if (current.exists) {
+        if (current.data().storagePath !== objectKey) throw new RequestError(409, "ID foto sudah digunakan.");
+        return;
+      }
+      transaction.create(photoRef, photoData);
+    });
+  } catch (error) {
+    const current = await photoRef.get();
+    if (!current.exists || current.data().storagePath !== objectKey) {
+      try { await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: objectKey })); }
+      catch (cleanupError) {
+        console.error("R2 cleanup after Firestore failure", cleanupError);
+        throw new RequestError(500, "Foto belum tercatat dan berkas sementara belum dapat dibersihkan.");
+      }
+      throw error;
+    }
+  }
+  return jsonResponse(200, { photoId });
+}
+
+async function handleCleanupUpload(body, actor) {
+  const metadata = validateMetadata(body);
+  const objectKey = validateOwnedObjectKey(actor.uid, { ...metadata, objectKey: body.objectKey });
+  const { bucket, client } = getR2Resources();
+  const linkedPhoto = await actor.db.collection("foto").where("storagePath", "==", objectKey).limit(1).get();
+  if (!linkedPhoto.empty) return jsonResponse(409, { error: "Foto sudah tercatat; berkas tidak dihapus." });
+  await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: objectKey }));
+  return jsonResponse(200, { cleaned: true });
+}
+
+async function handleReadPhoto(body, actor) {
+  const photoId = typeof body.photoId === "string" ? body.photoId.trim() : "";
+  if (!/^[a-f0-9]{64}$/i.test(photoId)) throw new RequestError(400, "ID foto tidak valid.");
+  const photoSnapshot = await actor.db.collection("foto").doc(photoId).get();
+  const photo = photoSnapshot.data();
+  if (!photoSnapshot.exists || photo?.storageProvider !== "r2" || typeof photo.storagePath !== "string") {
+    throw new RequestError(404, "Foto tidak ditemukan.");
+  }
+  const student = await getStudent(actor.db, photo.studentId);
+  if (student.deleting === true) throw new RequestError(404, "Foto tidak tersedia.");
+  const { bucket, client } = getR2Resources();
+  const url = await getSignedUrl(client, new GetObjectCommand({
+    Bucket: bucket,
+    Key: photo.storagePath,
+  }), { expiresIn: SIGNED_URL_SECONDS });
+  return jsonResponse(200, { url, expiresIn: SIGNED_URL_SECONDS });
+}
+
+async function handleDeletePhoto(body, actor) {
+  if (actor.role !== "Admin") throw new RequestError(403, "Hanya Admin yang dapat menghapus foto.");
+  const photoId = typeof body.photoId === "string" ? body.photoId.trim() : "";
+  if (!/^[a-f0-9]{64}$/i.test(photoId)) throw new RequestError(400, "ID foto tidak valid.");
+  const photoRef = actor.db.collection("foto").doc(photoId);
+  const snapshot = await photoRef.get();
+  const photo = snapshot.data();
+  if (!snapshot.exists || photo?.storageProvider !== "r2" || typeof photo.storagePath !== "string") {
+    throw new RequestError(404, "Foto R2 tidak ditemukan.");
+  }
+  const { bucket, client } = getR2Resources();
+  await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: photo.storagePath }));
+  await photoRef.delete();
+  return jsonResponse(200, { deleted: true });
+}
+
+export default async function photoStorageHandler(request) {
+  if (request.method !== "POST") return jsonResponse(405, { error: "Metode tidak diizinkan." });
+  let body;
+  try { body = await request.json(); }
+  catch { return jsonResponse(400, { error: "Isi permintaan tidak valid." }); }
+
+  try {
+    const actor = await requireActiveStaff(request);
+    switch (body?.action) {
+      case "start-upload": return await handleStartUpload(body, actor);
+      case "finish-upload": return await handleFinishUpload(body, actor);
+      case "cleanup-upload": return await handleCleanupUpload(body, actor);
+      case "read": return await handleReadPhoto(body, actor);
+      case "delete": return await handleDeletePhoto(body, actor);
+      default: throw new RequestError(400, "Aksi penyimpanan foto tidak dikenal.");
+    }
+  } catch (error) {
+    if (error instanceof RequestError) return jsonResponse(error.status, { error: error.message });
+    console.error("Private photo storage request failed", error);
+    return jsonResponse(500, { error: "Penyimpanan foto gagal. Periksa konfigurasi fungsi dan bucket R2." });
+  }
+}
