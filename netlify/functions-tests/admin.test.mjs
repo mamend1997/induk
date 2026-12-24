@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import adminHandler, { validateSchoolIdentity, validateSubject } from "../functions/admin.mjs";
+import adminHandler, { validateOwnProfile, validateSchoolIdentity, validateSubject } from "../functions/admin.mjs";
 
 test("admin handler rejects methods other than POST", async () => {
   const response = await adminHandler(new Request("http://localhost/.netlify/functions/admin"));
@@ -88,4 +88,19 @@ test("school identity validation accepts compressed webp and rejects non-image d
   };
   assert.equal(validateSchoolIdentity(identity).logoData, identity.logoData);
   assert.throws(() => validateSchoolIdentity({ ...identity, logoData: "data:image/svg+xml;base64,AAAA" }), /gambar terkompresi yang valid/);
+});
+
+test("own profile validation trims names and accepts an optional compressed photo", () => {
+  assert.deepEqual(validateOwnProfile({
+    nama: "  Guru Kelas  ",
+    fotoProfilData: "data:image/webp;base64,AAAA",
+  }), {
+    nama: "Guru Kelas",
+    fotoProfilData: "data:image/webp;base64,AAAA",
+  });
+  assert.deepEqual(validateOwnProfile({ nama: "Guru" }), {
+    nama: "Guru",
+    fotoProfilData: undefined,
+  });
+  assert.throws(() => validateOwnProfile({ nama: " " }), /Nama pengguna wajib diisi/);
 });

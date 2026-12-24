@@ -528,6 +528,7 @@ function App() {
   const [busy, setBusy] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [profileEditOpen, setProfileEditOpen] = useState(false);
   const toastTimer = useRef(null);
 
   const setTab = useCallback((nextTab, nextSettingsTab = "identity") => {
@@ -1019,6 +1020,18 @@ function App() {
       return false;
     } finally { setBusy(false); }
   };
+  const saveOwnProfile = async (values) => {
+    setBusy(true);
+    try {
+      const result = await adminRequest("update-own-profile", values);
+      setProfile((previous) => ({ ...previous, ...result.profile }));
+      toastMessage("Profil berhasil diperbarui.");
+      return true;
+    } catch (error) {
+      toastMessage(getError(error));
+      return false;
+    } finally { setBusy(false); }
+  };
   const saveManagedUser = (values) => runAdminMutation(
     values.uid ? "update-user" : "create-user",
     values,
@@ -1274,7 +1287,7 @@ function App() {
     <div className="top-brand"><BookOpen size={35} strokeWidth={2.2} /><div><b>Buku Induk Digital</b></div></div>
     <div className="top-actions"><div className="year-picker"><CalendarDays size={16} /><span>Tahun Pelajaran</span><CustomSelect className="year-select" ariaLabel="Tahun Pelajaran" value={year} onChange={(event) => setYear(event.target.value)} options={yearOptions} /></div>
       <div className="profile-menu-wrap"><button className="profile-chip" onClick={() => setProfileMenuOpen(!profileMenuOpen)} aria-expanded={profileMenuOpen}><div className="avatar avatar-small"><img src={profile.fotoProfilData || profile.photoURL || profile.fotoProfil || "/assets/teacher-avatar.svg"} alt="" /></div><span><b>{teacherName}</b><small>{teacherRole}</small></span><ChevronDown size={14} /></button>
-        {profileMenuOpen && <div className="profile-menu"><button onClick={() => { setTab("pengaturan"); setProfileMenuOpen(false); }}><Settings size={14} /> Pengaturan akun</button><button onClick={logout}><LogOut size={14} /> Keluar</button></div>}
+        {profileMenuOpen && <div className="profile-menu"><button onClick={() => { setProfileEditOpen(true); setProfileMenuOpen(false); }}><Pencil size={14} /> Edit Profil</button><button onClick={logout}><LogOut size={14} /> Keluar</button></div>}
       </div>
     </div>
   </header>;
@@ -1327,6 +1340,7 @@ function App() {
       />}
     </div></div></main>
     <Toast message={toast} />
+    {profileEditOpen && <ProfileEditModal profile={profile} email={user.email || ""} busy={busy} onClose={() => setProfileEditOpen(false)} onSave={saveOwnProfile} />}
     {modal?.type === "student" && <StudentModal record={modal.record} classes={classes} year={year} focusPhoto={modal.focusPhoto} busy={busy} onClose={() => setModal(null)} onSave={(values, photos) => saveRecord("siswa", modal.record?.id, values, photos)} />}
     {modal?.type === "classes" && <ClassesModal classes={classes} busy={busy} onClose={() => setModal(null)} onSave={saveClass} />}
     {modal?.type === "subjects" && <SubjectsModal subjects={subjectRecords} busy={busy} loading={subjectsLoading} loadError={subjectLoadError} isAdmin={isAdmin} onRetry={() => setSubjectSyncAttempt((attempt) => attempt + 1)} onClose={() => setModal(null)} onSave={saveSubject} onDelete={deleteSubject} />}
@@ -1788,6 +1802,56 @@ function SchoolIdentityForm({ identity, busy, isAdmin, onSave }) {
     {!isAdmin && <p className="settings-readonly-note">Hanya Admin yang dapat mengubah identitas sekolah.</p>}
     {isAdmin && <footer className="settings-form-footer"><button className="button button-primary" disabled={busy}><Save size={16} />{busy ? "Menyimpan..." : "Simpan Identitas"}</button></footer>}
   </form>;
+}
+
+function ProfileEditModal({ profile, email, busy, onClose, onSave }) {
+  const [nama, setNama] = useState(profile.nama || "");
+  const [photoData, setPhotoData] = useState(undefined);
+  const [photoError, setPhotoError] = useState("");
+  const currentPhoto = profile.fotoProfilData || profile.photoURL || profile.fotoProfil || "";
+  const previewPhoto = photoData === undefined ? currentPhoto : photoData;
+  const choosePhoto = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    try {
+      setPhotoData(await prepareSmallImageData(file));
+      setPhotoError("");
+    } catch (error) {
+      setPhotoError(getError(error));
+    }
+  };
+  const submit = async (event) => {
+    event.preventDefault();
+    const values = { nama, ...(photoData !== undefined ? { fotoProfilData: photoData } : {}) };
+    if (await onSave(values)) onClose();
+  };
+
+  return <Modal title="Edit Profil" onClose={onClose}>
+    <form onSubmit={submit}>
+      <div className="modal-body form-grid">
+        <Field label="Nama pengguna" required>
+          <input className="field" value={nama} onChange={(event) => setNama(event.target.value)} maxLength={120} required disabled={busy} />
+        </Field>
+        <Field label="Email">
+          <input className="field" type="email" value={email} readOnly disabled />
+        </Field>
+        <div className="field-wrap span-two">
+          <span className="field-label">Foto profil</span>
+          <div className="user-photo-upload">
+            <div className="user-photo-preview">{previewPhoto ? <img src={previewPhoto} alt="Foto profil" /> : <UserRound size={28} />}</div>
+            <div><input className="field file-field" type="file" accept="image/png,image/jpeg,image/webp" onChange={choosePhoto} disabled={busy} /><small>Foto akan tampil di header aplikasi.</small></div>
+            {Boolean(previewPhoto) && <button type="button" className="button button-quiet button-small" onClick={() => setPhotoData("")} disabled={busy}>Hapus foto</button>}
+          </div>
+          {photoError && <span className="form-error">{photoError}</span>}
+        </div>
+      </div>
+      <footer className="modal-foot">
+        <button type="button" className="button button-quiet" onClick={onClose}>Batal</button>
+        <button className="button button-primary" disabled={busy}>{busy ? "Menyimpan..." : "Simpan Profil"}</button>
+      </footer>
+    </form>
+  </Modal>;
 }
 
 function UserManagementPanel({ busy, onLoad, onSave, onDelete }) {

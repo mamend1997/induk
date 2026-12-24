@@ -210,6 +210,27 @@ async function saveSchoolIdentity(body, actor) {
   return jsonResponse(200, { identity });
 }
 
+export function validateOwnProfile(body) {
+  const nama = typeof body.nama === "string" ? body.nama.trim() : "";
+  const fotoProfilData = validateImageData(body.fotoProfilData, "Foto profil");
+  if (!nama || nama.length > 120) {
+    throw new RequestError(400, "Nama pengguna wajib diisi dan maksimal 120 karakter.");
+  }
+  return { nama, fotoProfilData };
+}
+
+async function updateOwnProfile(body, actor) {
+  const values = validateOwnProfile(body);
+  const changes = {
+    nama: values.nama,
+    updatedAt: FieldValue.serverTimestamp(),
+    updatedBy: actor.uid,
+  };
+  if (values.fotoProfilData !== undefined) changes.fotoProfilData = values.fotoProfilData;
+  await actor.db.collection("users").doc(actor.uid).update(changes);
+  return jsonResponse(200, { profile: { nama: values.nama, ...("fotoProfilData" in changes ? { fotoProfilData: changes.fotoProfilData } : {}) } });
+}
+
 function validateUser(body, creating) {
   const nama = typeof body.nama === "string" ? body.nama.trim() : "";
   const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
@@ -662,10 +683,11 @@ export default async function adminHandler(request) {
 
   try {
     const body = await readBody(request);
-    if (["list-subjects", "save-subject", "get-school-identity"].includes(body?.action)) {
+    if (["list-subjects", "save-subject", "get-school-identity", "update-own-profile"].includes(body?.action)) {
       const actor = await requireStaff(request);
       if (body.action === "list-subjects") return await listSubjects(actor);
       if (body.action === "get-school-identity") return await getSchoolIdentity(actor);
+      if (body.action === "update-own-profile") return await updateOwnProfile(body, actor);
       return await saveSubject(body, actor);
     }
     const actor = await requireAdmin(request);
