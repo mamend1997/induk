@@ -256,6 +256,10 @@ a { color: inherit; }
 .page-title-row p { margin: 0; color: #8b97a9; font-size: max(var(--text-min), calc(10px * var(--text-scale))); }
 .page-panel { padding: 15px; }
 .toolbar { display: flex; align-items: center; gap: 10px; margin-bottom: 13px; }
+.student-filter-toggle { min-height: 34px; gap: 7px; }
+.filter-count { min-width: 18px; height: 18px; display: inline-grid; place-items: center; border-radius: 50%; color: #245aba; background: #e8f0ff; font-size: max(var(--text-min), calc(9px * var(--text-scale))); font-weight: 700; }
+.student-filter-fields { display: grid; grid-template-columns: repeat(2,minmax(0,200px)) auto; align-items: end; gap: 10px; margin: -2px 0 13px; padding: 11px; border: 1px solid #e8edf5; border-radius: 9px; background: #f9fbfe; }
+.clear-student-filters { align-self: end; }
 .search-field { display: flex; align-items: center; gap: 7px; width: min(340px,100%); min-height: 34px; padding: 0 10px; border: 1px solid #e9edf4; border-radius: 7px; color: #9aa6b8; }
 .search-field:focus-within { border-color: #a8c1f3; box-shadow: 0 0 0 3px #edf3ff; }
 .search-field input { width: 100%; min-width: 0; padding: 0; border: 0; outline: 0; color: #44536a; background: transparent; font-size: max(var(--text-min), calc(10px * var(--text-scale))); }
@@ -486,6 +490,7 @@ a { color: inherit; }
   .page-panel { padding: 11px; }
   .toolbar { flex-wrap: wrap; }
   .toolbar .search-field { width: 100%; }
+  .student-filter-fields { grid-template-columns: minmax(0,1fr); }
   .result-count { margin-left: auto; }
   .book-layout { grid-template-columns: 1fr; }
   .student-list-panel { padding: 9px; }
@@ -585,7 +590,6 @@ body { font-variant-numeric: tabular-nums; }
 .topbar { position: relative; min-height: 57px; height: 57px; flex: 0 0 57px; gap: 12px; padding: 6px 17px; border-bottom-color: #e8edf5; }
 .top-brand { display: flex; align-items: center; gap: 10px; color: #1f67dc; }
 .top-brand > div b { display: block; color: #122448; font: 800 17px/1.1 Manrope,sans-serif; font-size: max(var(--text-min), calc(17px * var(--text-scale))); letter-spacing: -.5px; }
-.top-brand > div span { display: block; margin-top: 2px; color: #43536e; font-size: max(var(--text-min), calc(9px * var(--text-scale))); }
 .top-heading { display: none; }
 .top-actions { gap: 13px; }
 .year-picker { min-width: 150px; grid-template-columns: 19px minmax(0,1fr); column-gap: 5px; padding: 5px 9px; border-radius: 19px; background: #fbfcff; }
@@ -763,7 +767,6 @@ body { font-variant-numeric: tabular-nums; }
   .top-brand { margin-right: auto; gap: 6px; }
   .top-brand > svg { width: 27px; height: 27px; }
   .top-brand > div b { font-size: max(var(--text-min), calc(12px * var(--text-scale))); }
-  .top-brand > div span { font-size: max(var(--text-min), calc(7px * var(--text-scale))); }
   .top-actions { gap: 6px; }
   .year-picker { min-width: 118px; padding: 4px 6px; }
   .year-picker span { font-size: max(var(--text-min), calc(7px * var(--text-scale))); }
@@ -815,7 +818,6 @@ body { font-variant-numeric: tabular-nums; }
   .year-picker { min-width: 100px; grid-template-columns: 15px minmax(0,1fr); column-gap: 2px; }
   .profile-chip .avatar-small { width: 27px; height: 27px; }
   .top-brand > div b { font-size: max(var(--text-min), calc(10px * var(--text-scale))); }
-  .top-brand > div span { font-size: max(var(--text-min), calc(6px * var(--text-scale))); }
   .welcome-copy h2 { font-size: max(var(--text-min), calc(14px * var(--text-scale))); }
   .welcome-copy p { max-width: 175px; font-size: max(var(--text-min), calc(7px * var(--text-scale))); }
   .banner-scene { width: 51%; opacity: .5; }

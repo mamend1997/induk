@@ -44,6 +44,10 @@ export function isValidAcademicYear(value) {
   return Boolean(match && Number(match[2]) === Number(match[1]) + 1);
 }
 
+export function isValidAcademicYearRange(startDate, endDate) {
+  return isValidIsoDate(startDate) && isValidIsoDate(endDate) && startDate <= endDate;
+}
+
 export function getCalendarDays(year, month) {
   const firstWeekday = new Date(year, month, 1).getDay();
   const daysInMonth = new Date(year, month + 1, 0).getDate();

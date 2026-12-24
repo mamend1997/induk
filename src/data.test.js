@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  aggregateGradesByStudentSubject, average, buildStudentReports, createStudentResolver, filterByYear, formatDateId, getCalendarDays, isOperationalDataEmpty, isStudentComplete, isValidAcademicYear, isValidIsoDate, isValidNumericField, isValidScoreInput,
+  aggregateGradesByStudentSubject, average, buildStudentReports, createStudentResolver, filterByYear, formatDateId, getCalendarDays, isOperationalDataEmpty, isStudentComplete, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput,
   getAvailableYears, recordBelongsToStudent, resolveStudentForRecord, semesterDraftScore, semesterPrimaryRecord,
   semesterSubjectAverage, sanitizeNumericInput,
 } from "./data.js";
@@ -91,6 +91,12 @@ test("validates consecutive academic year ranges", () => {
   assert.equal(isValidAcademicYear("2025/2026"), true);
   assert.equal(isValidAcademicYear("2025/2027"), false);
   assert.equal(isValidAcademicYear("2025-2026"), false);
+});
+
+test("validates academic year start and end dates", () => {
+  assert.equal(isValidAcademicYearRange("2025-07-01", "2026-06-30"), true);
+  assert.equal(isValidAcademicYearRange("2026-06-30", "2025-07-01"), false);
+  assert.equal(isValidAcademicYearRange("2025-02-31", "2026-06-30"), false);
 });
 
 test("builds calendar days with weekday offset and leap years", () => {
