@@ -10,14 +10,14 @@ import {
   addDoc, collection, deleteDoc, doc, getDocsFromServer, onSnapshot, query, serverTimestamp, updateDoc, where, writeBatch,
 } from "firebase/firestore";
 import {
-  onAuthStateChanged, sendPasswordResetEmail, signInWithEmailAndPassword, signOut,
+  onAuthStateChanged, signInWithEmailAndPassword, signOut,
 } from "firebase/auth";
 import { deleteObject, getBlob, ref, uploadBytes } from "firebase/storage";
 import {
   Album, ArrowDownToLine, ArrowRight, BarChart3, BookOpen, CalendarDays, Check,
-  CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, ClipboardList, Eye, GraduationCap,
-  Info, LayoutDashboard, LockKeyhole, LogOut, Menu, Pencil, Plus, Search, Settings,
-  ShieldCheck, Sparkles, Trash2, Upload, UserRound, Users, X,
+  CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, ClipboardList, Eye, EyeOff, GraduationCap,
+  Info, LayoutDashboard, LogOut, Menu, Pencil, Plus, Search, Settings,
+  ShieldCheck, Trash2, Upload, UserRound, Users, X,
 } from "lucide-react";
 import { auth, db, isFirebaseConfigured, storage } from "./firebase";
 import {
@@ -43,7 +43,7 @@ const NAV_ITEMS = [
   ["absensi", "Absensi", CalendarDays],
   ["buku", "Buku Induk", BookOpen],
   ["nilai", "Nilai Semester", ClipboardList],
-  ["foto", "Upload Foto", Album],
+  ["foto", "Foto Semester", Album],
   ["laporan", "Laporan", BarChart3],
   ["pengaturan", "Pengaturan", Settings],
 ];
@@ -168,7 +168,7 @@ function Modal({ title, onClose, children, wide = false }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
   return (
-    <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+    <div className="modal-backdrop">
       <section className={`modal ${wide ? "modal-wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
         <header className="modal-head"><div><h2>{title}</h2></div><button className="icon-btn" onClick={onClose} aria-label="Tutup"><X size={19} /></button></header>
         {children}
@@ -442,28 +442,26 @@ function ConfirmModal({ title, text, onCancel, onConfirm, busy }) {
   </Modal>;
 }
 
-function Login({ onLogin, onReset, busy, error, notice }) {
+function Login({ onLogin, busy, error }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   return <main className="login-page">
     <section className="login-art">
       <div className="brand-lockup"><div className="brand-mark"><GraduationCap size={24} /></div><div><b>Buku Induk</b><span>Digital Sekolah</span></div></div>
-      <div className="art-copy"><span className="pill-light"><Sparkles size={14} /> Ruang administrasi sekolah</span><h1>Semua data siswa,<br /><em>dalam satu tempat.</em></h1><p>Kelola identitas, nilai semester, dan dokumentasi siswa dengan mudah dan aman.</p></div>
-      <div className="art-bottom"><ShieldCheck size={16} /> Data terlindungi dengan Firebase</div>
+      <div className="art-copy"><h1>Semua data siswa,<br /><em>dalam satu tempat.</em></h1><p>Kelola identitas, nilai semester, dan dokumentasi siswa dengan mudah dan aman.</p></div>
       <div className="art-shape shape-one" /><div className="art-shape shape-two" />
     </section>
     <section className="login-side"><div className="login-card">
       <div className="mobile-brand"><div className="brand-mark"><GraduationCap size={23} /></div><b>Buku Induk Digital</b></div>
-      <span className="eyebrow">SELAMAT DATANG KEMBALI</span><h2>Masuk ke akun Anda</h2><p className="muted">Gunakan akun guru atau administrator sekolah.</p>
+      <h2>Masuk ke akun Anda</h2>
       <form onSubmit={(event) => { event.preventDefault(); onLogin(email, password); }}>
         <label className="field-label">Email</label><input className="field" type="email" placeholder="nama@sekolah.sch.id" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} required />
-        <label className="field-label">Kata sandi</label><input className="field" type="password" placeholder="Masukkan kata sandi" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required />
+        <label className="field-label">Kata sandi</label><div className="password-field"><input className="field" type={showPassword ? "text" : "password"} placeholder="Masukkan kata sandi" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /><button className="password-toggle" type="button" aria-label={showPassword ? "Sembunyikan kata sandi" : "Tampilkan kata sandi"} aria-pressed={showPassword} onClick={() => setShowPassword((visible) => !visible)}>{showPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button></div>
         {error && <div className="form-error">{error}</div>}
-        {notice && <div className="login-feedback" role="status">{notice}</div>}
-        <button type="button" className="text-link reset-password-link" disabled={busy} onClick={() => onReset(email)}>Lupa kata sandi?</button>
-        <button className="button button-primary login-submit" disabled={busy}>{busy ? "Memeriksa akun..." : "Masuk ke Dashboard"} <ArrowRight size={17} /></button>
-      </form><div className="login-note"><LockKeyhole size={15} /> Akses khusus staf sekolah terdaftar</div>
-    </div><div className="login-footer">{SCHOOL} · Buku Induk Digital</div></section>
+        <button className="button button-primary login-submit" disabled={busy}>{busy ? "Memeriksa akun..." : "Masuk"} <ArrowRight size={17} /></button>
+      </form>
+    </div></section>
   </main>;
 }
 
@@ -473,7 +471,6 @@ function App() {
   const [authReady, setAuthReady] = useState(false);
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState("");
-  const [loginNotice, setLoginNotice] = useState("");
   const [dataErrors, setDataErrors] = useState({});
   const [dataReady, setDataReady] = useState(false);
   const [dataSyncAttempt, setDataSyncAttempt] = useState(0);
@@ -490,6 +487,31 @@ function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const toastTimer = useRef(null);
+
+  useEffect(() => {
+    const startRipple = (event) => {
+      if (!(event.target instanceof Element)) return;
+      const button = event.target.closest("button:not(:disabled):not(.sidebar-scrim)");
+      if (!button) return;
+      const bounds = button.getBoundingClientRect();
+      button.style.setProperty("--ripple-x", `${event.clientX - bounds.left}px`);
+      button.style.setProperty("--ripple-y", `${event.clientY - bounds.top}px`);
+      button.classList.remove("ripple-active");
+      void button.offsetWidth;
+      button.classList.add("ripple-active");
+    };
+    const finishRipple = (event) => {
+      if (event.animationName === "button-ripple" && event.target instanceof Element) {
+        event.target.classList.remove("ripple-active");
+      }
+    };
+    document.addEventListener("pointerdown", startRipple, true);
+    document.addEventListener("animationend", finishRipple, true);
+    return () => {
+      document.removeEventListener("pointerdown", startRipple, true);
+      document.removeEventListener("animationend", finishRipple, true);
+    };
+  }, []);
 
   const isAdmin = profile?.role === "Admin";
   const isDemoMode = dataReady && Object.keys(dataErrors).length === 0 && isOperationalDataEmpty(data);
@@ -658,22 +680,10 @@ function App() {
   }, [user?.uid, profile?.uid, profile?.role, profile?.aktif, dataSyncAttempt]);
 
   const handleLogin = async (email, password) => {
-    setLoginBusy(true); setLoginError(""); setLoginNotice("");
+    setLoginBusy(true); setLoginError("");
     try { await signInWithEmailAndPassword(auth, email.trim(), password); }
     catch (error) { setLoginError(error.code === "auth/invalid-credential" ? "Email atau kata sandi tidak sesuai." : getError(error)); }
     finally { setLoginBusy(false); }
-  };
-  const handlePasswordReset = async (email) => {
-    if (!email.trim()) { setLoginNotice(""); setLoginError("Masukkan email akun terlebih dahulu."); return; }
-    setLoginError("");
-    setLoginNotice("Jika email terdaftar, tautan reset kata sandi akan dikirim.");
-    try { await sendPasswordResetEmail(auth, email.trim()); }
-    catch (error) {
-      if (error.code !== "auth/user-not-found") {
-        setLoginNotice("");
-        setLoginError(getError(error));
-      }
-    }
   };
   const importStudents = async (file) => {
     setBusy(true);
@@ -831,14 +841,55 @@ function App() {
     }
   };
 
-  const saveRecord = async (name, id, values) => {
+  const saveStudentPhoto = async (studentId, studentName, photo) => {
+    let uploadedPath = "";
+    try {
+      let photoUrl = photo.url.trim();
+      let storagePath = "";
+      if (photo.file) {
+        const blob = await compressImage(photo.file);
+        if (blob.size >= 5 * 1024 * 1024) throw new Error("Hasil kompresi foto masih melebihi batas 5 MB.");
+        storagePath = `fotos/${user.uid}/${studentId}/${year.replace("/", "-")}/${crypto.randomUUID()}.jpg`;
+        uploadedPath = storagePath;
+        await uploadBytes(ref(storage, storagePath), blob, { contentType: "image/jpeg" });
+        photoUrl = "";
+      } else if (!isExternalPhotoUrl(photoUrl)) {
+        throw new Error("Tautan foto eksternal harus menggunakan HTTPS. Untuk foto Firebase, unggah file langsung.");
+      }
+      await addDoc(collection(db, "foto"), {
+        studentId, siswa: studentName, url: photoUrl, storagePath,
+        semester: makeSemester(photo.semester, year), tahunPelajaran: year,
+        createdAt: serverTimestamp(), createdBy: user.uid,
+      });
+    } catch (error) {
+      if (uploadedPath) {
+        try { await deleteObject(ref(storage, uploadedPath)); }
+        catch (cleanupError) {
+          if (cleanupError.code !== "storage/object-not-found") {
+            throw new Error(`Foto gagal dicatat dan berkas Storage belum dapat dibersihkan: ${getError(cleanupError)} (penyebab awal: ${getError(error)})`);
+          }
+        }
+      }
+      throw error;
+    }
+  };
+
+  const saveRecord = async (name, id, values, photoDraft = null) => {
     if (isDemoMode && !(name === "siswa" && !id) && preventDemoMutation()) return;
     setBusy(true);
+    let photoIncluded = false;
     try {
       assertDataSynced();
       if (name === "siswa") {
         const normalizedValues = Object.fromEntries(Object.entries(values)
           .map(([key, value]) => [key, typeof value === "string" ? value.trim() : value]));
+        photoIncluded = Boolean(photoDraft?.file || photoDraft?.url?.trim());
+        if (photoIncluded && !["Semester 1", "Semester 2"].includes(photoDraft.semester)) {
+          throw new Error("Pilih semester untuk foto yang akan diunggah.");
+        }
+        if (photoIncluded && !photoDraft.file && !isExternalPhotoUrl(photoDraft.url.trim())) {
+          throw new Error("Tautan foto eksternal harus menggunakan HTTPS.");
+        }
         if (!isValidNumericField(normalizedValues.nis)) throw new Error("NIS harus berisi 1–10 digit angka.");
         if (!isValidNumericField(normalizedValues.no_hp_wali)) throw new Error("Nomor HP wali harus berisi 1–10 digit angka.");
         if (!isValidIsoDate(normalizedValues.tanggal_lahir)) throw new Error("Tanggal lahir tidak valid.");
@@ -852,8 +903,17 @@ function App() {
           ...normalizedValues,
           status_data: isStudentComplete(normalizedValues) ? "Lengkap" : "Belum Lengkap",
         };
+        let studentId = id;
         if (id) await updateStudentAndLinkedRecords(id, studentValues);
-        else await addDoc(collection(db, name), { ...studentValues, createdAt: serverTimestamp(), createdBy: user.uid });
+        else studentId = (await addDoc(collection(db, name), { ...studentValues, createdAt: serverTimestamp(), createdBy: user.uid })).id;
+        if (photoIncluded) {
+          try { await saveStudentPhoto(studentId, normalizedValues.nama, photoDraft); }
+          catch (error) {
+            setModal(null);
+            toastMessage(`Data siswa tersimpan, tetapi foto gagal diunggah: ${getError(error)}`);
+            return;
+          }
+        }
       } else if (name === "nilai") {
         if (!Number.isFinite(Number(values.nilai)) || !isValidScoreInput(values.nilai, 1)) {
           throw new Error("Nilai harus berupa angka antara 0 dan 100.");
@@ -886,7 +946,9 @@ function App() {
         else await addDoc(collection(db, name), { ...payload, createdAt: serverTimestamp(), createdBy: user.uid });
       }
       setModal(null);
-      toastMessage(id ? "Perubahan berhasil disimpan." : "Data berhasil ditambahkan.");
+      toastMessage(photoIncluded
+        ? "Data siswa dan foto semester berhasil disimpan."
+        : id ? "Perubahan berhasil disimpan." : "Data berhasil ditambahkan.");
     } catch (error) { toastMessage(getError(error)); }
     finally { setBusy(false); }
   };
@@ -995,7 +1057,7 @@ function App() {
 
   if (!isFirebaseConfigured) return <div className="setup-notice"><div className="notice-icon"><CircleHelp size={25} /></div><span className="eyebrow">KONFIGURASI DIPERLUKAN</span><h1>Hubungkan proyek Firebase</h1><p>Isi nilai Firebase pada file <code>.env</code> menggunakan panduan di <code>.env.example</code>, lalu jalankan ulang server lokal.</p></div>;
   if (!authReady) return <LoadingSkeleton label="Memuat sesi aman..." />;
-  if (!user || !profile) return <Login onLogin={handleLogin} onReset={handlePasswordReset} busy={loginBusy} error={loginError} notice={loginNotice} />;
+  if (!user || !profile) return <Login onLogin={handleLogin} busy={loginBusy} error={loginError} />;
   if (!dataReady) return <LoadingSkeleton label="Menyinkronkan data Firestore..." />;
 
   const title = NAV_ITEMS.find(([key]) => key === tab)?.[1] || "Dashboard";
@@ -1008,7 +1070,14 @@ function App() {
   const openSemesterEditor = (semester, rows = []) => { if (!preventDemoMutation()) setModal({ type: "semester", semester, rows, student: activeStudent }); };
   const openSemesterView = (semester, rows) => setModal({ type: "semester-view", semester, rows, student: activeStudent });
   const openSemesterDelete = (semester, rows) => { if (!preventDemoMutation()) setModal({ type: "confirm-semester", semester, rows }); };
-  const openPhoto = () => { if (!preventDemoMutation()) setModal({ type: "photo" }); };
+  const openPhoto = () => {
+    if (preventDemoMutation()) return;
+    if (activeStudent) setModal({ type: "student", record: activeStudent, focusPhoto: true });
+    else {
+      setTab("siswa");
+      toastMessage("Pilih atau tambahkan siswa untuk mengunggah foto semester.");
+    }
+  };
   const openClasses = () => setModal({ type: "classes" });
   const openAcademicYear = () => setModal({ type: "academic-year" });
   const openDelete = (name, record, label) => { if (!preventDemoMutation()) setModal({ type: "confirm", name, record, label }); };
@@ -1037,7 +1106,7 @@ function App() {
     {sidebarOpen && <button className="sidebar-scrim" type="button" onClick={() => setSidebarOpen(false)} aria-label="Tutup menu" />}
     <aside id="app-sidebar" className={`sidebar ${sidebarOpen ? "sidebar-open" : ""}`} aria-label="Navigasi utama">
       <div className="sidebar-brand"><img src="/assets/school-crest.svg" alt="" /><b>{SCHOOL.toUpperCase()}</b><button className="mobile-close icon-btn" type="button" onClick={() => setSidebarOpen(false)} aria-label="Tutup menu"><X size={18} /></button></div>
-      <nav className="side-nav">{NAV_ITEMS.map(([key, name, Icon]) => <button key={key} type="button" className={`nav-link ${key === "buku" ? "nav-link-no-icon " : ""}${tab === key ? "active" : ""}`} aria-current={tab === key ? "page" : undefined} onClick={() => { setTab(key); setSidebarOpen(false); }}>{key !== "buku" && <Icon size={17} strokeWidth={1.8} aria-hidden="true" />}<span>{name}</span>{key === "dashboard" && tab === key && <i />}</button>)}</nav>
+      <nav className="side-nav">{NAV_ITEMS.map(([key, name, Icon]) => <button key={key} type="button" className={`nav-link ${tab === key ? "active" : ""}`} aria-current={tab === key ? "page" : undefined} onClick={() => { setTab(key); setSidebarOpen(false); }}><Icon size={17} strokeWidth={1.8} aria-hidden="true" /><span>{name}</span>{key === "dashboard" && tab === key && <i />}</button>)}</nav>
     </aside>
     <main className="main-panel">{header}<div className="page-content"><div className="module-transition" key={tab}>
       {isDemoMode && <div className="demo-notice" role="status"><Info size={16} /><span>Mode pratinjau: data contoh tidak dikirim ke Firestore. Tambah atau impor siswa untuk mulai memakai data nyata.</span></div>}
@@ -1048,7 +1117,7 @@ function App() {
       {tab === "absensi" && <AttendancePage students={displayData.siswa} records={displayData.absensi} onAdd={() => openAttendance()} onEdit={openAttendance} onDelete={(record) => openDelete("absensi", record, `absensi ${record.siswa || "siswa"} tanggal ${record.tanggal || "—"}`)} isAdmin={isAdmin} />}
       {tab === "buku" && <BookPage students={displayData.siswa} selected={activeStudent} setSelectedId={setSelectedId} grades={yearGrades} photos={yearPhotos} onEdit={openStudent} />}
       {tab === "nilai" && <GradesPage students={displayData.siswa} grades={yearGrades} year={year} onAdd={() => openGrade()} onEdit={openGrade} onDelete={(record) => openDelete("nilai", record, `${record.mata_pelajaran} · ${resolveStudentForRecord(record, displayData.siswa)?.nama || record.siswa || "siswa"}`)} isAdmin={isAdmin} />}
-      {tab === "foto" && <PhotosPage students={displayData.siswa} photos={yearPhotos} onAdd={openPhoto} onDelete={(record) => openDelete("foto", record, `foto ${resolveStudentForRecord(record, displayData.siswa)?.nama || record.siswa || "siswa"}`)} isAdmin={isAdmin} />}
+      {tab === "foto" && <PhotosPage students={displayData.siswa} photos={yearPhotos} onManageStudents={() => setTab("siswa")} onDelete={(record) => openDelete("foto", record, `foto ${resolveStudentForRecord(record, displayData.siswa)?.nama || record.siswa || "siswa"}`)} isAdmin={isAdmin} />}
       {tab === "laporan" && <ReportsPage students={displayData.siswa} grades={yearGrades} year={year} onExport={() => {
         const rows = [["No", "NIS", "Nama Siswa", "Kelas", "Jumlah Nilai", "Rata-rata", "Keterangan"]];
         buildStudentReports(displayData.siswa, yearGrades, SUBJECTS).forEach((student, index) => rows.push([
@@ -1059,53 +1128,15 @@ function App() {
         downloadCsv(`laporan-${year.replace("/", "-")}.csv`, rows);
       }} />}
       {tab === "pengaturan" && <SettingsPage profile={profile} user={user} onLogout={logout} />}
-    </div></div><footer className="app-footer"><span><Info size={15} /> Buku Induk Digital v1.0&nbsp; | &nbsp;{SCHOOL}</span><span><CheckCircle2 size={15} /> Data aman dan terjamin</span></footer></main>
+    </div></div><footer className="app-footer"><span><Info size={15} /> Buku Induk Digital v1.0&nbsp; | &nbsp;{SCHOOL}</span></footer></main>
     <Toast message={toast} />
-    {modal?.type === "student" && <StudentModal record={modal.record} classes={classes} busy={busy} onClose={() => setModal(null)} onSave={(values) => saveRecord("siswa", modal.record?.id, values)} />}
+    {modal?.type === "student" && <StudentModal record={modal.record} classes={classes} year={year} focusPhoto={modal.focusPhoto} busy={busy} onClose={() => setModal(null)} onSave={(values, photo) => saveRecord("siswa", modal.record?.id, values, photo)} />}
     {modal?.type === "classes" && <ClassesModal classes={classes} busy={busy} onClose={() => setModal(null)} onSave={saveClass} />}
     {modal?.type === "academic-year" && <AcademicYearModal years={academicYears} busy={busy} onClose={() => setModal(null)} onSave={addAcademicYear} />}
     {modal?.type === "attendance" && <AttendanceModal record={modal.record} students={displayData.siswa} busy={busy} onClose={() => setModal(null)} onSave={(values) => saveRecord("absensi", modal.record?.id, values)} />}
     {modal?.type === "grade" && <GradeModal record={modal.record} students={displayData.siswa} year={year} busy={busy} onClose={() => setModal(null)} onSave={(values) => saveRecord("nilai", modal.record?.id, values)} />}
     {modal?.type === "semester" && <SemesterModal student={modal.student} semester={modal.semester} rows={modal.rows} busy={busy} onClose={() => setModal(null)} onSave={saveSemester} />}
     {modal?.type === "semester-view" && <SemesterViewModal student={modal.student} semester={modal.semester} rows={modal.rows} onClose={() => setModal(null)} />}
-    {modal?.type === "photo" && <PhotoModal students={displayData.siswa} year={year} busy={busy} onClose={() => setModal(null)} onSave={async (values, file) => {
-      if (preventDemoMutation()) return;
-      setBusy(true);
-      let uploadedPath = "";
-      try {
-        assertDataSynced();
-        let photoUrl = values.url;
-        let storagePath = "";
-        if (file) {
-          const blob = await compressImage(file);
-          if (blob.size >= 5 * 1024 * 1024) throw new Error("Hasil kompresi foto masih melebihi batas 5 MB.");
-          storagePath = `fotos/${user.uid}/${values.studentId}/${year.replace("/", "-")}/${crypto.randomUUID()}.jpg`;
-          uploadedPath = storagePath;
-          const imageRef = ref(storage, storagePath);
-          await uploadBytes(imageRef, blob, { contentType: "image/jpeg" });
-          photoUrl = "";
-        } else if (!isExternalPhotoUrl(values.url)) throw new Error("Tautan foto eksternal harus menggunakan HTTPS. Untuk foto Firebase, unggah file langsung.");
-        const newPhoto = {
-          ...values, url: photoUrl, storagePath, tahunPelajaran: year,
-          semester: makeSemester(values.semester, year), createdAt: serverTimestamp(), createdBy: user.uid,
-        };
-        await addDoc(collection(db, "foto"), newPhoto);
-        toastMessage("Foto semester berhasil disimpan.");
-        setModal(null);
-      } catch (error) {
-        if (uploadedPath) {
-          try { await deleteObject(ref(storage, uploadedPath)); }
-          catch (cleanupError) {
-            if (cleanupError.code !== "storage/object-not-found") {
-              toastMessage(`Foto tidak tercatat dan berkas Storage tidak dapat dibersihkan: ${getError(cleanupError)} (penyebab awal: ${getError(error)})`);
-              return;
-            }
-          }
-        }
-        toastMessage(getError(error));
-      }
-      finally { setBusy(false); }
-    }} />}
     {modal?.type === "confirm" && <ConfirmModal title="Hapus data?" text={`Anda akan menghapus ${modal.label}. Tindakan ini tidak dapat dibatalkan.`} onCancel={() => setModal(null)} onConfirm={() => removeRecord(modal.name, modal.record)} busy={busy} />}
     {modal?.type === "confirm-semester" && <ConfirmModal title="Hapus nilai semester?" text={`Semua nilai ${modal.semester} untuk ${activeStudent?.nama} akan dihapus.`} onCancel={() => setModal(null)} onConfirm={() => removeSemester(modal.rows)} busy={busy} />}
   </div>;
@@ -1389,12 +1420,12 @@ function GradesPage({ students, grades, year, onAdd, onEdit, onDelete, isAdmin }
     </div></>;
 }
 
-function PhotosPage({ students, photos, onAdd, onDelete, isAdmin }) {
+function PhotosPage({ students, photos, onManageStudents, onDelete, isAdmin }) {
   const [query, setQuery] = useState("");
   const filtered = photos.filter((item) => `${recordStudentName(item, students)} ${item.semester}`.toLowerCase().includes(query.toLowerCase()));
-  return <><PageTitle eyebrow="DOKUMENTASI SISWA" title="Foto Semester" description="Simpan foto perkembangan siswa per semester dalam arsip digital." action={<button className="button button-primary" onClick={onAdd}><Upload size={16} /> Unggah Foto</button>} />
+  return <><PageTitle eyebrow="DOKUMENTASI SISWA" title="Foto Semester" description="Simpan foto perkembangan siswa per semester dalam arsip digital." action={<button className="button button-primary" onClick={onManageStudents}><Users size={16} /> Buka Data Siswa</button>} />
     <div className="panel page-panel"><div className="toolbar"><div className="search-field"><Search size={16} /><input placeholder="Cari nama siswa..." value={query} onChange={(event) => setQuery(event.target.value)} /></div><span className="result-count">{filtered.length} foto</span></div>
-      {filtered.length ? <div className="photo-grid">{filtered.map((item) => <article className="photo-card" key={item.id}><PhotoAnchor photo={item} className="photo-card-image"><PhotoImage photo={item} alt={`Foto ${recordStudentName(item, students)}`} fallback={<Album size={27} />} /></PhotoAnchor><div className="photo-card-copy"><div><b>{recordStudentName(item, students)}</b><span>{displaySemester(item.semester)} · {item.tahunPelajaran || "—"}</span></div><div className="row-actions"><PhotoAnchor photo={item} className="row-icon" title="Lihat foto"><ArrowDownToLine size={15} /></PhotoAnchor>{isAdmin && <button className="row-icon danger-icon" onClick={() => onDelete(item)} title="Hapus"><Trash2 size={15} /></button>}</div></div></article>)}</div> : <EmptyState text="Belum ada foto untuk tahun pelajaran ini." action="+ Unggah Foto" onClick={onAdd} />}
+      {filtered.length ? <div className="photo-grid">{filtered.map((item) => <article className="photo-card" key={item.id}><PhotoAnchor photo={item} className="photo-card-image"><PhotoImage photo={item} alt={`Foto ${recordStudentName(item, students)}`} fallback={<Album size={27} />} /></PhotoAnchor><div className="photo-card-copy"><div><b>{recordStudentName(item, students)}</b><span>{displaySemester(item.semester)} · {item.tahunPelajaran || "—"}</span></div><div className="row-actions"><PhotoAnchor photo={item} className="row-icon" title="Lihat foto"><ArrowDownToLine size={15} /></PhotoAnchor>{isAdmin && <button className="row-icon danger-icon" onClick={() => onDelete(item)} title="Hapus"><Trash2 size={15} /></button>}</div></div></article>)}</div> : <EmptyState text="Belum ada foto untuk tahun pelajaran ini." action="+ Buka Data Siswa" onClick={onManageStudents} />}
     </div></>;
 }
 
@@ -1413,21 +1444,58 @@ function SettingsPage({ profile, user, onLogout }) {
   </>;
 }
 
-function StudentModal({ record, classes, busy, onClose, onSave }) {
+function StudentModal({ record, classes, year, focusPhoto, busy, onClose, onSave }) {
   const [form, setForm] = useState({
     nis: record?.nis || "", nama: record?.nama || "", kelas: record?.kelas || "",
     jenis_kelamin: record?.jenis_kelamin || "", tempat_lahir: record?.tempat_lahir || "",
     tanggal_lahir: record?.tanggal_lahir || "", nama_wali: record?.nama_wali || "",
     no_hp_wali: record?.no_hp_wali || "",
   });
+  const [photoSemester, setPhotoSemester] = useState("");
+  const [photoUrl, setPhotoUrl] = useState("");
+  const [photoFile, setPhotoFile] = useState(null);
+  const [photoPreview, setPhotoPreview] = useState("");
+  const [photoError, setPhotoError] = useState("");
+  const photoFileInput = useRef(null);
+  const photoSection = useRef(null);
   const change = (key) => (event) => setForm({ ...form, [key]: event.target.value });
   const changeDigits = (key) => (event) => setForm({ ...form, [key]: sanitizeNumericInput(event.target.value) });
   const classNames = [...new Set([...classes.map((item) => item.nama), form.kelas].filter(Boolean))];
-  return <Modal title={record ? "Edit data siswa" : "Tambah siswa baru"} onClose={onClose} wide><form onSubmit={(event) => { event.preventDefault(); onSave(form); }}><div className="modal-body form-grid">
+  const hasPhoto = Boolean(photoFile || photoUrl.trim());
+  useEffect(() => () => { if (photoPreview) URL.revokeObjectURL(photoPreview); }, [photoPreview]);
+  useEffect(() => {
+    if (focusPhoto) photoSection.current?.scrollIntoView({ block: "nearest" });
+  }, [focusPhoto]);
+  const handlePhotoFile = (event) => {
+    const selected = event.target.files?.[0];
+    if (!selected) return;
+    if (!selected.type.startsWith("image/")) {
+      setPhotoFile(null); setPhotoPreview(""); setPhotoError("Pilih file gambar yang valid."); event.target.value = ""; return;
+    }
+    if (selected.size > 12 * 1024 * 1024) {
+      setPhotoFile(null); setPhotoPreview(""); setPhotoError("Ukuran file maksimal 12 MB sebelum kompresi."); event.target.value = ""; return;
+    }
+    setPhotoFile(selected); setPhotoPreview(URL.createObjectURL(selected)); setPhotoUrl(""); setPhotoError("");
+  };
+  const submit = (event) => {
+    event.preventDefault();
+    onSave(form, { semester: photoSemester, url: photoUrl, file: photoFile });
+  };
+  return <Modal title={record ? "Edit data siswa" : "Tambah siswa baru"} onClose={onClose} wide><form onSubmit={submit}><div className="modal-body form-grid">
     <Field label="NIS" required><input className="field" type="text" inputMode="numeric" autoComplete="off" maxLength={10} pattern="[0-9]{1,10}" value={form.nis} onChange={changeDigits("nis")} required /></Field><Field label="Nama lengkap" required><input className="field" value={form.nama} onChange={change("nama")} required /></Field>
     <Field label="Kelas" required>{classes.length ? <CustomSelect className="field" value={form.kelas} onChange={change("kelas")} required ariaLabel="Kelas" placeholder="Pilih kelas" options={[{ value: "", label: "Pilih kelas", disabled: true }, ...classNames]} /> : <input className="field" value={form.kelas} onChange={change("kelas")} required />}</Field><Field label="Jenis kelamin" required><CustomSelect className="field" value={form.jenis_kelamin} onChange={change("jenis_kelamin")} required ariaLabel="Jenis kelamin" placeholder="Pilih jenis kelamin" options={[{ value: "", label: "Pilih jenis kelamin", disabled: true }, "Laki-laki", "Perempuan"]} /></Field>
     <Field label="Tempat lahir" required><input className="field" value={form.tempat_lahir} onChange={change("tempat_lahir")} required /></Field><Field label="Tanggal lahir" required><DatePicker ariaLabel="Tanggal lahir" value={form.tanggal_lahir} onChange={change("tanggal_lahir")} required /></Field>
     <Field label="Nama wali" required><input className="field" value={form.nama_wali} onChange={change("nama_wali")} required /></Field><Field label="No. HP wali" required><input className="field" type="text" inputMode="numeric" autoComplete="tel-national" maxLength={10} pattern="[0-9]{1,10}" value={form.no_hp_wali} onChange={changeDigits("no_hp_wali")} required /></Field>
+    <section className="student-photo-section span-two" ref={photoSection}>
+      <div className="student-photo-heading"><h3>Foto Semester</h3><span>Opsional · {year}</span></div>
+      <div className="student-photo-fields">
+        <Field label="Semester foto" required={hasPhoto}><CustomSelect className="field" value={photoSemester} onChange={(event) => setPhotoSemester(event.target.value)} required={hasPhoto} ariaLabel="Semester foto" placeholder="Pilih semester" options={[{ value: "", label: "Pilih semester", disabled: true }, "Semester 1", "Semester 2"]} /></Field>
+        <Field label="Pilih file foto"><input ref={photoFileInput} className="field file-field" type="file" accept="image/*" onChange={handlePhotoFile} /></Field>
+        <Field label="Atau tautan foto HTTPS"><input className="field" type="url" placeholder="https://..." value={photoUrl} onChange={(event) => { setPhotoUrl(event.target.value); if (photoFile) { setPhotoFile(null); setPhotoPreview(""); if (photoFileInput.current) photoFileInput.current.value = ""; } setPhotoError(""); }} /></Field>
+      </div>
+      {photoPreview && <div className="upload-preview"><img src={photoPreview} alt="Pratinjau foto" /><span>{photoFile?.name}</span><button type="button" className="icon-btn" aria-label="Hapus pilihan foto" onClick={() => { setPhotoFile(null); setPhotoPreview(""); if (photoFileInput.current) photoFileInput.current.value = ""; }}><X size={15} /></button></div>}
+      {photoError && <div className="form-error">{photoError}</div>}
+    </section>
   </div><footer className="modal-foot"><button type="button" className="button button-quiet" onClick={onClose}>Batal</button><button className="button button-primary" disabled={busy}>{busy ? "Menyimpan..." : "Simpan Data"}</button></footer></form></Modal>;
 }
 
@@ -1494,35 +1562,6 @@ function GradeModal({ record, students, year, busy, onClose, onSave }) {
     <Field label="Semester" required><CustomSelect className="field" value={form.semester} onChange={change("semester")} required ariaLabel="Semester" placeholder="Pilih semester" options={[{ value: "", label: "Pilih semester", disabled: true }, "Semester 1", "Semester 2"]} /></Field><Field label="Jenis nilai" required><input className="field" value={form.jenis_nilai} onChange={change("jenis_nilai")} required /></Field>
     <Field label="Nilai (0–100)" required><ScoreInput value={form.nilai} decimals={1} placeholder="Masukkan nilai" onChange={change("nilai")} /></Field>
   </div><footer className="modal-foot"><button type="button" className="button button-quiet" onClick={onClose}>Batal</button><button className="button button-primary" disabled={busy || !students.length}>{busy ? "Menyimpan..." : "Simpan Nilai"}</button></footer></form></Modal>;
-}
-
-function PhotoModal({ students, year, busy, onClose, onSave }) {
-  const [studentId, setStudentId] = useState("");
-  const [semester, setSemester] = useState("");
-  const [url, setUrl] = useState("");
-  const [file, setFile] = useState(null);
-  const [preview, setPreview] = useState("");
-  const [error, setError] = useState("");
-  const fileInput = useRef(null);
-  const handleFile = (event) => {
-    const selected = event.target.files?.[0];
-    if (!selected) return;
-    if (!selected.type.startsWith("image/")) {
-      setFile(null); setPreview(""); setError("Pilih file gambar yang valid."); event.target.value = ""; return;
-    }
-    if (selected.size > 12 * 1024 * 1024) {
-      setFile(null); setPreview(""); setError("Ukuran file maksimal 12 MB sebelum kompresi."); event.target.value = ""; return;
-    }
-    setFile(selected); setPreview(URL.createObjectURL(selected)); setError("");
-  };
-  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
-  return <Modal title="Unggah foto semester" onClose={onClose} wide><form onSubmit={(event) => { event.preventDefault(); onSave({ studentId, semester, tahunPelajaran: year, url }, file); }}><div className="modal-body form-grid">
-    <Field label="Nama siswa" required><CustomSelect className="field" value={studentId} onChange={(event) => setStudentId(event.target.value)} required ariaLabel="Nama siswa" placeholder="Pilih siswa" disabled={!students.length} searchable options={[{ value: "", label: "Pilih siswa", disabled: true }, ...students.map((item) => ({ value: item.id, label: `${item.nama} · ${item.kelas}` }))]} /></Field><Field label="Semester" required><CustomSelect className="field" value={semester} onChange={(event) => setSemester(event.target.value)} required ariaLabel="Semester" placeholder="Pilih semester" options={[{ value: "", label: "Pilih semester", disabled: true }, "Semester 1", "Semester 2"]} /></Field>
-    <Field label="File foto (opsional)"><input ref={fileInput} className="field file-field" type="file" accept="image/*" onChange={handleFile} /></Field><Field label="Atau tautan foto HTTPS"><input className="field" type="url" placeholder="https://..." value={url} onChange={(event) => setUrl(event.target.value)} /></Field>
-    {preview && <div className="upload-preview"><img src={preview} alt="Pratinjau foto" /><span>{file?.name}</span><button type="button" className="icon-btn" onClick={() => { setFile(null); setPreview(""); if (fileInput.current) fileInput.current.value = ""; }}><X size={15} /></button></div>}
-    {error && <div className="form-error span-two">{error}</div>}
-    {!students.length && <div className="form-error span-two">Tambahkan siswa sebelum mengunggah foto.</div>}
-  </div><footer className="modal-foot"><button type="button" className="button button-quiet" onClick={onClose}>Batal</button><button className="button button-primary" disabled={busy || !students.length || (!file && !url)}>{busy ? "Menyimpan foto..." : "Simpan Foto"}</button></footer></form></Modal>;
 }
 
 function Field({ label, required, children }) {
