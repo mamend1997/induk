@@ -1,12 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { DeleteObjectCommand, S3Client } from "@aws-sdk/client-s3";
-import { cert, getApps, initializeApp } from "firebase-admin/app";
-import { getAuth } from "firebase-admin/auth";
-import { FieldValue, getFirestore } from "firebase-admin/firestore";
-import { getStorage } from "firebase-admin/storage";
+import { createFirebaseAdminServices, FieldValue } from "./firebase-admin-rest.mjs";
 import { FirebaseTokenVerificationError, verifyFirebaseIdToken } from "./firebase-token.mjs";
 
-const ADMIN_APP_NAME = "netlify-school-admin";
 const TRASHABLE_COLLECTIONS = new Set(["siswa", "nilai", "foto", "absensi"]);
 const ALLOWED_ROLES = new Set(["Admin", "Guru"]);
 const MAX_REQUEST_BYTES = 500 * 1024;
@@ -47,13 +43,10 @@ function getAdminServices() {
     throw new RequestError(503, "Service account Firebase tidak cocok dengan proyek aplikasi.");
   }
 
-  const app = getApps().find((item) => item.name === ADMIN_APP_NAME)
-    || initializeApp({
-      credential: cert(serviceAccount),
-      projectId,
-      storageBucket: process.env.VITE_FIREBASE_STORAGE_BUCKET || undefined,
-    }, ADMIN_APP_NAME);
-  adminServices = { app, auth: getAuth(app), db: getFirestore(app), projectId };
+  adminServices = {
+    ...createFirebaseAdminServices({ projectId, serviceAccount }),
+    projectId,
+  };
   return adminServices;
 }
 
@@ -642,7 +635,7 @@ async function permanentlyDeleteTrash(body, actor) {
   } else if (trash.originalCollection === "foto" && trash.data?.storagePath) {
     const bucket = process.env.VITE_FIREBASE_STORAGE_BUCKET;
     if (!bucket) throw new RequestError(503, "Atur VITE_FIREBASE_STORAGE_BUCKET di konfigurasi server untuk menghapus foto Firebase lama.");
-    await getStorage(actor.app).bucket(bucket).file(trash.data.storagePath).delete({ ignoreNotFound: true });
+    await actor.deleteStorageObject(bucket, trash.data.storagePath);
   }
 
   await trashRef.delete();

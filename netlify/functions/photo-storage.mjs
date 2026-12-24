@@ -1,11 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { cert, getApps, initializeApp } from "firebase-admin/app";
-import { FieldValue, getFirestore } from "firebase-admin/firestore";
+import { createFirebaseAdminServices, FieldValue } from "./firebase-admin-rest.mjs";
 import { FirebaseTokenVerificationError, verifyFirebaseIdToken } from "./firebase-token.mjs";
 
-const ADMIN_APP_NAME = "netlify-photo-storage";
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 const SIGNED_URL_SECONDS = 3600;
 
@@ -44,9 +42,10 @@ function getAdminServices() {
     throw new RequestError(503, "Service account Firebase tidak cocok dengan proyek aplikasi.");
   }
 
-  const app = getApps().find((item) => item.name === ADMIN_APP_NAME)
-    || initializeApp({ credential: cert(serviceAccount), projectId }, ADMIN_APP_NAME);
-  adminServices = { db: getFirestore(app), projectId };
+  adminServices = {
+    ...createFirebaseAdminServices({ projectId, serviceAccount }),
+    projectId,
+  };
   return adminServices;
 }
 
