@@ -260,7 +260,7 @@ class FirestoreRest {
     const accessToken = await getAccessToken(this.serviceAccount, this.fetchImpl);
     let response;
     try {
-      response = await this.fetchImpl(url, {
+      response = await this.fetchImpl.call(globalThis, url, {
         ...options,
         headers: {
           Authorization: `Bearer ${accessToken}`,
@@ -428,7 +428,7 @@ class FirebaseAuthRest {
     const token = await getAccessToken(this.serviceAccount, this.fetchImpl);
     let response;
     try {
-      response = await this.fetchImpl(`${IDENTITY_API}/projects/${encodeURIComponent(this.projectId)}/accounts:${action}`, {
+      response = await this.fetchImpl.call(globalThis, `${IDENTITY_API}/projects/${encodeURIComponent(this.projectId)}/accounts:${action}`, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${token}`,
