@@ -1,0 +1,20 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function activeStaff() {
+      return request.auth != null
+        && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.aktif == true
+        && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role in ['Admin', 'Guru'];
+    }
+
+    match /fotos/{userId}/{allPaths=**} {
+      allow read: if activeStaff();
+      allow write: if activeStaff()
+        && (request.auth.uid == userId || firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role == 'Admin')
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+      allow delete: if activeStaff()
+        && (request.auth.uid == userId || firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role == 'Admin');
+    }
+  }
+}

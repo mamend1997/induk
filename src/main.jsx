@@ -1,0 +1,744 @@
+import React, { useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  ArcElement, BarElement, CategoryScale, Chart as ChartJS, Legend, LinearScale, Tooltip,
+} from "chart.js";
+import ChartDataLabels from "chartjs-plugin-datalabels";
+import { Bar, Doughnut } from "react-chartjs-2";
+import {
+  addDoc, collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, updateDoc, writeBatch,
+} from "firebase/firestore";
+import {
+  onAuthStateChanged, signInWithEmailAndPassword, signOut,
+} from "firebase/auth";
+import { deleteObject, getDownloadURL, ref, uploadBytes } from "firebase/storage";
+import {
+  Album, ArrowDownToLine, ArrowRight, BarChart3, BookOpen, CalendarDays, Check,
+  CheckCircle2, ChevronDown, ChevronRight, CircleHelp, ClipboardList, Eye, GraduationCap,
+  Info, LayoutDashboard, LockKeyhole, LogOut, Menu, Pencil, Plus, Search, Settings,
+  ShieldCheck, Sparkles, Trash2, Upload, UserRound, Users, X,
+} from "lucide-react";
+import { auth, db, isFirebaseConfigured, storage } from "./firebase";
+import "./styles.css";
+
+ChartJS.register(ArcElement, BarElement, CategoryScale, LinearScale, Tooltip, Legend, ChartDataLabels);
+
+const SCHOOL = "SD Muhammadiyah Cimanggu";
+const SUBJECTS = ["Matematika", "Bahasa Indonesia", "IPA", "IPS", "PKn"];
+const NAV_ITEMS = [
+  ["dashboard", "Dashboard", LayoutDashboard],
+  ["siswa", "Data Siswa", Users],
+  ["buku", "Buku Induk", BookOpen],
+  ["nilai", "Nilai Semester", ClipboardList],
+  ["foto", "Upload Foto", Album],
+  ["laporan", "Laporan", BarChart3],
+  ["pengaturan", "Pengaturan", Settings],
+];
+const COLORS = ["#2563eb", "#10b981", "#f59e0b", "#8b5cf6", "#06b6d4"];
+const emptyData = { siswa: [], nilai: [], foto: [], absensi: [] };
+const yearsAround = () => {
+  const year = new Date().getFullYear();
+  return [...new Set(["2025/2026", ...Array.from({ length: 7 }, (_, index) => {
+    const start = year - 4 + index;
+    return `${start}/${start + 1}`;
+  })])];
+};
+const makeSemester = (semester, year) => `Semester ${semester} (${year})`;
+const displaySemester = (semester) => semester?.replace(/\s*\(.+$/, "") || "Semester";
+const average = (values) => values.length ? values.reduce((sum, value) => sum + Number(value || 0), 0) / values.length : 0;
+const formatNumber = (value) => Number(value || 0).toLocaleString("id-ID", { maximumFractionDigits: 1 });
+const formatScore = (value) => Number(value || 0).toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const formatDateId = (value) => {
+  if (!value) return "—";
+  const [year, month, day] = value.split("-");
+  return year && month && day ? `${day}-${month}-${year}` : value;
+};
+const getError = (error) => error?.message || "Terjadi kesalahan. Silakan coba lagi.";
+
+async function loadData() {
+  const names = ["siswa", "nilai", "foto", "absensi"];
+  const result = await Promise.all(names.map(async (name) => {
+    const snapshot = await getDocs(collection(db, name));
+    return [name, snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))];
+  }));
+  return Object.fromEntries(result);
+}
+
+function createDemoData() {
+  const names = [
+    "Ahmad Fikri Ramadhan", "Siti Nur Aisyah", "Rizky Pratama", "Dewi Lestari",
+    "Fajar Hidayat", "Nadia Putri", "Rafi Alfarizi", "Aulia Rahmawati",
+    "Dimas Saputra", "Nabila Zahra", "Farhan Maulana", "Intan Permata",
+    "Raka Firmansyah", "Aisyah Safitri", "Bima Aditya", "Zahra Amalia",
+    "Ilham Kurniawan", "Putri Maharani", "Rizal Hakim", "Citra Puspita",
+    "Rendra Prakoso", "Nisa Khairunnisa", "Arif Setiawan", "Laras Wulandari",
+    "Bagas Pratama", "Salma Nurfadila", "Daffa Ramadhan", "Anisa Fitriani",
+    "Galih Pamungkas", "Mutiara Sari", "Rafiq Akbar", "Dinda Azzahra",
+  ];
+  const classes = ["I A", "II A", "III A", "IV A", "V A", "VI A"];
+  const students = names.map((nama, index) => ({
+    id: `demo-student-${index + 1}`,
+    nis: String(12345 + index),
+    nama,
+    kelas: index === 0 ? "VI A" : classes[(index + 2) % classes.length],
+    jenis_kelamin: index % 2 ? "Perempuan" : "Laki-laki",
+    tempat_lahir: index === 0 ? "Cilacap" : ["Cilacap", "Purwokerto", "Kroya"][index % 3],
+    tanggal_lahir: index === 0 ? "2014-08-12" : `201${index % 3 + 3}-0${index % 9 + 1}-1${index % 9 + 1}`,
+    nama_wali: index === 0 ? "Budi Ramadhan" : `Wali ${nama.split(" ")[0]}`,
+    no_hp_wali: `08123456${String(7890 + index).slice(-4)}`,
+    status_data: "Lengkap",
+  }));
+  const grades = [];
+  const firstTerm = [92, 90.5, 91, 89.5, 90];
+  const secondTerm = [93, 91.5, 92, 90.5, 91];
+  [firstTerm, secondTerm].forEach((scores, termIndex) => {
+    SUBJECTS.forEach((mata_pelajaran, index) => grades.push({
+      id: `demo-grade-${termIndex + 1}-${index + 1}`,
+      studentId: students[0].id,
+      siswa: students[0].nama,
+      mata_pelajaran,
+      jenis_nilai: "Ujian Semester",
+      nilai: scores[index],
+      semester: `Semester ${termIndex + 1} (2025/2026)`,
+      tahunPelajaran: "2025/2026",
+    }));
+  });
+  students[0].rataSemester1 = 90.25;
+  students[0].rataSemester2 = 91.6;
+  const photos = students.map((student, index) => ({
+    id: `demo-photo-${index + 1}`,
+    studentId: student.id,
+    siswa: student.nama,
+    semester: "Semester 1 (2025/2026)",
+    tahunPelajaran: "2025/2026",
+    url: index === 0 ? "/assets/student-demo.svg" : "/assets/school-group-demo.svg",
+    storagePath: "",
+  }));
+  photos.push({
+    id: "demo-photo-33",
+    studentId: students[0].id,
+    siswa: students[0].nama,
+    semester: "Semester 2 (2025/2026)",
+    tahunPelajaran: "2025/2026",
+    url: "/assets/school-group-demo.svg",
+    storagePath: "",
+  });
+  return { siswa: students, nilai: grades, foto: photos, absensi: [] };
+}
+
+function Toast({ message, type }) {
+  if (!message) return null;
+  return <div className={`toast ${type || ""}`} role="status"><Check size={16} />{message}</div>;
+}
+
+function Modal({ title, onClose, children, wide = false }) {
+  useEffect(() => {
+    const onKey = (event) => event.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <section className={`modal ${wide ? "modal-wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
+        <header className="modal-head"><div><span className="eyebrow">BUKU INDUK DIGITAL</span><h2>{title}</h2></div><button className="icon-btn" onClick={onClose} aria-label="Tutup"><X size={19} /></button></header>
+        {children}
+      </section>
+    </div>
+  );
+}
+
+function ConfirmModal({ title, text, onCancel, onConfirm, busy }) {
+  return <Modal title={title} onClose={onCancel}>
+    <div className="modal-body"><p className="muted">{text}</p></div>
+    <footer className="modal-foot"><button className="button button-quiet" onClick={onCancel}>Batal</button><button className="button button-danger" disabled={busy} onClick={onConfirm}>{busy ? "Memproses..." : "Hapus"}</button></footer>
+  </Modal>;
+}
+
+function Login({ onLogin, busy, error }) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  return <main className="login-page">
+    <section className="login-art">
+      <div className="brand-lockup"><div className="brand-mark"><GraduationCap size={24} /></div><div><b>Buku Induk</b><span>Digital Sekolah</span></div></div>
+      <div className="art-copy"><span className="pill-light"><Sparkles size={14} /> Ruang administrasi sekolah</span><h1>Semua data siswa,<br /><em>dalam satu tempat.</em></h1><p>Kelola identitas, nilai semester, dan dokumentasi siswa dengan mudah dan aman.</p></div>
+      <div className="art-bottom"><ShieldCheck size={16} /> Data terlindungi dengan Firebase</div>
+      <div className="art-shape shape-one" /><div className="art-shape shape-two" />
+    </section>
+    <section className="login-side"><div className="login-card">
+      <div className="mobile-brand"><div className="brand-mark"><GraduationCap size={23} /></div><b>Buku Induk Digital</b></div>
+      <span className="eyebrow">SELAMAT DATANG KEMBALI</span><h2>Masuk ke akun Anda</h2><p className="muted">Gunakan akun guru atau administrator sekolah.</p>
+      <form onSubmit={(event) => { event.preventDefault(); onLogin(email, password); }}>
+        <label className="field-label">Email</label><input className="field" type="email" placeholder="nama@sekolah.sch.id" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} required />
+        <label className="field-label">Kata sandi</label><input className="field" type="password" placeholder="Masukkan kata sandi" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required />
+        {error && <div className="form-error">{error}</div>}
+        <button className="button button-primary login-submit" disabled={busy}>{busy ? "Memeriksa akun..." : "Masuk ke Dashboard"} <ArrowRight size={17} /></button>
+      </form><div className="login-note"><LockKeyhole size={15} /> Akses khusus staf sekolah terdaftar</div>
+    </div><div className="login-footer">{SCHOOL} · Buku Induk Digital</div></section>
+  </main>;
+}
+
+function App() {
+  const [user, setUser] = useState(null);
+  const [profile, setProfile] = useState(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [loginBusy, setLoginBusy] = useState(false);
+  const [loginError, setLoginError] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const [data, setData] = useState(emptyData);
+  const [demoData, setDemoData] = useState(createDemoData);
+  const [usingDemo, setUsingDemo] = useState(false);
+  const [year, setYear] = useState("2025/2026");
+  const [tab, setTab] = useState("dashboard");
+  const [selectedId, setSelectedId] = useState("");
+  const [modal, setModal] = useState(null);
+  const [toast, setToast] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+
+  const isAdmin = profile?.role === "Admin";
+  const displayData = usingDemo ? demoData : data;
+  const activeStudent = displayData.siswa.find((student) => student.id === selectedId) || displayData.siswa[0] || null;
+  const yearGrades = displayData.nilai.filter((grade) => grade.tahunPelajaran === year || (!grade.tahunPelajaran && grade.semester?.includes(year)));
+  const yearPhotos = displayData.foto.filter((photo) => photo.tahunPelajaran === year || (!photo.tahunPelajaran && photo.semester?.includes(year)));
+  const toastMessage = (message) => { setToast(message); window.setTimeout(() => setToast(""), 3000); };
+
+  useEffect(() => {
+    if (!isFirebaseConfigured) { setAuthReady(true); return undefined; }
+    return onAuthStateChanged(auth, async (currentUser) => {
+      setUser(currentUser);
+      setProfile(null);
+      if (currentUser) {
+        try {
+          const profileSnap = await getDoc(doc(db, "users", currentUser.uid));
+          if (!profileSnap.exists()) {
+            setLoginError("Profil belum disiapkan. Minta administrator menambahkan dokumen users untuk akun Anda.");
+            await signOut(auth);
+          } else {
+            const userProfile = profileSnap.data();
+            if (userProfile.aktif !== true || !["Admin", "Guru"].includes(userProfile.role)) {
+              setLoginError("Akun tidak aktif atau tidak memiliki peran staf yang diizinkan.");
+              await signOut(auth);
+            } else {
+              setProfile({ ...userProfile, uid: currentUser.uid, email: currentUser.email });
+              setLoginError("");
+            }
+          }
+        } catch (error) { setLoginError(getError(error)); }
+      }
+      setAuthReady(true);
+    });
+  }, []);
+
+  const refresh = async () => {
+    if (!user || !profile) return;
+    setLoadError("");
+    try {
+      const loaded = await loadData();
+      const firestoreIsEmpty = Object.values(loaded).every((rows) => rows.length === 0);
+      setData(loaded);
+      setUsingDemo(firestoreIsEmpty);
+    } catch (error) { setLoadError(`Data tidak dapat dimuat: ${getError(error)}`); }
+  };
+  useEffect(() => { refresh(); }, [user, profile]);
+
+  const handleLogin = async (email, password) => {
+    setLoginBusy(true); setLoginError("");
+    try { await signInWithEmailAndPassword(auth, email.trim(), password); }
+    catch (error) { setLoginError(error.code === "auth/invalid-credential" ? "Email atau kata sandi tidak sesuai." : getError(error)); }
+    finally { setLoginBusy(false); }
+  };
+  const logout = async () => { try { await signOut(auth); setData(emptyData); } catch (error) { toastMessage(getError(error)); } };
+
+  const saveRecord = async (name, id, values) => {
+    setBusy(true);
+    try {
+      if (usingDemo) {
+        const record = { ...values, id: id || `demo-${name}-${Date.now()}` };
+        setDemoData((previous) => ({
+          ...previous,
+          [name]: id
+            ? previous[name].map((item) => item.id === id ? { ...item, ...record } : item)
+            : [...previous[name], record],
+        }));
+        setModal(null);
+        toastMessage("Data contoh diperbarui untuk pratinjau ini; belum tersimpan ke Firestore.");
+        return;
+      }
+      const payload = { ...values, updatedAt: serverTimestamp() };
+      if (id) await updateDoc(doc(db, name, id), payload);
+      else await addDoc(collection(db, name), { ...payload, createdAt: serverTimestamp(), createdBy: user.uid });
+      setModal(null); toastMessage(id ? "Perubahan berhasil disimpan." : "Data berhasil ditambahkan."); await refresh();
+    } catch (error) { toastMessage(getError(error)); }
+    finally { setBusy(false); }
+  };
+  const removeRecord = async (name, record) => {
+    setBusy(true);
+    try {
+      if (usingDemo) {
+        setDemoData((previous) => ({ ...previous, [name]: previous[name].filter((item) => item.id !== record.id) }));
+        setModal(null);
+        toastMessage("Data contoh dihapus dari pratinjau ini; Firestore tidak berubah.");
+        return;
+      }
+      if (name === "foto" && record.storagePath) await deleteObject(ref(storage, record.storagePath));
+      await deleteDoc(doc(db, name, record.id));
+      setModal(null); toastMessage("Data berhasil dihapus."); await refresh();
+    } catch (error) { toastMessage(getError(error)); }
+    finally { setBusy(false); }
+  };
+
+  const saveSemester = async ({ student, semester, scores }) => {
+    setBusy(true);
+    try {
+      const current = displayData.nilai.filter((item) => item.studentId === student.id
+        && item.semester?.startsWith(semester)
+        && (item.tahunPelajaran === year || (!item.tahunPelajaran && item.semester.includes(year))));
+      const rows = SUBJECTS.map((subject, index) => {
+        const existing = current.find((item) => item.mata_pelajaran === subject);
+        return {
+          ...existing,
+          id: existing?.id,
+          studentId: student.id,
+          siswa: student.nama,
+          mata_pelajaran: subject,
+          jenis_nilai: existing?.jenis_nilai || "Ujian Semester",
+          nilai: Number(scores[index]),
+          semester: makeSemester(semester.slice(-1), year),
+          tahunPelajaran: year,
+        };
+      });
+      if (usingDemo) {
+        setDemoData((previous) => {
+          const retained = previous.nilai.filter((item) => !(item.studentId === student.id
+            && item.semester?.startsWith(semester)
+            && (item.tahunPelajaran === year || (!item.tahunPelajaran && item.semester.includes(year)))));
+          return {
+            ...previous,
+            nilai: [...retained, ...rows.map((row) => ({ ...row, id: row.id || `demo-grade-${Date.now()}-${row.mata_pelajaran}` }))],
+          };
+        });
+        setModal(null);
+        toastMessage("Nilai contoh diperbarui untuk pratinjau ini; belum tersimpan ke Firestore.");
+        return;
+      }
+      const batch = writeBatch(db);
+      rows.forEach((row) => {
+        const { id, ...values } = row;
+        if (id) batch.update(doc(db, "nilai", id), { ...values, updatedAt: serverTimestamp() });
+        else batch.set(doc(collection(db, "nilai")), { ...values, createdAt: serverTimestamp(), createdBy: user.uid });
+      });
+      await batch.commit();
+      setModal(null);
+      toastMessage(`${semester} berhasil disimpan.`);
+      await refresh();
+    } catch (error) { toastMessage(getError(error)); }
+    finally { setBusy(false); }
+  };
+
+  const removeSemester = async (rows) => {
+    setBusy(true);
+    try {
+      const ids = new Set(rows.map((item) => item.id));
+      if (usingDemo) {
+        setDemoData((previous) => ({ ...previous, nilai: previous.nilai.filter((item) => !ids.has(item.id)) }));
+        setModal(null);
+        toastMessage("Nilai contoh dihapus dari pratinjau ini; Firestore tidak berubah.");
+        return;
+      }
+      const batch = writeBatch(db);
+      rows.forEach((item) => batch.delete(doc(db, "nilai", item.id)));
+      await batch.commit();
+      setModal(null);
+      toastMessage("Nilai semester berhasil dihapus.");
+      await refresh();
+    } catch (error) { toastMessage(getError(error)); }
+    finally { setBusy(false); }
+  };
+
+  if (!isFirebaseConfigured) return <div className="setup-notice"><div className="notice-icon"><CircleHelp size={25} /></div><span className="eyebrow">KONFIGURASI DIPERLUKAN</span><h1>Hubungkan proyek Firebase</h1><p>Isi nilai Firebase pada file <code>.env</code> menggunakan panduan di <code>.env.example</code>, lalu jalankan ulang server lokal.</p></div>;
+  if (!authReady) return <div className="loading-screen"><div className="loader" />Memuat sesi aman...</div>;
+  if (!user || !profile) return <Login onLogin={handleLogin} busy={loginBusy} error={loginError} />;
+
+  const title = NAV_ITEMS.find(([key]) => key === tab)?.[1] || "Dashboard";
+  const openStudent = (student = null) => setModal({ type: "student", record: student });
+  const openGrade = (grade = null) => setModal({ type: "grade", record: grade });
+  const openSemesterEditor = (semester, rows = []) => setModal({ type: "semester", semester, rows, student: activeStudent });
+  const openSemesterView = (semester, rows) => setModal({ type: "semester-view", semester, rows, student: activeStudent });
+  const openSemesterDelete = (semester, rows) => setModal({ type: "confirm-semester", semester, rows });
+  const openPhoto = () => setModal({ type: "photo" });
+  const openDelete = (name, record, label) => setModal({ type: "confirm", name, record, label });
+  const teacherName = profile.nama || "Lita, S.Pd.";
+  const teacherRole = profile.role === "Guru" ? `Guru Kelas ${profile.kelas || "VI"}` : "Administrator";
+  const header = <header className="topbar">
+    <button className="mobile-menu icon-btn" onClick={() => setSidebarOpen(!sidebarOpen)} aria-label="Buka menu"><Menu size={20} /></button>
+    <div className="top-brand"><BookOpen size={35} strokeWidth={2.2} /><div><b>Buku Induk Digital</b><span>{SCHOOL}</span></div></div>
+    <div className="top-actions"><label className="year-picker"><CalendarDays size={16} /><span>Tahun Pelajaran</span><select value={year} onChange={(event) => setYear(event.target.value)}>{yearsAround().map((item) => <option key={item}>{item}</option>)}</select><ChevronDown size={13} /></label>
+      <div className="profile-menu-wrap"><button className="profile-chip" onClick={() => setProfileMenuOpen(!profileMenuOpen)} aria-expanded={profileMenuOpen}><div className="avatar avatar-small"><img src={profile.photoURL || profile.fotoProfil || "/assets/teacher-avatar.svg"} alt="" /></div><span><b>{teacherName}</b><small>{teacherRole}</small></span><ChevronDown size={14} /></button>
+        {profileMenuOpen && <div className="profile-menu"><button onClick={() => { setTab("pengaturan"); setProfileMenuOpen(false); }}><Settings size={14} /> Pengaturan akun</button><button onClick={logout}><LogOut size={14} /> Keluar</button></div>}
+      </div>
+    </div>
+  </header>;
+
+  return <div className="app-shell">
+    <aside className={`sidebar ${sidebarOpen ? "sidebar-open" : ""}`}>
+      <div className="sidebar-brand"><img src="/assets/school-crest.svg" alt="" /><b>{SCHOOL.toUpperCase()}</b><button className="mobile-close icon-btn" onClick={() => setSidebarOpen(false)}><X size={18} /></button></div>
+      <nav className="side-nav">{NAV_ITEMS.map(([key, name, Icon]) => <button key={key} className={`nav-link ${tab === key ? "active" : ""}`} onClick={() => { setTab(key); setSidebarOpen(false); }}><Icon size={17} strokeWidth={1.8} /><span>{name}</span>{key === "dashboard" && tab === key && <i />}</button>)}</nav>
+      <div className="sidebar-bottom"><img className="sidebar-illustration" src="/assets/education-mark.svg" alt="" /><p>Pendidikan Berkarakter,<br />Berprestasi</p></div>
+    </aside>
+    {sidebarOpen && <button className="sidebar-scrim" onClick={() => setSidebarOpen(false)} aria-label="Tutup menu" />}
+    <main className="main-panel">{header}<div className="page-content">
+      {loadError && <div className="inline-error">{loadError}<button onClick={refresh}>Coba lagi</button></div>}
+      {tab === "dashboard" && <Dashboard data={displayData} year={year} student={activeStudent} teacherName={teacherName} isDemo={usingDemo} setSelectedId={setSelectedId} onStudent={() => setTab("siswa")} onGrade={openGrade} onSemester={openSemesterEditor} onViewSemester={openSemesterView} onDeleteSemester={openSemesterDelete} onPhoto={openPhoto} onTab={setTab} onDelete={openDelete} isAdmin={isAdmin} />}
+      {tab === "siswa" && <StudentsPage students={displayData.siswa} onAdd={() => openStudent()} onEdit={openStudent} onDelete={(record) => openDelete("siswa", record, record.nama)} isAdmin={isAdmin} />}
+      {tab === "buku" && <BookPage students={displayData.siswa} selected={activeStudent} setSelectedId={setSelectedId} grades={yearGrades} photos={yearPhotos} onEdit={openStudent} />}
+      {tab === "nilai" && <GradesPage students={displayData.siswa} grades={yearGrades} year={year} onAdd={() => openGrade()} onEdit={openGrade} onDelete={(record) => openDelete("nilai", record, `${record.mata_pelajaran} · ${record.siswa}`)} isAdmin={isAdmin} />}
+      {tab === "foto" && <PhotosPage students={displayData.siswa} photos={yearPhotos} onAdd={openPhoto} onDelete={(record) => openDelete("foto", record, `foto ${record.siswa}`)} isAdmin={isAdmin} />}
+      {tab === "laporan" && <ReportsPage students={displayData.siswa} grades={yearGrades} year={year} />}
+      {tab === "pengaturan" && <SettingsPage profile={profile} user={user} onLogout={logout} />}
+    </div><footer className="app-footer"><span><Info size={15} /> Buku Induk Digital v1.0&nbsp; | &nbsp;{SCHOOL}</span><span><CheckCircle2 size={15} /> Data aman dan terjamin</span></footer></main>
+    <Toast message={toast} />
+    {modal?.type === "student" && <StudentModal record={modal.record} busy={busy} onClose={() => setModal(null)} onSave={(values) => saveRecord("siswa", modal.record?.id, values)} />}
+    {modal?.type === "grade" && <GradeModal record={modal.record} students={displayData.siswa} year={year} busy={busy} onClose={() => setModal(null)} onSave={(values) => saveRecord("nilai", modal.record?.id, values)} />}
+    {modal?.type === "semester" && <SemesterModal student={modal.student} semester={modal.semester} rows={modal.rows} busy={busy} onClose={() => setModal(null)} onSave={saveSemester} />}
+    {modal?.type === "semester-view" && <SemesterViewModal student={modal.student} semester={modal.semester} rows={modal.rows} onClose={() => setModal(null)} />}
+    {modal?.type === "photo" && <PhotoModal students={displayData.siswa} year={year} user={user} busy={busy} onClose={() => setModal(null)} onSave={async (values, file) => {
+      setBusy(true);
+      try {
+        let photoUrl = values.url;
+        let storagePath = "";
+        if (file) {
+          const blob = await compressImage(file);
+          if (usingDemo) photoUrl = URL.createObjectURL(blob);
+          else {
+            storagePath = `fotos/${user.uid}/${values.studentId}/${year.replace("/", "-")}/${Date.now()}.jpg`;
+            const imageRef = ref(storage, storagePath);
+            await uploadBytes(imageRef, blob, { contentType: "image/jpeg" });
+            photoUrl = await getDownloadURL(imageRef);
+          }
+        }
+        const newPhoto = {
+          ...values, url: photoUrl, storagePath, tahunPelajaran: year,
+          semester: makeSemester(values.semester, year), createdAt: serverTimestamp(), createdBy: user.uid,
+        };
+        if (usingDemo) {
+          setDemoData((previous) => ({ ...previous, foto: [...previous.foto, { ...newPhoto, id: `demo-photo-${Date.now()}` }] }));
+          toastMessage("Foto contoh ditambahkan untuk pratinjau ini; belum tersimpan ke Firestore.");
+        } else {
+          await addDoc(collection(db, "foto"), newPhoto);
+          toastMessage("Foto semester berhasil disimpan.");
+          await refresh();
+        }
+        setModal(null);
+      } catch (error) { toastMessage(getError(error)); }
+      finally { setBusy(false); }
+    }} />}
+    {modal?.type === "confirm" && <ConfirmModal title="Hapus data?" text={`Anda akan menghapus ${modal.label}. Tindakan ini tidak dapat dibatalkan.`} onCancel={() => setModal(null)} onConfirm={() => removeRecord(modal.name, modal.record)} busy={busy} />}
+    {modal?.type === "confirm-semester" && <ConfirmModal title="Hapus nilai semester?" text={`Semua nilai ${modal.semester} untuk ${activeStudent?.nama} akan dihapus.`} onCancel={() => setModal(null)} onConfirm={() => removeSemester(modal.rows)} busy={busy} />}
+  </div>;
+}
+
+function Dashboard({ data, year, student, teacherName, isDemo, setSelectedId, onStudent, onGrade, onSemester, onViewSemester, onDeleteSemester, onPhoto, onTab, isAdmin }) {
+  const grades = data.nilai.filter((item) => item.tahunPelajaran === year || (!item.tahunPelajaran && item.semester?.includes(year)));
+  const photos = data.foto.filter((item) => item.tahunPelajaran === year || (!item.tahunPelajaran && item.semester?.includes(year)));
+  const completeCount = data.siswa.filter((item) => item.status_data === "Lengkap" || ["nis", "nama", "kelas", "jenis_kelamin", "tanggal_lahir", "nama_wali", "no_hp_wali"].every((key) => item[key])).length;
+  const fullData = data.siswa.length ? Math.round(completeCount / data.siswa.length * 100) : 0;
+  const photoStudentCount = new Set(photos.map((item) => item.studentId || item.siswa).filter(Boolean)).size;
+  const photoRate = data.siswa.length ? Math.min(100, Math.round(photoStudentCount / data.siswa.length * 100)) : 0;
+  const selectedGrades = grades.filter((item) => item.studentId === student?.id || (!item.studentId && item.siswa === student?.nama));
+  const subjectAverages = SUBJECTS.map((subject) => {
+    const scores = selectedGrades.filter((item) => item.mata_pelajaran === subject).map((item) => item.nilai);
+    return { subject, scores, value: average(scores) };
+  }).filter((item) => item.scores.length > 0);
+  const overall = student?.rataSemester1 ?? average(selectedGrades.map((item) => item.nilai));
+  const studentPhotos = photos.filter((item) => item.studentId === student?.id || (!item.studentId && item.siswa === student?.nama));
+  const terms = ["Semester 1", "Semester 2"];
+  const semesterData = terms.map((semester, termIndex) => {
+    const records = selectedGrades.filter((item) => item.semester?.startsWith(semester));
+    const scores = SUBJECTS.map((subject) => records.find((item) => item.mata_pelajaran === subject)?.nilai);
+    const calculated = average(scores.filter((score) => score !== undefined));
+    const override = termIndex === 0 ? student?.rataSemester1 : student?.rataSemester2;
+    return { semester, records, scores, average: override ?? calculated };
+  });
+  const chartSubjects = SUBJECTS.map((subject) => ({
+    subject,
+    first: average(selectedGrades.filter((item) => item.mata_pelajaran === subject && item.semester?.startsWith("Semester 1")).map((item) => item.nilai)),
+    second: average(selectedGrades.filter((item) => item.mata_pelajaran === subject && item.semester?.startsWith("Semester 2")).map((item) => item.nilai)),
+  }));
+  const [chartRange, setChartRange] = useState("2 Semester Terakhir");
+  const greetingName = teacherName === "Lita, S.Pd." ? "Ibu Lita" : `Bapak/Ibu ${teacherName.split(",")[0]}`;
+  const doughnutData = {
+    labels: subjectAverages.map((item) => item.subject),
+    datasets: [{
+      data: subjectAverages.map((item) => item.value),
+      backgroundColor: subjectAverages.map((item) => COLORS[SUBJECTS.indexOf(item.subject)]),
+      borderWidth: 0,
+      hoverOffset: 3,
+    }],
+  };
+  const semesterOneDataset = {
+    label: "Semester 1",
+    data: chartSubjects.map((item) => item.first),
+    backgroundColor: "#2c7be5",
+    borderRadius: 4,
+    maxBarThickness: 18,
+    barPercentage: .76,
+    categoryPercentage: .68,
+  };
+  const semesterTwoDataset = {
+    label: "Semester 2",
+    data: chartSubjects.map((item) => item.second),
+    backgroundColor: "#36b96d",
+    borderRadius: 4,
+    maxBarThickness: 18,
+    barPercentage: .76,
+    categoryPercentage: .68,
+  };
+  const barData = {
+    labels: SUBJECTS.map((subject) => subject.replace("Bahasa ", "B. ")),
+    datasets: chartRange === "Semester 1" ? [semesterOneDataset] : chartRange === "Semester 2" ? [semesterTwoDataset] : [semesterOneDataset, semesterTwoDataset],
+  };
+  const doughnutOptions = {
+    responsive: true,
+    maintainAspectRatio: false,
+    cutout: "70%",
+    plugins: {
+      legend: { display: false },
+      datalabels: { display: false },
+      tooltip: { callbacks: { label: (context) => `${context.label}: ${formatScore(context.raw)}` } },
+    },
+  };
+  const barOptions = {
+    responsive: true,
+    maintainAspectRatio: false,
+    layout: { padding: { top: 14, right: 3, left: 0, bottom: 0 } },
+    plugins: {
+      legend: { display: false },
+      tooltip: { enabled: true },
+      datalabels: {
+        anchor: "end",
+        align: "top",
+        clamp: true,
+        color: "#15294b",
+        font: { family: "DM Sans", size: 7, weight: "700" },
+        formatter: (value) => value ? formatNumber(value) : "",
+      },
+    },
+    scales: {
+      x: { grid: { display: false }, border: { display: false }, ticks: { color: "#33435c", font: { family: "DM Sans", size: 7 }, maxRotation: 0, minRotation: 0 } },
+      y: { min: 0, max: 100, ticks: { stepSize: 25, color: "#6d7b91", padding: 3, font: { family: "DM Sans", size: 7 } }, grid: { color: "#e8edf4" }, border: { display: false } },
+    },
+  };
+  return <>
+    <section className="welcome-banner"><div className="welcome-copy"><h2>Selamat Datang, {greetingName}!</h2><p>Kelola data buku induk siswa dengan mudah dan lengkap.</p>{isDemo && <span className="demo-pill"><Info size={12} /> Data contoh pratinjau · belum tersimpan</span>}</div><img className="banner-scene" src="/assets/school-banner.svg" alt="Ilustrasi gedung sekolah dan bendera" /></section>
+    <section className="kpi-grid">
+      <Kpi icon={Users} label="Total Siswa" value={data.siswa.length} hint={isDemo ? "↑ +0 dari semester lalu" : "Siswa terdaftar"} tone="blue" />
+      <Kpi icon={CheckCircle2} label="Data Lengkap" value={isDemo ? completeCount : `${fullData}%`} hint={isDemo ? "↑ 100%" : `${completeCount} profil tervalidasi`} tone="green" />
+      <Kpi icon={Album} label="Foto Terupload" value={isDemo ? photoStudentCount : `${photoRate}%`} hint={isDemo ? "↑ 100%" : `${photos.length} foto semester`} tone="orange" />
+      <Kpi icon={BarChart3} label="Kelas" value={new Set(data.siswa.map((item) => item.kelas).filter(Boolean)).size || 6} hint="Kelas VI" tone="purple" />
+    </section>
+    <section className="dashboard-middle">
+      <article className="panel profile-panel">
+        <PanelHeading icon={UserRound} title="Profil Siswa" trailing={<button className="text-link" onClick={() => { if (student) setSelectedId(student.id); onTab("buku"); }}>Lihat Detail <ArrowRight size={13} /></button>} />
+        {student ? <div className="profile-summary"><img className="student-portrait" src={student.fotoProfil || studentPhotos[0]?.url || "/assets/student-demo.svg"} alt={`Foto ${student.nama}`} /><div className="profile-info"><h3>{student.nama}</h3><Detail label="NIS" value={student.nis} /><Detail label="Kelas" value={student.kelas} /><Detail label="Jenis Kelamin" value={student.jenis_kelamin} /><Detail label="Tempat Lahir" value={student.tempat_lahir} /><Detail label="Tanggal Lahir" value={formatDateId(student.tanggal_lahir)} /></div></div> : <EmptyState text="Tambahkan siswa untuk melihat profil." action="+ Tambah Siswa" onClick={onStudent} />}
+      </article>
+      <article className="panel grade-summary-panel">
+        <PanelHeading icon={BarChart3} title="Rekap Nilai Rata-Rata" />
+        {subjectAverages.length ? <div className="donut-wrap"><div className="donut"><Doughnut data={doughnutData} options={doughnutOptions} /><div className="donut-hole"><b>{formatScore(overall)}</b><span className="excellent-label">★ Sangat Baik</span></div></div><div className="legend-list">{subjectAverages.map((item) => <div className="legend-row" key={item.subject}><i style={{ background: COLORS[SUBJECTS.indexOf(item.subject)] }} /><span>{item.subject}</span><b>{formatScore(item.value)}</b></div>)}</div></div> : <EmptyState text="Nilai untuk tahun pelajaran ini belum tersedia." action="+ Input Nilai" onClick={onGrade} />}
+      </article>
+      <article className="panel photo-panel">
+        <PanelHeading icon={Album} title="Foto Semester" trailing={<button className="text-link compact-link" onClick={() => onTab("foto")}>Lihat Semua <ArrowRight size={12} /></button>} />
+        <div className="semester-photos">{terms.map((term) => {
+          const item = studentPhotos.find((photo) => photo.semester?.startsWith(term));
+          return <div className={`semester-photo ${item?.url ? "has-photo" : ""}`} key={term}><div className="semester-label"><b>{term}</b><span>({year})</span></div>{item?.url ? <img src={item.url} alt={`${term} ${student?.nama || "siswa"}`} /> : <button className="photo-placeholder" onClick={onPhoto}><Upload size={19} /><span>Unggah foto</span></button>}<div className="semester-caption">{item?.url ? <a href={item.url} target="_blank" rel="noreferrer">Lihat Foto</a> : <button onClick={onPhoto}>Lihat Foto</button>}{item?.url && <CheckCircle2 size={16} className="photo-check" />}</div></div>;
+        })}</div>
+      </article>
+    </section>
+    <section className="dashboard-lower">
+      <article className="panel semester-table-panel">
+        <PanelHeading icon={ClipboardList} title="Data Nilai per Semester" trailing={<button className="text-link" onClick={() => onTab("nilai")}>Kelola Nilai <ArrowRight size={13} /></button>} />
+        <div className="table-scroll"><table className="data-table semester-data-table"><thead><tr><th>Semester</th>{SUBJECTS.map((subject) => <th key={subject}>{subject}</th>)}<th>Rata-Rata</th><th>Aksi</th></tr></thead><tbody>{semesterData.map((item) => <tr key={item.semester}><td className="term-cell">{item.semester}<small>({year})</small></td>{item.scores.map((score, index) => <td key={SUBJECTS[index]}>{score === undefined ? "—" : formatScore(score)}</td>)}<td><span className="score-pill">{formatScore(item.average)}</span></td><td><div className="row-actions"><button className="row-icon" title="Lihat nilai semester" onClick={() => onViewSemester(item.semester, item.records)}><Eye size={13} /></button><button className="row-icon" title="Edit nilai semester" onClick={() => onSemester(item.semester, item.records)}><Pencil size={13} /></button><button className="row-icon danger-icon" title="Hapus nilai semester" disabled={!isAdmin || !item.records.length} onClick={() => isAdmin && item.records.length && onDeleteSemester(item.semester, item.records)}><Trash2 size={13} /></button></div></td></tr>)}</tbody></table></div>
+        <button className="button button-primary add-semester-button" onClick={() => { const hasFirst = semesterData[0].records.length > 0; const hasSecond = semesterData[1].records.length > 0; const next = hasFirst && !hasSecond ? "Semester 2" : "Semester 1"; const records = semesterData.find((entry) => entry.semester === next)?.records || []; onSemester(next, records); }}><Plus size={15} /> Tambah Semester</button>
+      </article>
+      <article className="panel performance-panel">
+        <PanelHeading icon={BarChart3} title="Grafik Prestasi" trailing={<select className="small-select chart-range-select" value={chartRange} onChange={(event) => setChartRange(event.target.value)} aria-label="Filter semester"><option>2 Semester Terakhir</option><option>Semester 1</option><option>Semester 2</option></select>} />
+        {chartSubjects.some((item) => item.first || item.second) ? <div className="chart-area"><div className="chart-canvas"><Bar data={barData} options={barOptions} /></div><div className="chart-legend">{chartRange !== "Semester 2" && <span><i className="legend-blue" /> Semester 1</span>}{chartRange !== "Semester 1" && <span><i className="legend-green" /> Semester 2</span>}</div></div> : <EmptyState text="Grafik akan tampil setelah nilai dimasukkan." action="+ Input Nilai" onClick={onGrade} />}
+      </article>
+    </section>
+  </>;
+}
+
+function Kpi({ icon: Icon, label, value, hint, tone }) {
+  return <article className="kpi-card"><div className={`kpi-icon ${tone}`}><Icon size={20} /></div><Icon className="kpi-watermark" size={66} strokeWidth={1.4} /><div className="kpi-content"><span className="kpi-label">{label}</span><b className="kpi-value">{value}</b><span className={`kpi-hint ${tone === "purple" ? "neutral-hint" : ""}`}>{hint}</span></div></article>;
+}
+function PanelHeading({ title, subtitle, trailing, icon: Icon }) {
+  return <div className="panel-heading"><div className="panel-title">{Icon && <Icon size={16} strokeWidth={2.2} />}<div><h3>{title}</h3>{subtitle && <span>{subtitle}</span>}</div></div>{trailing}</div>;
+}
+function Detail({ label, value }) { return <div className="detail-item"><span>{label}</span><b>{value || "—"}</b></div>; }
+function EmptyState({ text, action, onClick }) {
+  return <div className="empty-state"><div className="empty-icon"><Album size={19} /></div><span>{text}</span>{action && <button onClick={onClick}>{action}</button>}</div>;
+}
+function PageTitle({ eyebrow, title, description, action }) {
+  return <div className="page-title-row"><div><span className="eyebrow">{eyebrow}</span><h2>{title}</h2><p>{description}</p></div>{action}</div>;
+}
+
+function StudentsPage({ students, onAdd, onEdit, onDelete, isAdmin }) {
+  const [search, setSearch] = useState("");
+  const filtered = students.filter((item) => `${item.nama} ${item.nis} ${item.kelas}`.toLowerCase().includes(search.toLowerCase()));
+  return <><PageTitle eyebrow="DATA MASTER" title="Data Siswa" description="Kelola identitas dan informasi dasar seluruh siswa." action={<button className="button button-primary" onClick={onAdd}><Plus size={17} /> Tambah Siswa</button>} />
+    <div className="panel page-panel"><div className="toolbar"><div className="search-field"><Search size={16} /><input placeholder="Cari nama, NIS, atau kelas..." value={search} onChange={(event) => setSearch(event.target.value)} /></div><span className="result-count">{filtered.length} siswa</span></div>
+      <div className="table-scroll"><table className="data-table full-table"><thead><tr><th>Siswa</th><th>NIS</th><th>Kelas</th><th>Jenis Kelamin</th><th>Wali Murid</th><th>No. HP Wali</th><th>Status</th><th>Aksi</th></tr></thead><tbody>{filtered.map((student) => <tr key={student.id}><td><div className="student-cell"><div className="avatar">{student.nama?.slice(0, 1)}</div><b>{student.nama}</b></div></td><td>{student.nis || "—"}</td><td><span className="class-tag">{student.kelas || "—"}</span></td><td>{student.jenis_kelamin || "—"}</td><td>{student.nama_wali || "—"}</td><td>{student.no_hp_wali || "—"}</td><td><span className={`status-tag ${student.status_data === "Lengkap" ? "status-ok" : "status-warn"}`}>{student.status_data || "Perlu dilengkapi"}</span></td><td><div className="row-actions"><button className="row-icon" title="Edit siswa" onClick={() => onEdit(student)}><Pencil size={15} /></button>{isAdmin && <button className="row-icon danger-icon" title="Hapus siswa" onClick={() => onDelete(student)}><Trash2 size={15} /></button>}</div></td></tr>)}</tbody></table>{!filtered.length && <EmptyState text={students.length ? "Tidak ada siswa yang cocok dengan pencarian." : "Belum ada data siswa."} action={!students.length ? "+ Tambah Siswa" : null} onClick={onAdd} />}</div>
+    </div></>;
+}
+
+function BookPage({ students, selected, setSelectedId, grades, photos, onEdit }) {
+  const [query, setQuery] = useState("");
+  const [selectedDetail, setSelectedDetail] = useState(selected?.id || "");
+  const list = students.filter((item) => `${item.nama} ${item.nis}`.toLowerCase().includes(query.toLowerCase()));
+  const record = students.find((item) => item.id === selectedDetail) || selected;
+  useEffect(() => { if (!selectedDetail && selected) setSelectedDetail(selected.id); }, [selected, selectedDetail]);
+  const recordGrades = grades.filter((item) => item.studentId === record?.id || (!item.studentId && item.siswa === record?.nama));
+  const recordPhotos = photos.filter((item) => item.studentId === record?.id || (!item.studentId && item.siswa === record?.nama));
+  return <><PageTitle eyebrow="ARSIP AKADEMIK" title="Buku Induk Siswa" description="Ringkasan riwayat identitas, nilai, dan dokumentasi siswa." />
+    <div className="book-layout"><aside className="panel student-list-panel"><div className="search-field"><Search size={15} /><input placeholder="Cari siswa..." value={query} onChange={(event) => setQuery(event.target.value)} /></div><div className="student-list">{list.map((item) => <button key={item.id} className={`student-list-item ${record?.id === item.id ? "selected" : ""}`} onClick={() => { setSelectedDetail(item.id); setSelectedId(item.id); }}><div className="avatar">{item.nama?.slice(0, 1)}</div><span><b>{item.nama}</b><small>NIS {item.nis || "—"} · {item.kelas}</small></span><ChevronRight size={15} /></button>)}</div></aside>
+      {record ? <div className="book-record"><article className="panel book-profile"><div className="book-profile-head"><div className="profile-photo">{record.fotoProfil ? <img src={record.fotoProfil} alt="" /> : <UserRound size={31} />}</div><div><span className="eyebrow">IDENTITAS PESERTA DIDIK</span><h2>{record.nama}</h2><span className="muted">NIS {record.nis || "—"} · Kelas {record.kelas || "—"}</span></div><button className="button button-quiet button-small edit-book" onClick={() => onEdit(record)}><Pencil size={14} /> Edit Profil</button></div><div className="detail-grid"><Detail label="Jenis Kelamin" value={record.jenis_kelamin} /><Detail label="Tempat Lahir" value={record.tempat_lahir} /><Detail label="Tanggal Lahir" value={record.tanggal_lahir} /><Detail label="Nama Wali" value={record.nama_wali} /><Detail label="No. HP Wali" value={record.no_hp_wali} /><Detail label="Status Data" value={record.status_data} /></div></article>
+        <article className="panel"><PanelHeading title="Riwayat Nilai" subtitle="Tahun pelajaran terpilih" /><div className="table-scroll"><table className="data-table"><thead><tr><th>Semester</th><th>Mata Pelajaran</th><th>Jenis</th><th>Nilai</th></tr></thead><tbody>{recordGrades.map((item) => <tr key={item.id}><td>{displaySemester(item.semester)}</td><td>{item.mata_pelajaran}</td><td>{item.jenis_nilai || "Ujian Semester"}</td><td><span className="score-pill">{formatNumber(item.nilai)}</span></td></tr>)}</tbody></table>{!recordGrades.length && <div className="empty-inline">Belum ada data nilai pada periode ini.</div>}</div></article>
+        <article className="panel"><PanelHeading title="Arsip Foto Semester" /><div className="archive-photo-grid">{recordPhotos.map((item) => <a key={item.id} href={item.url} target="_blank" rel="noreferrer" className="archive-photo">{item.url && <img src={item.url} alt="" />}<b>{displaySemester(item.semester)}</b><small>{item.tahunPelajaran || "Tahun pelajaran"}</small></a>)}</div>{!recordPhotos.length && <div className="empty-inline">Belum ada foto tersimpan untuk periode ini.</div>}</article></div> : <div className="panel empty-book"><EmptyState text="Tambahkan siswa untuk membuat buku induk." /></div>}
+    </div></>;
+}
+
+function GradesPage({ students, grades, year, onAdd, onEdit, onDelete, isAdmin }) {
+  const [search, setSearch] = useState("");
+  const [semester, setSemester] = useState("Semua semester");
+  const filtered = grades.filter((item) => `${item.siswa} ${item.mata_pelajaran}`.toLowerCase().includes(search.toLowerCase()) && (semester === "Semua semester" || item.semester?.startsWith(semester)));
+  return <><PageTitle eyebrow={`TAHUN PELAJARAN ${year}`} title="Nilai Semester" description="Input dan tinjau nilai mata pelajaran per siswa dan semester." action={<button className="button button-primary" onClick={onAdd}><Plus size={17} /> Input Nilai</button>} />
+    <div className="panel page-panel"><div className="toolbar"><div className="search-field"><Search size={16} /><input placeholder="Cari siswa atau mata pelajaran..." value={search} onChange={(event) => setSearch(event.target.value)} /></div><select className="filter-select" value={semester} onChange={(event) => setSemester(event.target.value)}><option>Semua semester</option><option>Semester 1</option><option>Semester 2</option></select><span className="result-count">{filtered.length} nilai</span></div>
+      <div className="table-scroll"><table className="data-table full-table"><thead><tr><th>Nama Siswa</th><th>Mata Pelajaran</th><th>Jenis Nilai</th><th>Nilai</th><th>Semester</th><th>Rata-rata mapel</th><th>Aksi</th></tr></thead><tbody>{filtered.map((item) => <tr key={item.id}><td><b>{item.siswa || students.find((student) => student.id === item.studentId)?.nama || "—"}</b></td><td>{item.mata_pelajaran}</td><td>{item.jenis_nilai || "Ujian Semester"}</td><td><span className="score-pill">{formatNumber(item.nilai)}</span></td><td>{item.semester}</td><td>{formatNumber(average(filtered.filter((other) => other.studentId === item.studentId && other.mata_pelajaran === item.mata_pelajaran).map((other) => other.nilai)))}</td><td><div className="row-actions"><button className="row-icon" onClick={() => onEdit(item)} title="Edit"><Pencil size={15} /></button>{isAdmin && <button className="row-icon danger-icon" onClick={() => onDelete(item)} title="Hapus"><Trash2 size={15} /></button>}</div></td></tr>)}</tbody></table>{!filtered.length && <EmptyState text="Nilai untuk filter ini belum tersedia." action="+ Input Nilai" onClick={onAdd} />}</div>
+    </div></>;
+}
+
+function PhotosPage({ students, photos, onAdd, onDelete, isAdmin }) {
+  const [query, setQuery] = useState("");
+  const filtered = photos.filter((item) => `${item.siswa} ${item.semester}`.toLowerCase().includes(query.toLowerCase()));
+  return <><PageTitle eyebrow="DOKUMENTASI SISWA" title="Foto Semester" description="Simpan foto perkembangan siswa per semester dalam arsip digital." action={<button className="button button-primary" onClick={onAdd}><Upload size={16} /> Unggah Foto</button>} />
+    <div className="panel page-panel"><div className="toolbar"><div className="search-field"><Search size={16} /><input placeholder="Cari nama siswa..." value={query} onChange={(event) => setQuery(event.target.value)} /></div><span className="result-count">{filtered.length} foto</span></div>
+      {filtered.length ? <div className="photo-grid">{filtered.map((item) => <article className="photo-card" key={item.id}><a href={item.url} target="_blank" rel="noreferrer" className="photo-card-image">{item.url ? <img src={item.url} alt={`Foto ${item.siswa}`} /> : <Album size={27} />}</a><div className="photo-card-copy"><div><b>{item.siswa || students.find((student) => student.id === item.studentId)?.nama || "Siswa"}</b><span>{displaySemester(item.semester)} · {item.tahunPelajaran || "—"}</span></div><div className="row-actions"><a className="row-icon" href={item.url} target="_blank" rel="noreferrer" title="Lihat foto"><ArrowDownToLine size={15} /></a>{isAdmin && <button className="row-icon danger-icon" onClick={() => onDelete(item)} title="Hapus"><Trash2 size={15} /></button>}</div></div></article>)}</div> : <EmptyState text="Belum ada foto untuk tahun pelajaran ini." action="+ Unggah Foto" onClick={onAdd} />}
+    </div></>;
+}
+
+function ReportsPage({ students, grades, year }) {
+  const report = students.map((student) => {
+    const records = grades.filter((item) => item.studentId === student.id || (!item.studentId && item.siswa === student.nama));
+    return { ...student, nilaiRata: average(records.map((item) => item.nilai)), jumlahNilai: records.length };
+  });
+  return <><PageTitle eyebrow="REKAPITULASI" title="Laporan Akademik" description={`Ringkasan capaian siswa tahun pelajaran ${year}.`} action={<button className="button button-primary" onClick={() => window.print()}><ArrowDownToLine size={16} /> Cetak / Simpan PDF</button>} />
+    <div className="report-stats"><div className="panel report-stat"><span>Total siswa</span><b>{students.length}</b><small>Peserta didik terdaftar</small></div><div className="panel report-stat"><span>Rata-rata sekolah</span><b>{formatNumber(average(report.filter((item) => item.jumlahNilai).map((item) => item.nilaiRata)))}</b><small>Dari nilai yang tersedia</small></div><div className="panel report-stat"><span>Data nilai masuk</span><b>{grades.length}</b><small>Nilai semester tercatat</small></div></div>
+    <div className="panel page-panel print-panel"><PanelHeading title="Rekap Nilai Siswa" subtitle={`${SCHOOL} · ${year}`} /><div className="table-scroll"><table className="data-table full-table"><thead><tr><th>No.</th><th>NIS</th><th>Nama Siswa</th><th>Kelas</th><th>Jumlah Nilai</th><th>Rata-rata</th><th>Keterangan</th></tr></thead><tbody>{report.map((item, index) => <tr key={item.id}><td>{index + 1}</td><td>{item.nis || "—"}</td><td><b>{item.nama}</b></td><td>{item.kelas || "—"}</td><td>{item.jumlahNilai}</td><td><span className="score-pill">{formatNumber(item.nilaiRata)}</span></td><td>{item.jumlahNilai ? item.nilaiRata >= 75 ? "Tuntas" : "Perlu pendampingan" : "Belum ada nilai"}</td></tr>)}</tbody></table></div></div>
+  </>;
+}
+
+function SettingsPage({ profile, user, onLogout }) {
+  return <><PageTitle eyebrow="PREFERENSI" title="Pengaturan" description="Informasi akun dan keamanan aplikasi." />
+    <div className="settings-grid"><article className="panel settings-card"><div className="settings-icon"><UserRound size={20} /></div><h3>Profil Pengguna</h3><p>Detail akun yang digunakan untuk mengakses Buku Induk Digital.</p><div className="settings-rows"><Detail label="Nama" value={profile.nama} /><Detail label="Email" value={user.email} /><Detail label="Peran" value={profile.role} /><Detail label="Kelas" value={profile.kelas || "Semua kelas"} /></div></article>
+      <article className="panel settings-card"><div className="settings-icon green"><ShieldCheck size={20} /></div><h3>Keamanan & Penyimpanan</h3><p>Aplikasi menggunakan Firebase Authentication, Firestore Rules, dan Cloud Storage Rules.</p><div className="security-list"><span><Check size={15} /> Autentikasi email dan kata sandi</span><span><Check size={15} /> Akses data hanya untuk staf aktif</span><span><Check size={15} /> Foto diperkecil sebelum diunggah</span><span><Check size={15} /> Data terenkripsi saat transit</span></div><button className="button button-quiet signout-button" onClick={onLogout}><LogOut size={16} /> Keluar dari akun</button></article></div>
+  </>;
+}
+
+function StudentModal({ record, busy, onClose, onSave }) {
+  const [form, setForm] = useState({
+    nis: record?.nis || "", nama: record?.nama || "", kelas: record?.kelas || "VI A",
+    jenis_kelamin: record?.jenis_kelamin || "Laki-laki", tempat_lahir: record?.tempat_lahir || "",
+    tanggal_lahir: record?.tanggal_lahir || "", nama_wali: record?.nama_wali || "",
+    no_hp_wali: record?.no_hp_wali || "", status_data: record?.status_data || "Lengkap",
+  });
+  const change = (key) => (event) => setForm({ ...form, [key]: event.target.value });
+  return <Modal title={record ? "Edit data siswa" : "Tambah siswa baru"} onClose={onClose} wide><form onSubmit={(event) => { event.preventDefault(); onSave(form); }}><div className="modal-body form-grid">
+    <Field label="NIS" required><input className="field" value={form.nis} onChange={change("nis")} required /></Field><Field label="Nama lengkap" required><input className="field" value={form.nama} onChange={change("nama")} required /></Field>
+    <Field label="Kelas" required><input className="field" value={form.kelas} onChange={change("kelas")} required /></Field><Field label="Jenis kelamin"><select className="field" value={form.jenis_kelamin} onChange={change("jenis_kelamin")}><option>Laki-laki</option><option>Perempuan</option></select></Field>
+    <Field label="Tempat lahir"><input className="field" value={form.tempat_lahir} onChange={change("tempat_lahir")} /></Field><Field label="Tanggal lahir"><input className="field" type="date" value={form.tanggal_lahir} onChange={change("tanggal_lahir")} /></Field>
+    <Field label="Nama wali" required><input className="field" value={form.nama_wali} onChange={change("nama_wali")} required /></Field><Field label="No. HP wali" required><input className="field" type="tel" value={form.no_hp_wali} onChange={change("no_hp_wali")} required /></Field>
+    <Field label="Status data"><select className="field" value={form.status_data} onChange={change("status_data")}><option>Lengkap</option><option>Belum Lengkap</option></select></Field>
+  </div><footer className="modal-foot"><button type="button" className="button button-quiet" onClick={onClose}>Batal</button><button className="button button-primary" disabled={busy}>{busy ? "Menyimpan..." : "Simpan Data"}</button></footer></form></Modal>;
+}
+
+function SemesterModal({ student, semester, rows, busy, onClose, onSave }) {
+  const [scores, setScores] = useState(SUBJECTS.map((subject) => {
+    const record = rows.find((item) => item.mata_pelajaran === subject);
+    return record ? String(record.nilai) : "";
+  }));
+  return <Modal title={`Nilai ${semester}`} onClose={onClose} wide><form onSubmit={(event) => { event.preventDefault(); onSave({ student, semester, scores }); }}><div className="modal-body semester-form-grid">
+    <p className="semester-modal-student"><b>{student?.nama || "Siswa"}</b><span>NIS {student?.nis || "—"} · {student?.kelas || "—"}</span></p>
+    {SUBJECTS.map((subject, index) => <Field label={subject} required key={subject}><input className="field" type="number" min="0" max="100" step="0.01" value={scores[index]} onChange={(event) => setScores(scores.map((score, current) => current === index ? event.target.value : score))} placeholder="0–100" required /></Field>)}
+  </div><footer className="modal-foot"><button type="button" className="button button-quiet" onClick={onClose}>Batal</button><button className="button button-primary" disabled={busy || !student}>{busy ? "Menyimpan..." : "Simpan Semester"}</button></footer></form></Modal>;
+}
+
+function SemesterViewModal({ student, semester, rows, onClose }) {
+  const scoreFor = (subject) => rows.find((item) => item.mata_pelajaran === subject)?.nilai;
+  const scores = SUBJECTS.map(scoreFor).filter((value) => value !== undefined);
+  return <Modal title={`Rekap ${semester}`} onClose={onClose}>
+    <div className="modal-body semester-view-body"><div className="semester-modal-student"><b>{student?.nama || "Siswa"}</b><span>NIS {student?.nis || "—"} · {student?.kelas || "—"}</span></div>
+      <div className="semester-view-list">{SUBJECTS.map((subject) => <div key={subject}><span>{subject}</span><b>{scoreFor(subject) === undefined ? "—" : formatScore(scoreFor(subject))}</b></div>)}</div>
+      <div className="semester-view-total"><span>Rata-rata semester</span><b>{formatScore(average(scores))}</b></div>
+    </div><footer className="modal-foot"><button className="button button-primary" onClick={onClose}>Tutup</button></footer>
+  </Modal>;
+}
+
+function GradeModal({ record, students, year, busy, onClose, onSave }) {
+  const [form, setForm] = useState({
+    studentId: record?.studentId || students[0]?.id || "", mata_pelajaran: record?.mata_pelajaran || SUBJECTS[0],
+    jenis_nilai: record?.jenis_nilai || "Ujian Semester", nilai: record?.nilai ?? 90,
+    semester: record?.semester?.startsWith("Semester 2") ? "Semester 2" : "Semester 1",
+  });
+  const student = students.find((item) => item.id === form.studentId);
+  const change = (key) => (event) => setForm({ ...form, [key]: event.target.value });
+  return <Modal title={record ? "Edit nilai semester" : "Input nilai semester"} onClose={onClose} wide><form onSubmit={(event) => { event.preventDefault(); onSave({ ...form, siswa: student?.nama || "", nilai: Number(form.nilai), semester: makeSemester(form.semester.slice(-1), year), tahunPelajaran: year }); }}><div className="modal-body form-grid">
+    <Field label="Nama siswa" required><select className="field" value={form.studentId} onChange={change("studentId")} required>{students.map((item) => <option value={item.id} key={item.id}>{item.nama} · {item.kelas}</option>)}</select></Field><Field label="Mata pelajaran" required><select className="field" value={form.mata_pelajaran} onChange={change("mata_pelajaran")}>{SUBJECTS.map((subject) => <option key={subject}>{subject}</option>)}</select></Field>
+    <Field label="Semester" required><select className="field" value={form.semester} onChange={change("semester")}><option>Semester 1</option><option>Semester 2</option></select></Field><Field label="Jenis nilai"><input className="field" value={form.jenis_nilai} onChange={change("jenis_nilai")} /></Field>
+    <Field label="Nilai (0–100)" required><input className="field" type="number" min="0" max="100" step="0.1" value={form.nilai} onChange={change("nilai")} required /></Field>
+  </div><footer className="modal-foot"><button type="button" className="button button-quiet" onClick={onClose}>Batal</button><button className="button button-primary" disabled={busy || !students.length}>{busy ? "Menyimpan..." : "Simpan Nilai"}</button></footer></form></Modal>;
+}
+
+function PhotoModal({ students, year, busy, onClose, onSave }) {
+  const [studentId, setStudentId] = useState(students[0]?.id || "");
+  const [semester, setSemester] = useState("Semester 1");
+  const [url, setUrl] = useState("");
+  const [file, setFile] = useState(null);
+  const [preview, setPreview] = useState("");
+  const [error, setError] = useState("");
+  const handleFile = (event) => {
+    const selected = event.target.files?.[0];
+    if (!selected) return;
+    if (!selected.type.startsWith("image/")) { setError("Pilih file gambar yang valid."); return; }
+    if (selected.size > 12 * 1024 * 1024) { setError("Ukuran file maksimal 12 MB sebelum kompresi."); return; }
+    setFile(selected); setPreview(URL.createObjectURL(selected)); setError("");
+  };
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+  const student = students.find((item) => item.id === studentId);
+  return <Modal title="Unggah foto semester" onClose={onClose} wide><form onSubmit={(event) => { event.preventDefault(); onSave({ studentId, siswa: student?.nama || "", semester, tahunPelajaran: year, url }, file); }}><div className="modal-body form-grid">
+    <Field label="Nama siswa" required><select className="field" value={studentId} onChange={(event) => setStudentId(event.target.value)} required>{students.map((item) => <option value={item.id} key={item.id}>{item.nama} · {item.kelas}</option>)}</select></Field><Field label="Semester" required><select className="field" value={semester} onChange={(event) => setSemester(event.target.value)}><option>Semester 1</option><option>Semester 2</option></select></Field>
+    <Field label="File foto (opsional)"><input className="field file-field" type="file" accept="image/*" onChange={handleFile} /><small className="field-help">Foto akan diperkecil otomatis sebelum disimpan ke Firebase Storage.</small></Field><Field label="Atau tautan foto"><input className="field" type="url" placeholder="https://..." value={url} onChange={(event) => setUrl(event.target.value)} /></Field>
+    {preview && <div className="upload-preview"><img src={preview} alt="Pratinjau foto" /><span>{file?.name}</span><button type="button" className="icon-btn" onClick={() => { setFile(null); setPreview(""); }}><X size={15} /></button></div>}
+    {error && <div className="form-error span-two">{error}</div>}
+    {!students.length && <div className="form-error span-two">Tambahkan siswa sebelum mengunggah foto.</div>}
+  </div><footer className="modal-foot"><button type="button" className="button button-quiet" onClick={onClose}>Batal</button><button className="button button-primary" disabled={busy || !students.length || (!file && !url)}>{busy ? "Menyimpan foto..." : "Simpan Foto"}</button></footer></form></Modal>;
+}
+
+function Field({ label, required, children }) {
+  return <label className="field-wrap"><span className="field-label">{label}{required && <i> *</i>}</span>{children}</label>;
+}
+
+async function compressImage(file) {
+  const image = await createImageBitmap(file);
+  const maxDimension = 1440;
+  const scale = Math.min(1, maxDimension / Math.max(image.width, image.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(image.width * scale);
+  canvas.height = Math.round(image.height * scale);
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Peramban tidak dapat memproses foto.");
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  image.close();
+  return new Promise((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("Kompresi foto gagal.")), "image/jpeg", 0.8));
+}
+
+createRoot(document.getElementById("root")).render(<App />);
