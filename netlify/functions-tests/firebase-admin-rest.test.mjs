@@ -89,6 +89,10 @@ test("encodes Firestore update masks, deletes, and server timestamps", async () 
     obsoleteField: FieldValue.delete(),
   });
 
+  assert.equal(
+    commit.writes[0].update.name,
+    "projects/test-project/databases/(default)/documents/users/teacher-1",
+  );
   assert.deepEqual(commit.writes[0].updateMask.fieldPaths, ["aktif", "updatedAt", "obsoleteField"]);
   assert.equal(commit.writes[0].update.fields.aktif.booleanValue, true);
   assert.deepEqual(commit.writes[0].updateTransforms, [

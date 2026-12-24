@@ -196,7 +196,8 @@ class DocumentReference {
     this.database = database;
     this.collection = collection;
     this.id = id;
-    this.name = `${database.documentsPath}/${collection}/${encodeURIComponent(id)}`;
+    this.name = `${database.resourcePrefix}/${collection}/${encodeURIComponent(id)}`;
+    this.url = `${database.documentsPath}/${collection}/${encodeURIComponent(id)}`;
   }
 
   async get() {
@@ -249,7 +250,8 @@ class FirestoreRest {
     this.projectId = projectId;
     this.serviceAccount = serviceAccount;
     this.fetchImpl = fetchImpl;
-    this.documentsPath = `${FIRESTORE_API}/projects/${encodeURIComponent(projectId)}/databases/(default)/documents`;
+    this.resourcePrefix = `projects/${encodeURIComponent(projectId)}/databases/(default)/documents`;
+    this.documentsPath = `${FIRESTORE_API}/${this.resourcePrefix}`;
   }
 
   collection(name) {
@@ -277,7 +279,7 @@ class FirestoreRest {
   }
 
   async getDocument(reference, transaction) {
-    const url = new URL(reference.name);
+    const url = new URL(reference.url);
     if (transaction) url.searchParams.set("transaction", transaction);
     let document;
     try { document = await this.request(url); }
