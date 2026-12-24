@@ -42,6 +42,26 @@ service cloud.firestore {
         && nonBlank(data.namaGuru);
     }
 
+    function validImageData(value) {
+      return value is string
+        && (value == ''
+          || (value.size() <= 220000
+            && value.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$')));
+    }
+
+    function validSchoolIdentity(data) {
+      return data.keys().hasAll([
+          'namaSekolah', 'npsn', 'alamat', 'namaKepalaSekolah', 'nip', 'logoData'
+        ])
+        && nonBlank(data.namaSekolah)
+        && data.namaSekolah.size() <= 120
+        && data.npsn is string
+        && data.alamat is string
+        && data.namaKepalaSekolah is string
+        && data.nip is string
+        && validImageData(data.logoData);
+    }
+
     function hasSubjectReference(data) {
       return ('mataPelajaranId' in data)
         && data.mataPelajaranId is string
@@ -197,10 +217,17 @@ service cloud.firestore {
 
     match /konfigurasi/{recordId} {
       allow read: if activeStaff();
-      allow create, update: if activeStaff()
-        && recordId == 'tahunPelajaran'
-        && validAcademicYear(request.resource.data.tahunAktif);
+      allow create, update: if (activeStaff()
+          && recordId == 'tahunPelajaran'
+          && validAcademicYear(request.resource.data.tahunAktif))
+        || (admin()
+          && recordId == 'identitasSekolah'
+          && validSchoolIdentity(request.resource.data));
       allow delete: if false;
+    }
+
+    match /sampah/{recordId} {
+      allow read, write: if false;
     }
   }
 }

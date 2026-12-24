@@ -1,0 +1,564 @@
+import { randomUUID } from "node:crypto";
+import { DeleteObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { cert, getApps, initializeApp } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
+import { FieldValue, getFirestore } from "firebase-admin/firestore";
+import { getStorage } from "firebase-admin/storage";
+
+const ADMIN_APP_NAME = "netlify-school-admin";
+const TRASHABLE_COLLECTIONS = new Set(["siswa", "nilai", "foto", "absensi"]);
+const ALLOWED_ROLES = new Set(["Admin", "Guru"]);
+const MAX_REQUEST_BYTES = 500 * 1024;
+const MAX_IMAGE_DATA_LENGTH = 220000;
+
+class RequestError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function jsonResponse(status, data) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "Cache-Control": "no-store",
+      "Content-Type": "application/json; charset=utf-8",
+    },
+  });
+}
+
+let adminServices;
+function getAdminServices() {
+  if (adminServices) return adminServices;
+  const rawAccount = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+  if (!rawAccount) throw new RequestError(503, "FIREBASE_SERVICE_ACCOUNT_JSON belum diatur pada Netlify.");
+
+  let serviceAccount;
+  try { serviceAccount = JSON.parse(rawAccount); }
+  catch { throw new RequestError(503, "FIREBASE_SERVICE_ACCOUNT_JSON bukan JSON yang valid."); }
+
+  const projectId = process.env.VITE_FIREBASE_PROJECT_ID || serviceAccount.project_id;
+  if (!projectId || !serviceAccount.client_email || !serviceAccount.private_key) {
+    throw new RequestError(503, "Konfigurasi Firebase Admin belum lengkap pada Netlify.");
+  }
+  if (serviceAccount.project_id && serviceAccount.project_id !== projectId) {
+    throw new RequestError(503, "Service account Firebase tidak cocok dengan proyek aplikasi.");
+  }
+
+  const app = getApps().find((item) => item.name === ADMIN_APP_NAME)
+    || initializeApp({
+      credential: cert(serviceAccount),
+      projectId,
+      storageBucket: process.env.VITE_FIREBASE_STORAGE_BUCKET || undefined,
+    }, ADMIN_APP_NAME);
+  adminServices = { app, auth: getAuth(app), db: getFirestore(app) };
+  return adminServices;
+}
+
+function readBearerToken(request) {
+  const authorization = request.headers.get("authorization") || "";
+  const match = /^Bearer\s+(.+)$/i.exec(authorization);
+  if (!match) throw new RequestError(401, "Sesi Firebase tidak ditemukan.");
+  return match[1];
+}
+
+async function requireAdmin(request) {
+  const services = getAdminServices();
+  let identity;
+  try { identity = await services.auth.verifyIdToken(readBearerToken(request)); }
+  catch (error) {
+    if (error instanceof RequestError) throw error;
+    throw new RequestError(401, "Sesi Firebase tidak valid atau sudah berakhir. Silakan masuk kembali.");
+  }
+  const profileSnapshot = await services.db.collection("users").doc(identity.uid).get();
+  const profile = profileSnapshot.data();
+  if (!profileSnapshot.exists || profile?.aktif !== true || profile?.role !== "Admin") {
+    throw new RequestError(403, "Hanya administrator aktif yang dapat mengelola pengaturan ini.");
+  }
+  return { ...services, uid: identity.uid };
+}
+
+function validateId(value, label) {
+  if (typeof value !== "string" || !value.trim() || value.includes("/") || value.length > 1500) {
+    throw new RequestError(400, `${label} tidak valid.`);
+  }
+  return value.trim();
+}
+
+function validateImageData(value, fieldName, optional = true) {
+  if (value === undefined && optional) return undefined;
+  if (value === null || value === "") return "";
+  if (typeof value !== "string" || value.length > MAX_IMAGE_DATA_LENGTH
+    || !/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(value)) {
+    throw new RequestError(400, `${fieldName} harus berupa gambar terkompresi yang valid.`);
+  }
+  return value;
+}
+
+function validateUser(body, creating) {
+  const nama = typeof body.nama === "string" ? body.nama.trim() : "";
+  const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+  const role = typeof body.role === "string" ? body.role : "";
+  if (!nama || nama.length > 120) throw new RequestError(400, "Nama pengguna wajib diisi (maksimal 120 karakter).");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) throw new RequestError(400, "Alamat email tidak valid.");
+  if (!ALLOWED_ROLES.has(role)) throw new RequestError(400, "Peran pengguna tidak valid.");
+  if (typeof body.aktif !== "boolean") throw new RequestError(400, "Status aktif pengguna tidak valid.");
+  const fotoProfilData = validateImageData(body.fotoProfilData, "Foto profil");
+  const password = typeof body.password === "string" ? body.password : "";
+  if (creating && password.length < 6) throw new RequestError(400, "Kata sandi awal minimal 6 karakter.");
+  return { nama, email, role, aktif: body.aktif, fotoProfilData, password };
+}
+
+function profileForList(uid, profile, email) {
+  return {
+    uid,
+    nama: profile.nama || "",
+    role: profile.role || "",
+    email: email || profile.email || "",
+    aktif: profile.aktif === true,
+    hasFotoProfil: Boolean(profile.fotoProfilData),
+  };
+}
+
+async function listUsers(actor) {
+  const snapshot = await actor.db.collection("users").get();
+  const users = await Promise.all(snapshot.docs
+    .filter((item) => !item.data().deletedAt)
+    .map(async (item) => {
+      let email = item.data().email || "";
+      try { email = (await actor.auth.getUser(item.id)).email || email; }
+      catch (error) {
+        if (error.code !== "auth/user-not-found") throw error;
+      }
+      return profileForList(item.id, item.data(), email);
+    }));
+  users.sort((left, right) => left.nama.localeCompare(right.nama, "id"));
+  return jsonResponse(200, { users });
+}
+
+async function ensureAnotherActiveAdmin(actor, uid) {
+  const profiles = await actor.db.collection("users").get();
+  if (!profiles.docs.some((item) => item.id !== uid
+    && item.data().role === "Admin"
+    && item.data().aktif === true
+    && !item.data().deletedAt)) {
+    throw new RequestError(409, "Operasi dibatalkan agar sekolah tetap memiliki minimal satu Admin aktif.");
+  }
+}
+
+async function createUser(body, actor) {
+  const values = validateUser(body, true);
+  let created;
+  try {
+    created = await actor.auth.createUser({
+      email: values.email,
+      password: values.password,
+      displayName: values.nama,
+      disabled: !values.aktif,
+    });
+  } catch (error) {
+    if (error.code === "auth/email-already-exists") throw new RequestError(409, "Email tersebut sudah digunakan.");
+    if (error.code === "auth/invalid-password") throw new RequestError(400, "Kata sandi awal minimal 6 karakter.");
+    throw error;
+  }
+
+  const profile = {
+    nama: values.nama,
+    role: values.role,
+    aktif: values.aktif,
+    kelas: "",
+    fotoProfilData: values.fotoProfilData || "",
+    createdAt: FieldValue.serverTimestamp(),
+    createdBy: actor.uid,
+  };
+  try {
+    await actor.db.collection("users").doc(created.uid).set(profile);
+  } catch (error) {
+    try { await actor.auth.deleteUser(created.uid); }
+    catch (rollbackError) {
+      console.error("Firebase Auth rollback failed after profile creation failure", rollbackError);
+      throw new RequestError(500, "Profil pengguna gagal disimpan dan akun Auth tidak dapat dibatalkan. Hubungi administrator.");
+    }
+    throw error;
+  }
+  return jsonResponse(201, { user: profileForList(created.uid, profile, values.email) });
+}
+
+async function updateUser(body, actor) {
+  const uid = validateId(body.uid, "ID pengguna");
+  const values = validateUser(body, false);
+  const profileRef = actor.db.collection("users").doc(uid);
+  const profileSnapshot = await profileRef.get();
+  const previous = profileSnapshot.data();
+  if (!profileSnapshot.exists || previous?.deletedAt) throw new RequestError(404, "Pengguna tidak ditemukan.");
+
+  const isSelf = uid === actor.uid;
+  if (isSelf && (values.email !== (await actor.auth.getUser(uid)).email
+    || values.role !== previous.role || values.aktif !== (previous.aktif === true))) {
+    throw new RequestError(409, "Akun sendiri tidak dapat mengganti email, peran, atau status dari manajemen pengguna.");
+  }
+  if (previous.role === "Admin" && (values.role !== "Admin" || !values.aktif)) {
+    await ensureAnotherActiveAdmin(actor, uid);
+  }
+
+  const existingAuth = await actor.auth.getUser(uid);
+  const authChanges = {
+    email: values.email,
+    displayName: values.nama,
+    disabled: !values.aktif,
+  };
+  await actor.auth.updateUser(uid, authChanges);
+
+  const changes = {
+    nama: values.nama,
+    role: values.role,
+    aktif: values.aktif,
+    updatedAt: FieldValue.serverTimestamp(),
+    updatedBy: actor.uid,
+  };
+  if (values.fotoProfilData !== undefined) changes.fotoProfilData = values.fotoProfilData;
+  try {
+    await profileRef.update(changes);
+  } catch (error) {
+    try {
+      await actor.auth.updateUser(uid, {
+        email: existingAuth.email,
+        displayName: existingAuth.displayName,
+        disabled: existingAuth.disabled,
+      });
+    } catch (rollbackError) {
+      console.error("Firebase Auth rollback failed after profile update failure", rollbackError);
+      throw new RequestError(500, "Profil gagal diperbarui dan perubahan Firebase Authentication tidak dapat dibatalkan.");
+    }
+    throw error;
+  }
+  const updated = { ...previous, ...changes };
+  return jsonResponse(200, { user: profileForList(uid, updated, values.email) });
+}
+
+async function softDeleteUser(body, actor) {
+  const uid = validateId(body.uid, "ID pengguna");
+  if (uid === actor.uid) throw new RequestError(409, "Akun Admin yang sedang digunakan tidak dapat dihapus.");
+  const userRef = actor.db.collection("users").doc(uid);
+  const profileSnapshot = await userRef.get();
+  const profile = profileSnapshot.data();
+  if (!profileSnapshot.exists || profile?.deletedAt) throw new RequestError(404, "Pengguna tidak ditemukan.");
+  if (profile.role === "Admin" && profile.aktif === true) await ensureAnotherActiveAdmin(actor, uid);
+
+  const account = await actor.auth.getUser(uid);
+  await actor.auth.updateUser(uid, { disabled: true });
+  const trashRef = actor.db.collection("sampah").doc(randomUUID());
+  try {
+    await actor.db.runTransaction(async (transaction) => {
+      const current = await transaction.get(userRef);
+      if (!current.exists || current.data().deletedAt) throw new RequestError(409, "Pengguna sudah dihapus atau berubah.");
+      transaction.create(trashRef, {
+        originalCollection: "users",
+        originalId: uid,
+        itemType: "Pengguna",
+        itemName: profile.nama || account.email || uid,
+        data: current.data(),
+        deletedAt: FieldValue.serverTimestamp(),
+        deletedBy: actor.uid,
+      });
+      transaction.update(userRef, {
+        aktif: false,
+        deletedAt: FieldValue.serverTimestamp(),
+        deletedBy: actor.uid,
+      });
+    });
+  } catch (error) {
+    try { await actor.auth.updateUser(uid, { disabled: account.disabled }); }
+    catch (rollbackError) {
+      console.error("Firebase Auth rollback failed after user trash operation failed", rollbackError);
+      throw new RequestError(500, "Pengguna gagal dipindahkan ke kotak sampah dan status Auth tidak dapat dipulihkan.");
+    }
+    throw error;
+  }
+  return jsonResponse(200, { deleted: true });
+}
+
+async function studentHasRelatedRecords(db, studentId, studentName) {
+  const related = await Promise.all(["nilai", "foto", "absensi"].map(async (name) => {
+    const collectionRef = db.collection(name);
+    const [byId, byName] = await Promise.all([
+      collectionRef.where("studentId", "==", studentId).get(),
+      studentName ? collectionRef.where("siswa", "==", studentName).get() : Promise.resolve({ docs: [] }),
+    ]);
+    const ids = new Set(byId.docs.map((item) => item.id));
+    byName.docs.forEach((item) => {
+      if (!item.data().studentId) ids.add(item.id);
+    });
+    return ids.size;
+  }));
+  return related.reduce((total, count) => total + count, 0);
+}
+
+async function clearStudentDeleteLock(studentRef) {
+  try {
+    const snapshot = await studentRef.get();
+    if (!snapshot.exists || snapshot.data().deleting !== true) return;
+    await studentRef.update({
+      deleting: FieldValue.delete(),
+      deletingAt: FieldValue.delete(),
+      deletingBy: FieldValue.delete(),
+    });
+  } catch (error) {
+    console.error("Could not clear student delete lock", error);
+    throw new RequestError(500, "Status penguncian siswa tidak dapat dibatalkan. Hubungi administrator.");
+  }
+}
+
+function getItemName(collectionName, data, recordId) {
+  return data.nama || data.siswa || data.mata_pelajaran || data.email || recordId;
+}
+
+async function moveRecordToTrash(actor, collectionName, recordId) {
+  if (!TRASHABLE_COLLECTIONS.has(collectionName)) throw new RequestError(400, "Jenis data tidak dapat dipindahkan ke kotak sampah.");
+  const sourceRef = actor.db.collection(collectionName).doc(recordId);
+  const trashRef = actor.db.collection("sampah").doc(randomUUID());
+  let studentLockSet = false;
+
+  try {
+    if (collectionName === "siswa") {
+      await actor.db.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(sourceRef);
+        if (!snapshot.exists) throw new RequestError(404, "Data siswa tidak ditemukan.");
+        if (snapshot.data().deleting === true) throw new RequestError(409, "Data siswa sedang diproses.");
+        transaction.update(sourceRef, {
+          deleting: true,
+          deletingAt: FieldValue.serverTimestamp(),
+          deletingBy: actor.uid,
+        });
+      });
+      studentLockSet = true;
+      const currentStudent = await sourceRef.get();
+      const relatedCount = await studentHasRelatedRecords(actor.db, recordId, currentStudent.data()?.nama || "");
+      if (relatedCount) {
+        await clearStudentDeleteLock(sourceRef);
+        studentLockSet = false;
+        throw new RequestError(409, `Siswa masih memiliki ${relatedCount} nilai, foto, atau absensi terkait. Hapus atau pindahkan data terkait terlebih dahulu.`);
+      }
+    }
+
+    await actor.db.runTransaction(async (transaction) => {
+      const snapshot = await transaction.get(sourceRef);
+      if (!snapshot.exists) throw new RequestError(404, "Data tidak ditemukan atau sudah dipindahkan.");
+      if (collectionName === "siswa" && snapshot.data().deleting !== true) {
+        throw new RequestError(409, "Data siswa berubah saat diproses. Coba lagi.");
+      }
+      const data = snapshot.data();
+      if (collectionName === "siswa") {
+        delete data.deleting;
+        delete data.deletingAt;
+        delete data.deletingBy;
+      }
+      transaction.create(trashRef, {
+        originalCollection: collectionName,
+        originalId: recordId,
+        itemType: collectionName,
+        itemName: getItemName(collectionName, data, recordId),
+        data,
+        deletedAt: FieldValue.serverTimestamp(),
+        deletedBy: actor.uid,
+      });
+      transaction.delete(sourceRef);
+    });
+    studentLockSet = false;
+  } catch (error) {
+    if (studentLockSet) await clearStudentDeleteLock(sourceRef);
+    throw error;
+  }
+}
+
+async function trashRecords(body, actor) {
+  const collectionName = body.collectionName;
+  const ids = body.recordIds;
+  if (!Array.isArray(ids) || !ids.length || ids.length > 200) {
+    throw new RequestError(400, "Pilih 1–200 data untuk dipindahkan ke kotak sampah.");
+  }
+  const uniqueIds = [...new Set(ids.map((id) => validateId(id, "ID data")))];
+  let moved = 0;
+  try {
+    for (const id of uniqueIds) {
+      await moveRecordToTrash(actor, collectionName, id);
+      moved += 1;
+    }
+  } catch (error) {
+    if (moved) throw new RequestError(409, `${moved} data berhasil dipindahkan ke kotak sampah sebelum proses terhenti: ${error.message}`);
+    throw error;
+  }
+  return jsonResponse(200, { moved });
+}
+
+function dateMillis(value) {
+  return typeof value?.toMillis === "function" ? value.toMillis() : 0;
+}
+
+async function listTrash(actor) {
+  const snapshot = await actor.db.collection("sampah").get();
+  const items = snapshot.docs.map((item) => {
+    const data = item.data();
+    return {
+      id: item.id,
+      originalCollection: data.originalCollection || "",
+      originalId: data.originalId || "",
+      itemType: data.itemType || data.originalCollection || "Data",
+      itemName: data.itemName || data.originalId || "Data",
+      deletedAt: typeof data.deletedAt?.toDate === "function" ? data.deletedAt.toDate().toISOString() : "",
+      deletedAtMillis: dateMillis(data.deletedAt),
+    };
+  }).sort((left, right) => right.deletedAtMillis - left.deletedAtMillis);
+  return jsonResponse(200, { items });
+}
+
+function restoredData(trash) {
+  const data = { ...trash.data };
+  if (trash.originalCollection === "siswa") {
+    delete data.deleting;
+    delete data.deletingAt;
+    delete data.deletingBy;
+  }
+  return data;
+}
+
+async function restoreTrash(body, actor) {
+  const trashId = validateId(body.trashId, "ID kotak sampah");
+  const trashRef = actor.db.collection("sampah").doc(trashId);
+  const snapshot = await trashRef.get();
+  const trash = snapshot.data();
+  if (!snapshot.exists || !trash?.data || !trash.originalCollection || !trash.originalId) {
+    throw new RequestError(404, "Data kotak sampah tidak ditemukan.");
+  }
+
+  if (trash.originalCollection === "users") {
+    const userRef = actor.db.collection("users").doc(trash.originalId);
+    const account = await actor.auth.getUser(trash.originalId);
+    await actor.auth.updateUser(trash.originalId, { disabled: trash.data.aktif !== true });
+    try {
+      await actor.db.runTransaction(async (transaction) => {
+        const [currentTrash, currentUser] = await Promise.all([transaction.get(trashRef), transaction.get(userRef)]);
+        if (!currentTrash.exists || !currentTrash.data().data) throw new RequestError(404, "Data pengguna sudah dipulihkan.");
+        if (!currentUser.exists || !currentUser.data().deletedAt) throw new RequestError(409, "Profil pengguna berubah dan tidak dapat dipulihkan.");
+        transaction.set(userRef, trash.data);
+        transaction.delete(trashRef);
+      });
+    } catch (error) {
+      try { await actor.auth.updateUser(trash.originalId, { disabled: account.disabled }); }
+      catch (rollbackError) {
+        console.error("Firebase Auth rollback failed after user restore failure", rollbackError);
+        throw new RequestError(500, "Pemulihan profil gagal dan status Auth tidak dapat dipulihkan.");
+      }
+      throw error;
+    }
+    return jsonResponse(200, { restored: true });
+  }
+
+  if (!TRASHABLE_COLLECTIONS.has(trash.originalCollection)) throw new RequestError(400, "Jenis data ini tidak dapat dipulihkan.");
+  const sourceRef = actor.db.collection(trash.originalCollection).doc(trash.originalId);
+  await actor.db.runTransaction(async (transaction) => {
+    const [currentTrash, currentSource] = await Promise.all([transaction.get(trashRef), transaction.get(sourceRef)]);
+    if (!currentTrash.exists) throw new RequestError(404, "Data kotak sampah sudah dipulihkan.");
+    if (currentSource.exists) throw new RequestError(409, "Data dengan ID tersebut sudah ada. Data tidak ditimpa.");
+    transaction.create(sourceRef, restoredData(currentTrash.data()));
+    transaction.delete(trashRef);
+  });
+  return jsonResponse(200, { restored: true });
+}
+
+let r2Resources;
+function getR2Resources() {
+  if (r2Resources) return r2Resources;
+  const { R2_ACCOUNT_ID, R2_BUCKET_NAME, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY } = process.env;
+  if (!R2_ACCOUNT_ID || !R2_BUCKET_NAME || !R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY) {
+    throw new RequestError(503, "Konfigurasi bucket Cloudflare R2 belum lengkap pada Netlify.");
+  }
+  r2Resources = {
+    bucket: R2_BUCKET_NAME,
+    client: new S3Client({
+      region: "auto",
+      endpoint: `https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+      credentials: { accessKeyId: R2_ACCESS_KEY_ID, secretAccessKey: R2_SECRET_ACCESS_KEY },
+    }),
+  };
+  return r2Resources;
+}
+
+async function permanentlyDeleteTrash(body, actor) {
+  const trashId = validateId(body.trashId, "ID kotak sampah");
+  const trashRef = actor.db.collection("sampah").doc(trashId);
+  const snapshot = await trashRef.get();
+  const trash = snapshot.data();
+  if (!snapshot.exists || !trash) throw new RequestError(404, "Data kotak sampah tidak ditemukan.");
+
+  if (trash.originalCollection === "users") {
+    if (trash.originalId === actor.uid) throw new RequestError(409, "Akun Admin yang sedang digunakan tidak dapat dihapus.");
+    try { await actor.auth.deleteUser(trash.originalId); }
+    catch (error) {
+      if (error.code !== "auth/user-not-found") throw error;
+    }
+    await actor.db.runTransaction(async (transaction) => {
+      const [currentTrash, userRefSnapshot] = await Promise.all([
+        transaction.get(trashRef),
+        transaction.get(actor.db.collection("users").doc(trash.originalId)),
+      ]);
+      if (!currentTrash.exists) throw new RequestError(404, "Data kotak sampah sudah dihapus.");
+      if (userRefSnapshot.exists) transaction.delete(actor.db.collection("users").doc(trash.originalId));
+      transaction.delete(trashRef);
+    });
+    return jsonResponse(200, { deleted: true });
+  }
+
+  if (!TRASHABLE_COLLECTIONS.has(trash.originalCollection)) throw new RequestError(400, "Jenis data ini tidak dapat dihapus permanen.");
+  if (trash.originalCollection === "foto" && trash.data?.storageProvider === "r2") {
+    const objectKey = trash.data.storagePath;
+    if (typeof objectKey !== "string" || !/^fotos\/[^/]+\/[^/]+\/\d{4}-\d{4}\/[0-9a-f-]+\.jpg$/i.test(objectKey)) {
+      throw new RequestError(400, "Kunci foto R2 pada kotak sampah tidak valid.");
+    }
+    const { bucket, client } = getR2Resources();
+    await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: objectKey }));
+  } else if (trash.originalCollection === "foto" && trash.data?.storagePath) {
+    const bucket = process.env.VITE_FIREBASE_STORAGE_BUCKET;
+    if (!bucket) throw new RequestError(503, "Atur VITE_FIREBASE_STORAGE_BUCKET di Netlify untuk menghapus foto Firebase lama.");
+    await getStorage(actor.app).bucket(bucket).file(trash.data.storagePath).delete({ ignoreNotFound: true });
+  }
+
+  await trashRef.delete();
+  return jsonResponse(200, { deleted: true });
+}
+
+async function readBody(request) {
+  const declaredLength = Number(request.headers.get("content-length") || 0);
+  if (declaredLength > MAX_REQUEST_BYTES) throw new RequestError(413, "Ukuran permintaan melebihi batas.");
+  const text = await request.text();
+  if (Buffer.byteLength(text, "utf8") > MAX_REQUEST_BYTES) throw new RequestError(413, "Ukuran permintaan melebihi batas.");
+  try { return JSON.parse(text); }
+  catch { throw new RequestError(400, "Isi permintaan tidak valid."); }
+}
+
+export default async function adminHandler(request) {
+  if (request.method !== "POST") return jsonResponse(405, { error: "Metode tidak diizinkan." });
+
+  try {
+    const body = await readBody(request);
+    const actor = await requireAdmin(request);
+    switch (body?.action) {
+      case "list-users": return await listUsers(actor);
+      case "create-user": return await createUser(body, actor);
+      case "update-user": return await updateUser(body, actor);
+      case "delete-user": return await softDeleteUser(body, actor);
+      case "trash-records": return await trashRecords(body, actor);
+      case "list-trash": return await listTrash(actor);
+      case "restore-trash": return await restoreTrash(body, actor);
+      case "permanently-delete-trash": return await permanentlyDeleteTrash(body, actor);
+      default: throw new RequestError(400, "Aksi administrator tidak dikenal.");
+    }
+  } catch (error) {
+    if (error instanceof RequestError) return jsonResponse(error.status, { error: error.message });
+    if (error.code === "auth/email-already-exists") return jsonResponse(409, { error: "Email tersebut sudah digunakan." });
+    if (error.code === "auth/user-not-found") return jsonResponse(404, { error: "Pengguna Firebase Authentication tidak ditemukan." });
+    console.error("School administrator request failed", error);
+    return jsonResponse(500, { error: "Permintaan administrator gagal. Periksa konfigurasi Firebase Admin dan izin service account." });
+  }
+}

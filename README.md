@@ -8,13 +8,15 @@ Dashboard, laporan, rekap nilai, dan foto mengambil angka dari data siswa/nilai/
 
 Modul **Absensi** menyediakan pencatatan harian satu status per siswa per tanggal. Modul Data Siswa menyediakan impor file Excel `.xlsx` dan template dalam satu dialog; katalog kelas dan tahun pelajaran dapat dikelola dari tombol terkait di halaman tersebut. Daftar siswa dapat difilter berdasarkan kelas dan jenis kelamin. Form tambah/edit siswa menerima unggahan foto opsional terpisah untuk Semester 1 dan Semester 2; unggahan baru disimpan privat di R2. Laporan dapat diekspor sebagai file Excel `.xlsx`. Template impor memakai kolom `nis`, `nama`, `kelas`, `jenis_kelamin`, `tempat_lahir`, `tanggal_lahir`, `nama_wali`, dan `no_hp_wali`; tanggal diterima sebagai `YYYY-MM-DD` atau format tanggal Excel yang valid.
 
+Menu **Pengaturan** berisi tab Identitas Sekolah, Manajemen Pengguna, dan Kotak Sampah. Identitas dan logo sekolah tersimpan pada `konfigurasi/identitasSekolah`; logo dan foto profil staf dikompresi lalu disimpan sebagai data gambar kecil di Firestore. Manajemen akun Auth dan isi kotak sampah hanya tersedia melalui Netlify Function untuk Admin aktif. Penghapusan data operasional dan akun pengguna dinonaktifkan terlebih dahulu dan dapat dipulihkan; penghapusan permanen dilakukan terpisah.
+
 `Code.gs` dan `index (1).html` lama hanya dipertahankan lokal sebagai referensi migrasi dan dikecualikan dari deploy/commit. Aplikasi Vite memakai `index.html` dan tidak memanggil Google Apps Script.
 
 ## Pemetaan fitur lama
 
 | Fitur/Sheet lama | Firebase | Model utama |
 | --- | --- | --- |
-| `Users` dan `apiLogin` | Firebase Authentication + `users/{uid}` | Email/kata sandi dikelola di Firebase Auth. Profil berisi `nama`, `role` (`Admin`/`Guru`), `aktif` (boolean), dan opsional `kelas`. |
+| `Users` dan `apiLogin` | Firebase Authentication + `users/{uid}` | Email/kata sandi dikelola di Firebase Auth. Profil berisi `nama`, `role` (`Admin`/`Guru`), `aktif` (boolean), opsional `kelas`, dan `fotoProfilData` terkompresi. Admin berikutnya dapat dikelola dari Pengaturan. |
 | `Siswa` (`apiSaveRecord`, `apiDeleteRecord`) | `siswa/{id}` | `nis`, `nama`, `kelas`, `jenis_kelamin`, `tempat_lahir`, `tanggal_lahir`, `nama_wali`, `no_hp_wali`, `status_data`, `fotoProfil`. |
 | `Nilai` | `nilai/{id}` | `studentId`, `siswa` (salinan legacy/display), `mata_pelajaran`, `jenis_nilai`, `nilai`, `semester`, `tahunPelajaran`. Relasi utama adalah `studentId`; rata-rata dihitung dari nilai semester yang sedang dipilih. |
 | `Foto` | `foto/{id}` + Cloudflare R2 `fotos/{uid}/{studentId}/...` | `studentId`, `siswa`, `semester`, `tahunPelajaran`, `url`, `storagePath`, `storageProvider`. Foto R2 privat diakses memakai URL bertanda tangan singkat dari Netlify Function; tautan eksternal lama tetap dapat dibaca. |
@@ -22,6 +24,8 @@ Modul **Absensi** menyediakan pencatatan harian satu status per siswa per tangga
 | Katalog kelas | `kelas/{id}` | `nama`, `tingkat`, `waliKelas`, dan `namaNormalisasi` untuk mencegah duplikasi. Data kelas dipakai pada form siswa dan KPI dashboard. |
 | Mata pelajaran | `mata_pelajaran/{id}` | `nama`, `namaNormalisasi`, `kategori` (`Umum`/`Mulok`), dan `namaGuru`. ID dokumen disimpan bersama nilai agar aturan Firestore dapat memastikan mapel yang dipilih masih terdaftar. |
 | Tahun pelajaran | `tahun_pelajaran/{id}` + `konfigurasi/tahunPelajaran` | Dokumen menyimpan `tahun`, `tanggalMulai`, dan `tanggalAkhir`; satu dokumen konfigurasi menyimpan `tahunAktif`, sehingga hanya ada satu tahun aktif. Nama tahun dikunci saat edit agar tetap cocok dengan arsip nilai/foto. Tahun dari data lama tetap tersedia untuk filter arsip. |
+| Identitas sekolah | `konfigurasi/identitasSekolah` | Nama sekolah, NPSN, alamat, nama kepala sekolah, NIP, dan logo kecil untuk sidebar/favicon. Hanya Admin yang dapat mengubah. |
+| Kotak sampah | `sampah/{id}` | Snapshot data yang dipindahkan, collection dan ID asal, waktu, serta staf penghapus. Dibaca/diubah hanya melalui Netlify Function Admin. Foto Storage/R2 dipertahankan sampai penghapusan permanen. |
 | Statistik dashboard / filter tahun | Diolah dari koleksi Firestore | Persentase kelengkapan, cakupan foto, rata-rata, dan grafik dihitung dari data sesuai tahun pelajaran aktif. |
 
 `Code.gs` lama mengisi data contoh saat setup. Migrasi ini **tidak** menyalin data contoh atau data Sheets secara otomatis; contoh lokal yang tampil saat Firestore kosong hanya untuk pratinjau dan tidak tersimpan. Untuk siswa sebenarnya, unduh template Excel dari halaman Data Siswa dan impor file `.xlsx` yang sudah diisi, atau tambahkan siswa dari form. Untuk data nilai/foto/absensi lama, impor melalui Firebase Console/Admin SDK, pertahankan NIS sebagai string, isi `studentId`, dan isi `tahunPelajaran` pada nilai/foto agar relasinya tidak bergantung nama siswa. Foto lama Firebase Storage tetap dapat dibaca bila bucket lama masih aktif dan `VITE_FIREBASE_STORAGE_BUCKET` diatur; foto R2 menggunakan `storageProvider: "r2"` dan kunci objek di `storagePath`.
@@ -30,13 +34,13 @@ Modul **Absensi** menyediakan pencatatan harian satu status per siswa per tangga
 
 1. Buat proyek Firebase dan aktifkan **Authentication → Email/Password** serta **Cloud Firestore**. Aplikasi memakai Cloudflare R2 untuk unggahan foto; Firebase Storage tidak dibutuhkan untuk foto baru. Penggunaan R2 mengikuti paket dan biaya akun Cloudflare.
 2. Salin `.env.example` menjadi `.env.local` untuk pengujian lokal dan isi lima nilai konfigurasi aplikasi web Firebase yang berawalan `VITE_FIREBASE_`. `VITE_FIREBASE_STORAGE_BUCKET` opsional dan hanya diperlukan untuk foto lama yang tersimpan di Firebase Storage.
-3. Buat akun staf di Firebase Authentication. Ambil UID-nya, lalu buat dokumen `users/{UID}` di Firestore, misalnya:
+3. Buat akun Admin pertama di Firebase Authentication. Ambil UID-nya, lalu buat dokumen `users/{UID}` di Firestore, misalnya:
 
    ```json
    { "nama": "Lita, S.Pd.", "role": "Guru", "aktif": true, "kelas": "VI" }
    ```
 
-   Gunakan `role: "Admin"` untuk administrator. Peran Guru saat ini tetap dapat melihat semua kelas sesuai pilihan pemilik aplikasi. Dokumen profil dibuat melalui Firebase Console/Admin SDK; aplikasi klien tidak dapat mengubah peran atau mengaktifkan akunnya sendiri.
+   Gunakan `role: "Admin"` untuk administrator. Peran Guru saat ini tetap dapat melihat semua kelas sesuai pilihan pemilik aplikasi. Profil Admin pertama dibuat melalui Firebase Console/Admin SDK; setelah itu Admin dapat menambah dan mengelola akun staf dari tab Manajemen Pengguna.
 4. Deploy `firestore.rules` melalui Firebase Console atau Firebase CLI. Aturan memvalidasi field pokok, rentang nilai 0–100, dan keberadaan dokumen siswa yang dirujuk; penghapusan data hanya untuk Admin. Foto R2 dicatat melalui Netlify Function tepercaya. Untuk Firebase CLI, jalankan login dan deploy dari terminal lokal interaktif:
 
    ```sh
@@ -48,7 +52,7 @@ Modul **Absensi** menyediakan pencatatan harian satu status per siswa per tangga
 5. Siapkan Cloudflare R2:
    - Buat bucket **private** dan API token R2 yang hanya memiliki akses baca/tulis objek pada bucket tersebut.
    - Di Netlify → **Site configuration → Environment variables**, isi `R2_ACCOUNT_ID`, `R2_BUCKET_NAME`, `R2_ACCESS_KEY_ID`, dan `R2_SECRET_ACCESS_KEY`.
-   - Buat service account khusus untuk Netlify Functions dan beri peran IAM **Cloud Datastore User** agar dapat mengakses Firestore. Peran ini mencakup baca/tulis data di database; Admin SDK melewati Firestore Security Rules, jadi lindungi kredensial dan batasi akses Netlify. Simpan JSON pada env var server-only `FIREBASE_SERVICE_ACCOUNT_JSON`; jangan gunakan prefiks `VITE_` atau commit kredensial.
+   - Buat service account khusus untuk Netlify Functions dan beri peran IAM **Cloud Datastore User** untuk Firestore serta **Firebase Authentication Admin** untuk membuat, menonaktifkan, dan menghapus akun staf. Admin SDK melewati Firestore Security Rules, jadi lindungi kredensial dan batasi akses Netlify. Simpan JSON pada env var server-only `FIREBASE_SERVICE_ACCOUNT_JSON`; jangan gunakan prefiks `VITE_` atau commit kredensial.
    - Terapkan kebijakan CORS bucket dari `r2.cors.json`: ganti origin contoh dengan domain Netlify/custom domain yang benar serta origin localhost Netlify Dev; izinkan method `PUT`, `GET`, `HEAD` dan header `Content-Type`.
    - Netlify Function memverifikasi Firebase ID token serta profil `users/{uid}` aktif sebelum menandatangani operasi. Upload dibatasi ke JPEG di bawah 5 MB setelah kompresi; tautan upload/lihat hanya berlaku singkat. Jangan membuat bucket publik.
 6. Siapkan data sekolah dari halaman **Data Siswa**: tombol **Data Kelas** untuk mengelola kelas dan tombol **Tahun Pelajaran** untuk mengelola arsip tahun. Saat belum ada konfigurasi, `2025/2026` dipakai sebagai nilai awal; tambahkan tahun baru dan aktifkan dari halaman tersebut. Pilihan filter tetap memuat tahun arsip yang ditemukan pada nilai/foto. Mata pelajaran dapat dikelola dari tombol **Mata Pelajaran** di halaman Nilai Semester.
