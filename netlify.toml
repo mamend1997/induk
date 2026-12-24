@@ -7,6 +7,16 @@
   node_bundler = "esbuild"
 
 [[redirects]]
+  from = "/api/admin"
+  to = "/.netlify/functions/admin"
+  status = 200
+
+[[redirects]]
+  from = "/api/photo-storage"
+  to = "/.netlify/functions/photo-storage"
+  status = 200
+
+[[redirects]]
   from = "/*"
   to = "/index.html"
   status = 200

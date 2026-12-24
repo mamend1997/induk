@@ -2,7 +2,10 @@
   "CORSRules": [
     {
       "AllowedOrigins": [
+        "https://buku-induk-digital.pages.dev",
         "https://induk-mlpn.netlify.app",
+        "http://localhost:8788",
+        "http://127.0.0.1:8788",
         "http://localhost:8888",
         "http://127.0.0.1:8888"
       ],

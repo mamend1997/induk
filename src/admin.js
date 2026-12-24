@@ -7,7 +7,7 @@ export async function adminRequest(action, values = {}) {
   const token = await user.getIdToken();
   let response;
   try {
-    response = await fetch("/.netlify/functions/admin", {
+    response = await fetch("/api/admin", {
       method: "POST",
       headers: {
         Authorization: `Bearer ${token}`,
@@ -16,7 +16,7 @@ export async function adminRequest(action, values = {}) {
       body: JSON.stringify({ action, ...values }),
     });
   } catch {
-    throw new Error("Fungsi administrator tidak dapat dijangkau. Jalankan aplikasi melalui Netlify Dev atau deploy ke Netlify.");
+    throw new Error("Fungsi administrator tidak dapat dijangkau. Jalankan aplikasi melalui Cloudflare Pages atau deploy ke Cloudflare Pages.");
   }
 
   let result;

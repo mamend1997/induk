@@ -32,7 +32,7 @@ let adminServices;
 function getAdminServices() {
   if (adminServices) return adminServices;
   const rawAccount = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
-  if (!rawAccount) throw new RequestError(503, "FIREBASE_SERVICE_ACCOUNT_JSON belum diatur pada Netlify.");
+  if (!rawAccount) throw new RequestError(503, "FIREBASE_SERVICE_ACCOUNT_JSON belum diatur pada server.");
 
   let serviceAccount;
   try { serviceAccount = JSON.parse(rawAccount); }
@@ -40,7 +40,7 @@ function getAdminServices() {
 
   const projectId = process.env.VITE_FIREBASE_PROJECT_ID || serviceAccount.project_id;
   if (!projectId || !serviceAccount.client_email || !serviceAccount.private_key) {
-    throw new RequestError(503, "Konfigurasi Firebase Admin belum lengkap pada Netlify.");
+    throw new RequestError(503, "Konfigurasi Firebase Admin belum lengkap pada server.");
   }
   if (serviceAccount.project_id && serviceAccount.project_id !== projectId) {
     throw new RequestError(503, "Service account Firebase tidak cocok dengan proyek aplikasi.");
@@ -584,7 +584,7 @@ function getR2Resources() {
   if (r2Resources) return r2Resources;
   const { R2_ACCOUNT_ID, R2_BUCKET_NAME, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY } = process.env;
   if (!R2_ACCOUNT_ID || !R2_BUCKET_NAME || !R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY) {
-    throw new RequestError(503, "Konfigurasi bucket Cloudflare R2 belum lengkap pada Netlify.");
+    throw new RequestError(503, "Konfigurasi bucket Cloudflare R2 belum lengkap pada server.");
   }
   r2Resources = {
     bucket: R2_BUCKET_NAME,
@@ -632,7 +632,7 @@ async function permanentlyDeleteTrash(body, actor) {
     await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: objectKey }));
   } else if (trash.originalCollection === "foto" && trash.data?.storagePath) {
     const bucket = process.env.VITE_FIREBASE_STORAGE_BUCKET;
-    if (!bucket) throw new RequestError(503, "Atur VITE_FIREBASE_STORAGE_BUCKET di Netlify untuk menghapus foto Firebase lama.");
+    if (!bucket) throw new RequestError(503, "Atur VITE_FIREBASE_STORAGE_BUCKET di konfigurasi server untuk menghapus foto Firebase lama.");
     await getStorage(actor.app).bucket(bucket).file(trash.data.storagePath).delete({ ignoreNotFound: true });
   }
 

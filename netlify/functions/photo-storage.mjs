@@ -30,7 +30,7 @@ let adminServices;
 function getAdminServices() {
   if (adminServices) return adminServices;
   const rawAccount = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
-  if (!rawAccount) throw new RequestError(503, "FIREBASE_SERVICE_ACCOUNT_JSON belum diatur pada Netlify.");
+  if (!rawAccount) throw new RequestError(503, "FIREBASE_SERVICE_ACCOUNT_JSON belum diatur pada server.");
 
   let serviceAccount;
   try { serviceAccount = JSON.parse(rawAccount); }
@@ -55,7 +55,7 @@ function getR2Resources() {
   if (r2Resources) return r2Resources;
   const { R2_ACCOUNT_ID, R2_BUCKET_NAME, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY } = process.env;
   if (!R2_ACCOUNT_ID || !R2_BUCKET_NAME || !R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY) {
-    throw new RequestError(503, "Konfigurasi bucket Cloudflare R2 belum lengkap pada Netlify.");
+    throw new RequestError(503, "Konfigurasi bucket Cloudflare R2 belum lengkap pada server.");
   }
   r2Resources = {
     bucket: R2_BUCKET_NAME,

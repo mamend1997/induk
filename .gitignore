@@ -2,6 +2,8 @@ node_modules/
 dist/
 .env
 .env.*
+.dev.vars
+.wrangler/
 !.env.example
 /Code.gs
 /index (1).html

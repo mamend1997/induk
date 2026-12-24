@@ -7,7 +7,7 @@ export async function photoStorageRequest(action, values = {}) {
   const token = await user.getIdToken();
   let response;
   try {
-    response = await fetch("/.netlify/functions/photo-storage", {
+    response = await fetch("/api/photo-storage", {
       method: "POST",
       headers: {
         Authorization: `Bearer ${token}`,
@@ -16,7 +16,7 @@ export async function photoStorageRequest(action, values = {}) {
       body: JSON.stringify({ action, ...values }),
     });
   } catch {
-    throw new Error("Fungsi penyimpanan foto tidak dapat dijangkau. Jalankan aplikasi melalui Netlify Dev atau deploy ke Netlify.");
+    throw new Error("Fungsi penyimpanan foto tidak dapat dijangkau. Jalankan aplikasi melalui Cloudflare Pages atau deploy ke Cloudflare Pages.");
   }
 
   let result;

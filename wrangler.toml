@@ -1,0 +1,9 @@
+name = "buku-induk-digital"
+pages_build_output_dir = "./dist"
+compatibility_date = "2026-08-04"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+VITE_FIREBASE_PROJECT_ID = "buku-induk-digital-9a0fb"
+R2_ACCOUNT_ID = "593301d6876ffad6e41c7fa62949260c"
+R2_BUCKET_NAME = "buku-induk-foto"
