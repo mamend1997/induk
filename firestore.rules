@@ -23,6 +23,17 @@ service cloud.firestore {
       return value is string && value.matches('.*\\S.*');
     }
 
+    function validAcademicYear(value) {
+      return value is string && value.matches('^[0-9]{4}/[0-9]{4}$');
+    }
+
+    function validClass(data) {
+      return data.keys().hasAll(['nama', 'tingkat', 'waliKelas'])
+        && nonBlank(data.nama)
+        && nonBlank(data.tingkat)
+        && nonBlank(data.waliKelas);
+    }
+
     function studentIsComplete(data) {
       return nonBlank(data.nis)
         && nonBlank(data.nama)
@@ -145,6 +156,27 @@ service cloud.firestore {
       allow read: if activeStaff();
       allow create, update: if activeStaff() && validAttendance();
       allow delete: if admin();
+    }
+
+    match /kelas/{recordId} {
+      allow read: if activeStaff();
+      allow create, update: if activeStaff() && validClass(request.resource.data);
+      allow delete: if admin();
+    }
+
+    match /tahun_pelajaran/{recordId} {
+      allow read: if activeStaff();
+      allow create, update: if activeStaff()
+        && validAcademicYear(request.resource.data.tahun);
+      allow delete: if admin();
+    }
+
+    match /konfigurasi/{recordId} {
+      allow read: if activeStaff();
+      allow create, update: if activeStaff()
+        && recordId == 'tahunPelajaran'
+        && validAcademicYear(request.resource.data.tahunAktif);
+      allow delete: if false;
     }
   }
 }

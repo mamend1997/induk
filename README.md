@@ -6,7 +6,7 @@ Semua halaman membaca koleksi Firestore yang sama melalui listener real-time. Pe
 
 Dashboard, laporan, rekap nilai, dan foto mengambil angka dari data siswa/nilai/foto Firestore untuk tahun pelajaran aktif. Nilai/foto/absensi baru ditautkan memakai `studentId`; nama siswa ditampilkan dari dokumen siswa, termasuk relasi legacy yang nama salinannya masih unik. Penghapusan siswa mengunci pembuatan relasi baru lalu memeriksa nilai, foto, dan absensi terbaru dari server sebelum menghapus.
 
-Modul **Absensi** menyediakan pencatatan harian satu status per siswa per tanggal. Modul Data Siswa menyediakan impor CSV bertahap dan template; Laporan dapat diekspor sebagai CSV. Impor memakai header `nis,nama,kelas,jenis_kelamin,tempat_lahir,tanggal_lahir,nama_wali,no_hp_wali` dan tanggal `YYYY-MM-DD`.
+Modul **Absensi** menyediakan pencatatan harian satu status per siswa per tanggal. Modul Data Siswa menyediakan impor CSV bertahap dan template dalam satu dialog; katalog kelas dapat dikelola dari tombol **Data Kelas**. Laporan dapat diekspor sebagai CSV. Impor memakai header `nis,nama,kelas,jenis_kelamin,tempat_lahir,tanggal_lahir,nama_wali,no_hp_wali` dan tanggal `YYYY-MM-DD`.
 
 `Code.gs` dan `index (1).html` lama hanya dipertahankan lokal sebagai referensi migrasi dan dikecualikan dari deploy/commit. Aplikasi Vite memakai `index.html` dan tidak memanggil Google Apps Script.
 
@@ -19,6 +19,8 @@ Modul **Absensi** menyediakan pencatatan harian satu status per siswa per tangga
 | `Nilai` | `nilai/{id}` | `studentId`, `siswa` (salinan legacy/display), `mata_pelajaran`, `jenis_nilai`, `nilai`, `semester`, `tahunPelajaran`. Relasi utama adalah `studentId`; rata-rata dihitung dari nilai semester yang sedang dipilih. |
 | `Foto` | `foto/{id}` + Storage `fotos/{uid}/{studentId}/...` | `studentId`, `siswa`, `semester`, `tahunPelajaran`, `url`, `storagePath`. Foto file dikompresi di browser; tautan eksternal juga dapat disimpan. |
 | `Absensi` | `absensi/{id}` | `studentId`, `tanggal`, `kelas`, `siswa`, `status`; data lama masih dapat dibaca dan dilink saat diedit. |
+| Katalog kelas | `kelas/{id}` | `nama`, `tingkat`, `waliKelas`, dan `namaNormalisasi` untuk mencegah duplikasi. Data kelas dipakai pada form siswa dan KPI dashboard. |
+| Tahun pelajaran | `tahun_pelajaran/{id}` + `konfigurasi/tahunPelajaran` | Daftar tahun tersimpan berada di koleksi `tahun_pelajaran`; satu dokumen konfigurasi menyimpan `tahunAktif`, sehingga hanya ada satu tahun aktif. Tahun dari data lama tetap tersedia untuk filter arsip. |
 | Statistik dashboard / filter tahun | Diolah dari koleksi Firestore | Persentase kelengkapan, cakupan foto, rata-rata, dan grafik dihitung dari data sesuai tahun pelajaran aktif. |
 
 `Code.gs` lama mengisi data contoh saat setup. Migrasi ini **tidak** menyalin data contoh atau data Sheets secara otomatis; contoh lokal yang tampil saat Firestore kosong hanya untuk pratinjau dan tidak tersimpan. Untuk siswa sebenarnya, unduh template CSV dari halaman Data Siswa dan impor file yang sudah diisi, atau tambahkan siswa dari form. Untuk data nilai/foto/absensi lama, impor melalui Firebase Console/Admin SDK, pertahankan NIS sebagai string, isi `studentId`, dan isi `tahunPelajaran` pada nilai/foto agar relasinya tidak bergantung nama siswa. Foto Firebase lama tanpa `storagePath` perlu diunggah ulang atau dipetakan ke path Storage sebelum bisa ditampilkan.
@@ -49,7 +51,7 @@ Modul **Absensi** menyediakan pencatatan harian satu status per siswa per tangga
    ```
 
    Gunakan bucket dari `VITE_FIREBASE_STORAGE_BUCKET`. Foto lama dengan `storagePath` akan otomatis dibaca secara terautentikasi; tautan Firebase lama tanpa `storagePath` tidak lagi ditampilkan. Migrasikan foto tersebut dengan menambahkan `storagePath`.
-6. Siapkan data sekolah sebelum pemakaian. Antarmuka memilih tahun pelajaran `2025/2026` secara default dan menambahkan tahun lama yang ditemukan pada data nilai/foto.
+6. Siapkan data sekolah melalui modul **Data Kelas** dan **Tahun Pelajaran**. Saat belum ada konfigurasi, `2025/2026` dipakai sebagai nilai awal; tambahkan tahun baru dan aktifkan dari modul Tahun Pelajaran. Pilihan filter tetap memuat tahun arsip yang ditemukan pada nilai/foto.
 
 NIS dicek terhadap snapshot server sebelum disimpan dan saat impor, tetapi dua pembuatan bersamaan masih memerlukan registry unik transaksional untuk jaminan database penuh. Foto unggahan baru disimpan dengan `storagePath`; aplikasi tidak menggunakan URL unduhan bertoken Firebase. URL foto eksternal harus HTTPS.
 

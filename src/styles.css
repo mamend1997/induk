@@ -90,16 +90,16 @@ a { color: inherit; }
 .date-picker-heading > div { display: flex; gap: 4px; }
 .date-nav-button { width: 29px; height: 29px; display: grid; place-items: center; border: 1px solid #e8edf5; border-radius: 7px; color: #51627c; background: #fff; }
 .date-nav-button:hover { color: #245aba; background: #f0f5ff; }
-.date-slider-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-bottom: 12px; }
-.date-slider-grid label { min-width: 0; padding: 7px 8px 4px; border: 1px solid #edf0f5; border-radius: 8px; background: #f9fbfe; }
-.date-slider-grid label > span { display: flex; justify-content: space-between; gap: 4px; color: #7d8ba0; font-size: 10px; }
-.date-slider-grid label b { overflow: hidden; color: #354968; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
-.date-slider-grid input[type="range"] { width: 100%; height: 17px; margin: 4px 0 0; appearance: none; background: transparent; cursor: pointer; }
-.date-slider-grid input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 4px; background: #dce6f6; }
-.date-slider-grid input[type="range"]::-webkit-slider-thumb { width: 14px; height: 14px; margin-top: -5px; appearance: none; border: 2px solid #fff; border-radius: 50%; background: #2563eb; box-shadow: 0 0 0 1px #2563eb; }
-.date-slider-grid input[type="range"]::-moz-range-track { height: 4px; border-radius: 4px; background: #dce6f6; }
-.date-slider-grid input[type="range"]::-moz-range-thumb { width: 10px; height: 10px; border: 2px solid #fff; border-radius: 50%; background: #2563eb; box-shadow: 0 0 0 1px #2563eb; }
-.date-slider-grid input[type="range"]:focus-visible { outline: 2px solid rgba(37,99,235,.35); outline-offset: 2px; }
+.date-selector-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-bottom: 12px; }
+.date-selector-grid > div { min-width: 0; display: grid; gap: 4px; color: #7d8ba0; font-size: 10px; }
+.date-navigation-select .custom-select-trigger { min-height: 34px; padding: 5px 8px; border-color: #e6ebf3; background: #f9fbfe; font-size: max(var(--text-min), calc(10px * var(--text-scale))); }
+.date-picker-options-menu { z-index: 1500; }
+.import-template-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 12px; border: 1px solid #e8edf5; border-radius: 9px; color: #677790; background: #f9fbfe; font-size: max(var(--text-min), calc(10px * var(--text-scale))); }
+.active-year-banner { display: flex; align-items: center; gap: 9px; margin-bottom: 14px; padding: 12px 14px; border: 1px solid #dfeaf9; border-radius: 9px; color: #60728e; background: #f5f8fe; }
+.active-year-banner svg { color: #2863da; }
+.active-year-banner b { margin-left: auto; color: #245aba; font-variant-numeric: tabular-nums; }
+.academic-year-checkbox { display: flex; align-items: center; gap: 8px; color: #50617a; font-size: max(var(--text-min), calc(11px * var(--text-scale))); }
+.academic-year-checkbox input { width: 16px; height: 16px; accent-color: #2563eb; }
 .date-calendar-grid { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 3px; }
 .date-weekday { display: grid; min-height: 25px; place-items: center; color: #91a0b4; font-size: 10px; font-weight: 700; }
 .date-empty { min-height: 33px; }

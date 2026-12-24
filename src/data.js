@@ -39,6 +39,11 @@ export function isValidScoreInput(value, decimals = 2) {
   return Number.isFinite(score) && score <= 100;
 }
 
+export function isValidAcademicYear(value) {
+  const match = /^(\d{4})\/(\d{4})$/.exec(String(value ?? ""));
+  return Boolean(match && Number(match[2]) === Number(match[1]) + 1);
+}
+
 export function getCalendarDays(year, month) {
   const firstWeekday = new Date(year, month, 1).getDay();
   const daysInMonth = new Date(year, month + 1, 0).getDate();
