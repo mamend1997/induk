@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import photoStorageHandler from "./photo-storage.mjs";
+import photoStorageHandler from "../functions/photo-storage.mjs";
 
 test("rejects methods other than POST", async () => {
   const response = await photoStorageHandler(new Request("http://localhost/.netlify/functions/photo-storage"));
