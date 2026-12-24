@@ -253,6 +253,7 @@ function profileForList(uid, profile, email) {
     email: email ?? profile.email ?? "",
     aktif: profile.aktif === true,
     hasFotoProfil: Boolean(profile.fotoProfilData),
+    fotoProfilData: profile.fotoProfilData || "",
   };
 }
 

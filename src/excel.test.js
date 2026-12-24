@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createExcelBuffer, parseStudentExcel } from "./excel.js";
+import { createExcelBuffer, createStudentTemplateBuffer, parseStudentExcel } from "./excel.js";
 import { STUDENT_HEADERS } from "./csv.js";
 
 test("Excel student template round-trips text identifiers and ISO dates", async () => {
@@ -12,6 +12,29 @@ test("Excel student template round-trips text identifiers and ISO dates", async 
   assert.deepEqual(await parseStudentExcel(buffer), [{
     nis: "00123",
     nama: "Ayu, Siswa",
+    kelas: "VI A",
+    jenis_kelamin: "Perempuan",
+    tempat_lahir: "Cilacap",
+    tanggal_lahir: "2014-08-12",
+    nama_wali: "Wali",
+    no_hp_wali: "08123",
+  }]);
+});
+
+test("titled Indonesian Excel template stays importable", async () => {
+  const buffer = await createStudentTemplateBuffer();
+  const ExcelJS = (await import("exceljs")).default;
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(buffer);
+  const sheet = workbook.worksheets[0];
+  assert.equal(sheet.getCell("A1").value, "TEMPLATE IMPORT DATA SISWA");
+  assert.deepEqual(sheet.getRow(4).values.slice(1), [
+    "NIS", "Nama Siswa", "Kelas", "Jenis Kelamin", "Tempat Lahir", "Tanggal Lahir", "Nama Wali", "No. HP Wali",
+  ]);
+  sheet.addRow(["00123", "Ayu", "VI A", "Perempuan", "Cilacap", "2014-08-12", "Wali", "08123"]);
+  assert.deepEqual(await parseStudentExcel(await workbook.xlsx.writeBuffer()), [{
+    nis: "00123",
+    nama: "Ayu",
     kelas: "VI A",
     jenis_kelamin: "Perempuan",
     tempat_lahir: "Cilacap",

@@ -29,7 +29,6 @@ import {
   getAvailableYears, recordBelongsToStudent, resolveStudentForRecord, formatDateId, semesterDraftScore,
   semesterPrimaryRecord, semesterSubjectAverage,
 } from "./data";
-import { STUDENT_HEADERS } from "./csv";
 import "./styles.css";
 
 ChartJS.register(ArcElement, BarElement, CategoryScale, LinearScale, Tooltip, Legend, ChartDataLabels);
@@ -82,6 +81,9 @@ const recordStudentName = (record, students) => resolveStudentForRecord(record, 
 async function downloadExcel(filename, rows, sheetName) {
   const { createExcelBuffer } = await import("./excel.js");
   const buffer = await createExcelBuffer(rows, sheetName);
+  downloadExcelBuffer(filename, buffer);
+}
+function downloadExcelBuffer(filename, buffer) {
   const url = URL.createObjectURL(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
   const link = document.createElement("a");
   link.href = url;
@@ -181,6 +183,22 @@ function PhotoImage({ photo, alt, className = "", fallback = null }) {
   if (source && !failed) return <img className={className} src={source} alt={alt} loading="lazy" onError={() => setFailed(true)} />;
   if (failed) return fallback || <span className="photo-state" role="img" aria-label={`${alt}: tidak dapat dimuat`}>Foto tidak dapat dimuat</span>;
   return <span className={`photo-state photo-loading-skeleton ${className}`} role="img" aria-label={`Memuat ${alt}`} />;
+}
+function StudentPhotoAvatar({ name, photo, src = "", className = "" }) {
+  const { source, failed, setFailed } = usePhotoSource(photo);
+  const [directFailed, setDirectFailed] = useState(false);
+  useEffect(() => setDirectFailed(false), [src]);
+  const imageSource = src && !directFailed ? src : !failed ? source : "";
+  return <div className={`avatar ${className}`}>{imageSource
+    ? <img src={imageSource} alt="" loading="lazy" onError={() => src ? setDirectFailed(true) : setFailed(true)} />
+    : name?.slice(0, 1) || <UserRound size={14} />}</div>;
+}
+function UserPhotoAvatar({ name, src, className = "" }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [src]);
+  return <div className={`avatar ${className}`}>{src && !failed
+    ? <img src={src} alt="" onError={() => setFailed(true)} />
+    : name?.slice(0, 1) || <UserRound size={14} />}</div>;
 }
 function PhotoAnchor({ photo, className = "", children, ...props }) {
   const { source } = usePhotoSource(photo);
@@ -1187,6 +1205,19 @@ function App() {
     } catch (error) { toastMessage(getError(error)); }
     finally { setBusy(false); }
   };
+  const removeStudents = async (studentIds) => {
+    if (preventDemoMutation()) return false;
+    setBusy(true);
+    try {
+      assertDataSynced();
+      const { moved } = await adminRequest("trash-records", { collectionName: "siswa", recordIds: studentIds });
+      toastMessage(`${moved} siswa dipindahkan ke kotak sampah.`);
+      return true;
+    } catch (error) {
+      toastMessage(getError(error));
+      return false;
+    } finally { setBusy(false); }
+  };
 
   const saveSemester = async ({ student, semester, scores }) => {
     if (preventDemoMutation()) return;
@@ -1307,7 +1338,7 @@ function App() {
       {schoolIdentityLoadError && <div className="inline-error">Identitas sekolah: {schoolIdentityLoadError}<button onClick={() => setSchoolIdentitySyncAttempt((attempt) => attempt + 1)}>Coba lagi</button></div>}
       {subjectLoadError && <div className="inline-error">Mata pelajaran: {subjectLoadError}<button onClick={() => setSubjectSyncAttempt((attempt) => attempt + 1)}>Coba lagi</button></div>}
       {tab === "dashboard" && <Dashboard data={displayData} subjects={subjectRecords} year={year} classCount={classCount} student={activeStudent} teacherName={teacherName} setSelectedId={setSelectedId} onStudent={() => setTab("siswa")} onGrade={openGrade} onSemester={openSemesterEditor} onViewSemester={openSemesterView} onDeleteSemester={openSemesterDelete} onPhoto={openPhoto} onTab={setTab} onDelete={openDelete} isAdmin={isAdmin} />}
-      {tab === "siswa" && <StudentsPage students={displayData.siswa} busy={busy} onImport={importStudents} onAcademicYears={() => setTab("tahun")} onClasses={openClasses} onAdd={() => openStudent()} onEdit={openStudent} onDelete={(record) => openDelete("siswa", record, record.nama)} isAdmin={isAdmin} />}
+      {tab === "siswa" && <StudentsPage students={displayData.siswa} photos={yearPhotos} busy={busy} onImport={importStudents} onAcademicYears={() => setTab("tahun")} onClasses={openClasses} onAdd={() => openStudent()} onEdit={openStudent} onDelete={(record) => openDelete("siswa", record, record.nama)} onDeleteMany={removeStudents} isAdmin={isAdmin} />}
       {tab === "tahun" && <AcademicYearsPage years={availableYears} registeredYears={academicYears} activeYear={activeYear} onAdd={openAcademicYear} onEdit={(record) => setModal({ type: "academic-year", record })} onActivate={activateAcademicYear} busy={busy} />}
       {tab === "absensi" && <AttendancePage students={displayData.siswa} records={displayData.absensi} onAdd={() => openAttendance()} onEdit={openAttendance} onDelete={(record) => openDelete("absensi", record, `absensi ${record.siswa || "siswa"} tanggal ${record.tanggal || "—"}`)} isAdmin={isAdmin} />}
       {tab === "buku" && <BookPage students={displayData.siswa} selected={activeStudent} setSelectedId={setSelectedId} grades={yearGrades} photos={yearPhotos} onEdit={openStudent} />}
@@ -1508,7 +1539,7 @@ function PageTitle({ title, action }) {
   return <div className="page-title-row"><div><h2>{title}</h2></div>{action}</div>;
 }
 
-function StudentsPage({ students, busy, onImport, onAcademicYears, onClasses, onAdd, onEdit, onDelete, isAdmin }) {
+function StudentsPage({ students, photos, busy, onImport, onAcademicYears, onClasses, onAdd, onEdit, onDelete, onDeleteMany, isAdmin }) {
   const [search, setSearch] = useState("");
   const [classFilter, setClassFilter] = useState("Semua kelas");
   const [genderFilter, setGenderFilter] = useState("Semua jenis kelamin");
@@ -1516,6 +1547,11 @@ function StudentsPage({ students, busy, onImport, onAcademicYears, onClasses, on
   const [importOpen, setImportOpen] = useState(false);
   const [importFile, setImportFile] = useState(null);
   const [templateError, setTemplateError] = useState("");
+  const [selectedIds, setSelectedIds] = useState(new Set());
+  const [deleteSelectedOpen, setDeleteSelectedOpen] = useState(false);
+  useEffect(() => {
+    setSelectedIds((current) => new Set([...current].filter((id) => students.some((student) => student.id === id))));
+  }, [students]);
   const classOptions = [...new Set(students.map((item) => item.kelas).filter(Boolean))]
     .sort((left, right) => String(left).localeCompare(String(right), "id"));
   const genderOptions = [...new Set(students.map((item) => item.jenis_kelamin).filter(Boolean))]
@@ -1524,6 +1560,42 @@ function StudentsPage({ students, busy, onImport, onAcademicYears, onClasses, on
   const filtered = students.filter((item) => `${item.nama} ${item.nis} ${item.kelas}`.toLowerCase().includes(search.toLowerCase())
     && (classFilter === "Semua kelas" || item.kelas === classFilter)
     && (genderFilter === "Semua jenis kelamin" || item.jenis_kelamin === genderFilter));
+  const photosByStudent = useMemo(() => {
+    const resolveStudent = createStudentResolver(students);
+    const byStudent = new Map();
+    photos.forEach((photo) => {
+      const owner = resolveStudent(photo);
+      if (!owner) return;
+      if (!byStudent.has(owner.id)) byStudent.set(owner.id, []);
+      byStudent.get(owner.id).push(photo);
+    });
+    byStudent.forEach((records) => records.sort((left, right) =>
+      String(right.tahunPelajaran || "").localeCompare(String(left.tahunPelajaran || ""))
+      || String(right.semester || "").localeCompare(String(left.semester || ""))));
+    return byStudent;
+  }, [photos, students]);
+  const allFilteredSelected = filtered.length > 0 && filtered.every((student) => selectedIds.has(student.id));
+  const someFilteredSelected = filtered.some((student) => selectedIds.has(student.id));
+  const toggleAllFiltered = (checked) => setSelectedIds((current) => {
+    const next = new Set(current);
+    filtered.forEach((student) => checked ? next.add(student.id) : next.delete(student.id));
+    return next;
+  });
+  const confirmDeleteSelected = async () => {
+    if (await onDeleteMany([...selectedIds])) {
+      setSelectedIds(new Set());
+      setDeleteSelectedOpen(false);
+    }
+  };
+  const downloadTemplate = async () => {
+    try {
+      const { createStudentTemplateBuffer } = await import("./excel.js");
+      downloadExcelBuffer("template-siswa.xlsx", await createStudentTemplateBuffer());
+      setTemplateError("");
+    } catch (error) {
+      setTemplateError(getError(error));
+    }
+  };
   const submitImport = async (event) => {
     event.preventDefault();
     if (!importFile) return;
@@ -1538,10 +1610,23 @@ function StudentsPage({ students, busy, onImport, onAcademicYears, onClasses, on
         <Field label="Jenis kelamin"><CustomSelect className="filter-select" value={genderFilter} onChange={(event) => setGenderFilter(event.target.value)} ariaLabel="Filter jenis kelamin" options={["Semua jenis kelamin", ...genderOptions]} /></Field>
         {activeFilters > 0 && <button type="button" className="button button-quiet button-small clear-student-filters" onClick={() => { setClassFilter("Semua kelas"); setGenderFilter("Semua jenis kelamin"); }}>Reset filter</button>}
       </div>}
-      <div className="table-scroll"><table className="data-table full-table"><thead><tr><th>Siswa</th><th>NIS</th><th>Kelas</th><th>Jenis Kelamin</th><th>Wali Murid</th><th>No. HP Wali</th><th>Aksi</th></tr></thead><tbody>{filtered.map((student) => <tr key={student.id}><td><div className="student-cell"><div className="avatar">{student.nama?.slice(0, 1)}</div><b>{student.nama}</b></div></td><td>{student.nis || "—"}</td><td><span className="class-tag">{student.kelas || "—"}</span></td><td>{student.jenis_kelamin || "—"}</td><td>{student.nama_wali || "—"}</td><td>{student.no_hp_wali || "—"}</td><td><div className="row-actions"><button className="row-icon" title="Edit siswa" onClick={() => onEdit(student)}><Pencil size={15} /></button>{isAdmin && <button className="row-icon danger-icon" title="Hapus siswa" onClick={() => onDelete(student)}><Trash2 size={15} /></button>}</div></td></tr>)}</tbody></table>{!filtered.length && <EmptyState text={students.length ? "Tidak ada siswa yang cocok dengan pencarian atau filter." : "Belum ada data siswa."} action={!students.length ? "+ Tambah Siswa" : null} onClick={onAdd} />}</div>
+      <div className="table-scroll"><table className="data-table full-table"><thead><tr>{isAdmin && <th className="selection-column"><input type="checkbox" aria-label="Pilih semua siswa yang tampil" checked={allFilteredSelected} ref={(element) => { if (element) element.indeterminate = someFilteredSelected && !allFilteredSelected; }} onChange={(event) => toggleAllFiltered(event.target.checked)} disabled={!filtered.length || busy} /></th>}<th>Siswa</th><th>NIS</th><th>Kelas</th><th>Jenis Kelamin</th><th>Wali Murid</th><th>No. HP Wali</th><th>Aksi</th></tr></thead><tbody>{filtered.map((student) => {
+        const studentPhoto = photosByStudent.get(student.id)?.[0];
+        const directPhoto = student.fotoProfil && (/^data:image\//i.test(student.fotoProfil)
+          || isExternalPhotoUrl(student.fotoProfil) || isFirebaseDownloadUrl(student.fotoProfil))
+          ? student.fotoProfil : "";
+        return <tr key={student.id}>{isAdmin && <td className="selection-column"><input type="checkbox" aria-label={`Pilih ${student.nama}`} checked={selectedIds.has(student.id)} onChange={(event) => setSelectedIds((current) => {
+          const next = new Set(current);
+          if (event.target.checked) next.add(student.id);
+          else next.delete(student.id);
+          return next;
+        })} disabled={busy} /></td>}<td><div className="student-cell"><StudentPhotoAvatar name={student.nama} photo={studentPhoto || (student.fotoProfil ? { url: student.fotoProfil } : null)} src={directPhoto} /><b>{student.nama}</b></div></td><td>{student.nis || "—"}</td><td><span className="class-tag">{student.kelas || "—"}</span></td><td>{student.jenis_kelamin || "—"}</td><td>{student.nama_wali || "—"}</td><td>{student.no_hp_wali || "—"}</td><td><div className="row-actions"><button className="row-icon" title="Edit siswa" onClick={() => onEdit(student)}><Pencil size={15} /></button>{isAdmin && <button className="row-icon danger-icon" title="Hapus siswa" onClick={() => onDelete(student)}><Trash2 size={15} /></button>}</div></td></tr>;
+      })}</tbody></table>{!filtered.length && <EmptyState text={students.length ? "Tidak ada siswa yang cocok dengan pencarian atau filter." : "Belum ada data siswa."} action={!students.length ? "+ Tambah Siswa" : null} onClick={onAdd} />}</div>
     </div>
+    {isAdmin && selectedIds.size > 0 && <div className="bulk-selection-bar" role="region" aria-label="Aksi siswa terpilih"><span><b>{selectedIds.size}</b> siswa dipilih</span>{selectedIds.size > 200 && <small>Pilih maksimal 200 siswa sekali hapus.</small>}<button className="button button-danger button-small" onClick={() => setDeleteSelectedOpen(true)} disabled={busy || selectedIds.size > 200}><Trash2 size={15} /> Hapus Terpilih</button><button className="bulk-clear-button" onClick={() => setSelectedIds(new Set())} disabled={busy}>Batal pilih</button></div>}
+    {deleteSelectedOpen && <ConfirmModal title="Pindahkan siswa terpilih?" text={`Sebanyak ${selectedIds.size} siswa akan dipindahkan ke kotak sampah. Siswa yang masih memiliki nilai, foto, atau absensi terkait tidak dapat dipindahkan; proses dapat berhenti setelah sebagian data berhasil.`} onCancel={() => setDeleteSelectedOpen(false)} onConfirm={confirmDeleteSelected} busy={busy} confirmLabel="Pindahkan" />}
     {importOpen && <Modal title="Import Data Siswa" onClose={() => { setImportOpen(false); setImportFile(null); setTemplateError(""); }} wide><form onSubmit={submitImport}><div className="modal-body form-grid">
-      <div className="import-template-card span-two"><span>Unduh template Excel untuk menyiapkan data siswa.</span><button type="button" className="button button-quiet button-small" onClick={() => downloadExcel("template-siswa.xlsx", [STUDENT_HEADERS, STUDENT_HEADERS.map(() => "")], "Data Siswa").catch((error) => setTemplateError(getError(error)))}><ArrowDownToLine size={15} /> Template Excel</button></div>
+      <div className="import-template-card span-two"><span>Unduh template Excel berjudul dengan kolom yang mudah dipahami untuk menyiapkan data siswa.</span><button type="button" className="button button-quiet button-small" onClick={downloadTemplate}><ArrowDownToLine size={15} /> Template Excel</button></div>
       <Field label="Pilih file Excel (.xlsx)" required><input className="field file-field" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required onChange={(event) => { setImportFile(event.target.files?.[0] || null); setTemplateError(""); }} /></Field>
       {templateError && <p className="form-error span-two">{templateError}</p>}
     </div><footer className="modal-foot"><button type="button" className="button button-quiet" onClick={() => { setImportOpen(false); setImportFile(null); }}>Batal</button><button className="button button-primary" disabled={busy || !importFile}>{busy ? "Mengimpor..." : "Import Siswa"}</button></footer></form></Modal>}
@@ -1891,7 +1976,7 @@ function UserManagementPanel({ busy, onLoad, onSave, onDelete }) {
   return <>
     <div className="settings-panel-heading"><div><h3>Manajemen Pengguna</h3><p>Kelola akses staf yang dapat menggunakan aplikasi.</p></div><button className="button button-primary" onClick={() => setUserModal({ record: null })}><Plus size={16} /> Tambah Pengguna</button></div>
     {loadError && <div className="inline-error">{loadError}<button onClick={() => setReloadVersion((version) => version + 1)}>Coba lagi</button></div>}
-    {loading ? <SettingsInlineSkeleton /> : <div className="table-scroll settings-table-scroll"><table className="data-table full-table"><thead><tr><th>No.</th><th>Nama</th><th>Peran</th><th>Email</th><th>Status</th><th>Aksi</th></tr></thead><tbody>{users.map((item, index) => <tr key={item.uid}><td>{index + 1}</td><td><div className="managed-user-name"><div className="avatar">{item.nama?.slice(0, 1) || <UserRound size={14} />}</div><b>{item.nama || "—"}</b></div></td><td>{item.role}</td><td>{item.email || "—"}</td><td><span className={`status-tag ${item.aktif ? "status-ok" : "status-warn"}`}>{item.aktif ? "Aktif" : "Nonaktif"}</span></td><td><div className="row-actions"><button className="row-icon" title="Edit pengguna" onClick={() => setUserModal({ record: item })}><Pencil size={15} /></button><button className="row-icon danger-icon" title={item.uid === currentUid ? "Akun yang sedang digunakan tidak dapat dihapus" : "Pindahkan pengguna ke kotak sampah"} disabled={item.uid === currentUid || busy} onClick={() => setDeleteTarget(item)}><Trash2 size={15} /></button></div></td></tr>)}</tbody></table>{!users.length && <EmptyState text="Belum ada pengguna aplikasi." />}</div>}
+    {loading ? <SettingsInlineSkeleton /> : <div className="table-scroll settings-table-scroll"><table className="data-table full-table"><thead><tr><th>No.</th><th>Nama</th><th>Peran</th><th>Email</th><th>Status</th><th>Aksi</th></tr></thead><tbody>{users.map((item, index) => <tr key={item.uid}><td>{index + 1}</td><td><div className="managed-user-name"><UserPhotoAvatar name={item.nama} src={item.fotoProfilData} /><b>{item.nama || "—"}</b></div></td><td>{item.role}</td><td>{item.email || "—"}</td><td><span className={`status-tag ${item.aktif ? "status-ok" : "status-warn"}`}>{item.aktif ? "Aktif" : "Nonaktif"}</span></td><td><div className="row-actions"><button className="row-icon" title="Edit pengguna" onClick={() => setUserModal({ record: item })}><Pencil size={15} /></button><button className="row-icon danger-icon" title={item.uid === currentUid ? "Akun yang sedang digunakan tidak dapat dihapus" : "Pindahkan pengguna ke kotak sampah"} disabled={item.uid === currentUid || busy} onClick={() => setDeleteTarget(item)}><Trash2 size={15} /></button></div></td></tr>)}</tbody></table>{!users.length && <EmptyState text="Belum ada pengguna aplikasi." />}</div>}
     {userModal && <UserModal key={userModal.record?.uid || "new"} record={userModal.record} currentUid={currentUid} busy={busy} onClose={() => setUserModal(null)} onSave={save} />}
     {deleteTarget && <ConfirmModal title="Pindahkan pengguna ke kotak sampah?" text={`Akun ${deleteTarget.nama} akan dinonaktifkan. Akun dapat dipulihkan dari tab Kotak Sampah.`} onCancel={() => setDeleteTarget(null)} onConfirm={confirmDelete} busy={busy} confirmLabel="Pindahkan" />}
   </>;
