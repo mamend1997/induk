@@ -32,7 +32,14 @@ Donut dan grafik semester memakai Chart.js; nilai/baris dan rata-rata diambil da
    ```
 
    Gunakan `role: "Admin"` untuk administrator. Dokumen profil dibuat melalui Firebase Console/Admin SDK; aplikasi klien tidak dapat mengubah peran atau mengaktifkan akunnya sendiri.
-4. Deploy `firestore.rules` dan `storage.rules` melalui Firebase Console atau Firebase CLI. Aturan membatasi baca/tulis kepada staf aktif; penghapusan data hanya untuk Admin. Storage menerima gambar di bawah 5 MB setelah kompresi.
+4. Deploy `firestore.rules` dan `storage.rules` melalui Firebase Console atau Firebase CLI. Aturan membatasi baca/tulis kepada staf aktif; penghapusan data hanya untuk Admin. Storage menerima gambar di bawah 5 MB setelah kompresi. Untuk Firestore, jalankan login dan deploy dari terminal lokal interaktif:
+
+   ```sh
+   npx firebase-tools login
+   npx firebase-tools deploy --only firestore:rules --project buku-induk-digital-9a0fb
+   ```
+
+   Tunggu `login` selesai sebelum menjalankan deploy. `firebase.json` memetakan konfigurasi CLI ke `firestore.rules`.
 5. Siapkan data sekolah sebelum pemakaian. Antarmuka memilih tahun pelajaran `2025/2026` secara default.
 
 Jangan masukkan kredensial Admin SDK atau service-account ke variabel `VITE_*`; nilai konfigurasi Firebase Web memang tersedia di bundle, dan akses data dilindungi Firebase Security Rules.
