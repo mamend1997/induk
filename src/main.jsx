@@ -558,6 +558,7 @@ function App() {
   const tab = page.tab;
   const settingsTab = page.settingsTab;
   const [selectedId, setSelectedId] = useState("");
+  const [sidebarMinimized, setSidebarMinimized] = useState(false);
   const [modal, setModal] = useState(null);
   const [toast, setToast] = useState("");
   const [busy, setBusy] = useState(false);
@@ -1350,13 +1351,14 @@ function App() {
     </div>
   </header>;
 
-  return <div className="app-shell">
+  return <div className={`app-shell ${sidebarMinimized ? "sidebar-minimized" : ""}`}>
     {sidebarOpen && <button className="sidebar-scrim" type="button" onClick={() => setSidebarOpen(false)} aria-label="Tutup menu" />}
     <aside id="app-sidebar" className={`sidebar ${sidebarOpen ? "sidebar-open" : ""}`} aria-label="Navigasi utama">
+      <button className="sidebar-collapse-toggle icon-btn" type="button" onClick={() => setSidebarMinimized((minimized) => !minimized)} aria-label={sidebarMinimized ? "Perbesar sidebar" : "Perkecil sidebar"} title={sidebarMinimized ? "Perbesar sidebar" : "Perkecil sidebar"} aria-pressed={sidebarMinimized}>{sidebarMinimized ? <ChevronRight size={15} /> : <ChevronLeft size={15} />}</button>
       <div className="sidebar-brand"><img src={schoolIdentity.logoData || "/assets/school-crest.svg"} alt="" /><b>{(schoolIdentity.namaSekolah || SCHOOL).toUpperCase()}</b><button className="mobile-close icon-btn" type="button" onClick={() => setSidebarOpen(false)} aria-label="Tutup menu"><X size={18} /></button></div>
       <nav className="side-nav">{NAV_ITEMS.map(([key, name, Icon]) => {
         const selected = tab === key || (key === "siswa" && tab === "tahun");
-        return <button key={key} type="button" className={`nav-link ${selected ? "active" : ""}`} aria-current={selected ? "page" : undefined} onClick={() => { setTab(key); setSidebarOpen(false); }}><Icon size={17} strokeWidth={1.8} aria-hidden="true" /><span>{name}</span>{key === "dashboard" && selected && <i />}</button>;
+        return <button key={key} type="button" className={`nav-link ${selected ? "active" : ""}`} aria-label={name} aria-current={selected ? "page" : undefined} onClick={() => { setTab(key); setSidebarOpen(false); }}><Icon size={17} strokeWidth={1.8} aria-hidden="true" /><span>{name}</span>{key === "dashboard" && selected && <i />}</button>;
       })}</nav>
     </aside>
     <main className="main-panel">{header}<div className="page-content"><div className="module-transition" key={tab}>
