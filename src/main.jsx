@@ -587,7 +587,7 @@ function App() {
   const teacherRole = profile.role === "Guru" ? `Guru Kelas ${profile.kelas || "VI"}` : "Administrator";
   const availableYears = getAvailableYears([...data.nilai, ...data.foto], yearsAround());
   const header = <header className="topbar">
-    <button className="mobile-menu icon-btn" onClick={() => setSidebarOpen(!sidebarOpen)} aria-label="Buka menu"><Menu size={20} /></button>
+    <button className="mobile-menu icon-btn" type="button" onClick={() => setSidebarOpen(!sidebarOpen)} aria-label="Buka menu" aria-controls="app-sidebar" aria-expanded={sidebarOpen}><Menu size={20} /></button>
     <div className="top-brand"><BookOpen size={35} strokeWidth={2.2} /><div><b>Buku Induk Digital</b><span>{SCHOOL}</span></div></div>
     <div className="top-actions"><label className="year-picker"><CalendarDays size={16} /><span>Tahun Pelajaran</span><select value={year} onChange={(event) => setYear(event.target.value)}>{availableYears.map((item) => <option key={item}>{item}</option>)}</select><ChevronDown size={13} /></label>
       <div className="profile-menu-wrap"><button className="profile-chip" onClick={() => setProfileMenuOpen(!profileMenuOpen)} aria-expanded={profileMenuOpen}><div className="avatar avatar-small"><img src={profile.photoURL || profile.fotoProfil || "/assets/teacher-avatar.svg"} alt="" /></div><span><b>{teacherName}</b><small>{teacherRole}</small></span><ChevronDown size={14} /></button>
@@ -597,12 +597,11 @@ function App() {
   </header>;
 
   return <div className="app-shell">
-    <aside className={`sidebar ${sidebarOpen ? "sidebar-open" : ""}`}>
-      <div className="sidebar-brand"><img src="/assets/school-crest.svg" alt="" /><b>{SCHOOL.toUpperCase()}</b><button className="mobile-close icon-btn" onClick={() => setSidebarOpen(false)}><X size={18} /></button></div>
-      <nav className="side-nav">{NAV_ITEMS.map(([key, name, Icon]) => <button key={key} className={`nav-link ${tab === key ? "active" : ""}`} onClick={() => { setTab(key); setSidebarOpen(false); }}><Icon size={17} strokeWidth={1.8} /><span>{name}</span>{key === "dashboard" && tab === key && <i />}</button>)}</nav>
-      <div className="sidebar-bottom"><img className="sidebar-illustration" src="/assets/education-mark.svg" alt="" /><p>Pendidikan Berkarakter,<br />Berprestasi</p></div>
+    {sidebarOpen && <button className="sidebar-scrim" type="button" onClick={() => setSidebarOpen(false)} aria-label="Tutup menu" />}
+    <aside id="app-sidebar" className={`sidebar ${sidebarOpen ? "sidebar-open" : ""}`} aria-label="Navigasi utama">
+      <div className="sidebar-brand"><img src="/assets/school-crest.svg" alt="" /><b>{SCHOOL.toUpperCase()}</b><button className="mobile-close icon-btn" type="button" onClick={() => setSidebarOpen(false)} aria-label="Tutup menu"><X size={18} /></button></div>
+      <nav className="side-nav">{NAV_ITEMS.map(([key, name, Icon]) => <button key={key} type="button" className={`nav-link ${key === "buku" ? "nav-link-no-icon " : ""}${tab === key ? "active" : ""}`} aria-current={tab === key ? "page" : undefined} onClick={() => { setTab(key); setSidebarOpen(false); }}>{key !== "buku" && <Icon size={17} strokeWidth={1.8} aria-hidden="true" />}<span>{name}</span>{key === "dashboard" && tab === key && <i />}</button>)}</nav>
     </aside>
-    {sidebarOpen && <button className="sidebar-scrim" onClick={() => setSidebarOpen(false)} aria-label="Tutup menu" />}
     <main className="main-panel">{header}<div className="page-content">
       {loadError && <div className="inline-error">{loadError}<button onClick={() => setDataSyncAttempt((attempt) => attempt + 1)}>Coba lagi</button></div>}
       {tab === "dashboard" && <Dashboard data={displayData} year={year} student={activeStudent} teacherName={teacherName} setSelectedId={setSelectedId} onStudent={() => setTab("siswa")} onGrade={openGrade} onSemester={openSemesterEditor} onViewSemester={openSemesterView} onDeleteSemester={openSemesterDelete} onPhoto={openPhoto} onTab={setTab} onDelete={openDelete} isAdmin={isAdmin} />}
