@@ -6,7 +6,7 @@ import {
 import ChartDataLabels from "chartjs-plugin-datalabels";
 import { Bar, Doughnut } from "react-chartjs-2";
 import {
-  addDoc, collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, updateDoc, writeBatch,
+  addDoc, collection, deleteDoc, doc, onSnapshot, serverTimestamp, updateDoc, writeBatch,
 } from "firebase/firestore";
 import {
   onAuthStateChanged, signInWithEmailAndPassword, signOut,
@@ -19,6 +19,10 @@ import {
   ShieldCheck, Sparkles, Trash2, Upload, UserRound, Users, X,
 } from "lucide-react";
 import { auth, db, isFirebaseConfigured, storage } from "./firebase";
+import {
+  average, filterByYear, isStudentComplete, recordBelongsToStudent, resolveStudentForRecord,
+  semesterDraftScore, semesterPrimaryRecord,
+} from "./data";
 import "./styles.css";
 
 ChartJS.register(ArcElement, BarElement, CategoryScale, LinearScale, Tooltip, Legend, ChartDataLabels);
@@ -36,6 +40,7 @@ const NAV_ITEMS = [
 ];
 const COLORS = ["#2563eb", "#10b981", "#f59e0b", "#8b5cf6", "#06b6d4"];
 const emptyData = { siswa: [], nilai: [], foto: [], absensi: [] };
+const DATA_COLLECTIONS = Object.keys(emptyData);
 const yearsAround = () => {
   const year = new Date().getFullYear();
   return [...new Set(["2025/2026", ...Array.from({ length: 7 }, (_, index) => {
@@ -45,7 +50,6 @@ const yearsAround = () => {
 };
 const makeSemester = (semester, year) => `Semester ${semester} (${year})`;
 const displaySemester = (semester) => semester?.replace(/\s*\(.+$/, "") || "Semester";
-const average = (values) => values.length ? values.reduce((sum, value) => sum + Number(value || 0), 0) / values.length : 0;
 const formatNumber = (value) => Number(value || 0).toLocaleString("id-ID", { maximumFractionDigits: 1 });
 const formatScore = (value) => Number(value || 0).toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const formatDateId = (value) => {
@@ -54,77 +58,13 @@ const formatDateId = (value) => {
   return year && month && day ? `${day}-${month}-${year}` : value;
 };
 const getError = (error) => error?.message || "Terjadi kesalahan. Silakan coba lagi.";
-
-async function loadData() {
-  const names = ["siswa", "nilai", "foto", "absensi"];
-  const result = await Promise.all(names.map(async (name) => {
-    const snapshot = await getDocs(collection(db, name));
-    return [name, snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))];
-  }));
-  return Object.fromEntries(result);
-}
-
-function createDemoData() {
-  const names = [
-    "Ahmad Fikri Ramadhan", "Siti Nur Aisyah", "Rizky Pratama", "Dewi Lestari",
-    "Fajar Hidayat", "Nadia Putri", "Rafi Alfarizi", "Aulia Rahmawati",
-    "Dimas Saputra", "Nabila Zahra", "Farhan Maulana", "Intan Permata",
-    "Raka Firmansyah", "Aisyah Safitri", "Bima Aditya", "Zahra Amalia",
-    "Ilham Kurniawan", "Putri Maharani", "Rizal Hakim", "Citra Puspita",
-    "Rendra Prakoso", "Nisa Khairunnisa", "Arif Setiawan", "Laras Wulandari",
-    "Bagas Pratama", "Salma Nurfadila", "Daffa Ramadhan", "Anisa Fitriani",
-    "Galih Pamungkas", "Mutiara Sari", "Rafiq Akbar", "Dinda Azzahra",
-  ];
-  const classes = ["I A", "II A", "III A", "IV A", "V A", "VI A"];
-  const students = names.map((nama, index) => ({
-    id: `demo-student-${index + 1}`,
-    nis: String(12345 + index),
-    nama,
-    kelas: index === 0 ? "VI A" : classes[(index + 2) % classes.length],
-    jenis_kelamin: index % 2 ? "Perempuan" : "Laki-laki",
-    tempat_lahir: index === 0 ? "Cilacap" : ["Cilacap", "Purwokerto", "Kroya"][index % 3],
-    tanggal_lahir: index === 0 ? "2014-08-12" : `201${index % 3 + 3}-0${index % 9 + 1}-1${index % 9 + 1}`,
-    nama_wali: index === 0 ? "Budi Ramadhan" : `Wali ${nama.split(" ")[0]}`,
-    no_hp_wali: `08123456${String(7890 + index).slice(-4)}`,
-    status_data: "Lengkap",
-  }));
-  const grades = [];
-  const firstTerm = [92, 90.5, 91, 89.5, 90];
-  const secondTerm = [93, 91.5, 92, 90.5, 91];
-  [firstTerm, secondTerm].forEach((scores, termIndex) => {
-    SUBJECTS.forEach((mata_pelajaran, index) => grades.push({
-      id: `demo-grade-${termIndex + 1}-${index + 1}`,
-      studentId: students[0].id,
-      siswa: students[0].nama,
-      mata_pelajaran,
-      jenis_nilai: "Ujian Semester",
-      nilai: scores[index],
-      semester: `Semester ${termIndex + 1} (2025/2026)`,
-      tahunPelajaran: "2025/2026",
-    }));
-  });
-  students[0].rataSemester1 = 90.25;
-  students[0].rataSemester2 = 91.6;
-  const photos = students.map((student, index) => ({
-    id: `demo-photo-${index + 1}`,
-    studentId: student.id,
-    siswa: student.nama,
-    semester: "Semester 1 (2025/2026)",
-    tahunPelajaran: "2025/2026",
-    url: index === 0 ? "/assets/student-demo.svg" : "/assets/school-group-demo.svg",
-    storagePath: "",
-  }));
-  photos.push({
-    id: "demo-photo-33",
-    studentId: students[0].id,
-    siswa: students[0].nama,
-    semester: "Semester 2 (2025/2026)",
-    tahunPelajaran: "2025/2026",
-    url: "/assets/school-group-demo.svg",
-    storagePath: "",
-  });
-  return { siswa: students, nilai: grades, foto: photos, absensi: [] };
-}
+const recordStudentName = (record, students) => resolveStudentForRecord(record, students)?.nama || record.siswa || "—";
+const averageForStudentSubject = (records, record, students) => {
+  const owner = resolveStudentForRecord(record, students);
+  if (!owner) return undefined;
+  return average(records.filter((item) => item.mata_pelajaran === record.mata_pelajaran
+    && resolveStudentForRecord(item, students)?.id === owner.id).map((item) => item.nilai));
+};
 
 function Toast({ message, type }) {
   if (!message) return null;
@@ -183,10 +123,10 @@ function App() {
   const [authReady, setAuthReady] = useState(false);
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState("");
-  const [loadError, setLoadError] = useState("");
+  const [dataErrors, setDataErrors] = useState({});
+  const [dataReady, setDataReady] = useState(false);
+  const [dataSyncAttempt, setDataSyncAttempt] = useState(0);
   const [data, setData] = useState(emptyData);
-  const [demoData, setDemoData] = useState(createDemoData);
-  const [usingDemo, setUsingDemo] = useState(false);
   const [year, setYear] = useState("2025/2026");
   const [tab, setTab] = useState("dashboard");
   const [selectedId, setSelectedId] = useState("");
@@ -197,50 +137,108 @@ function App() {
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
 
   const isAdmin = profile?.role === "Admin";
-  const displayData = usingDemo ? demoData : data;
-  const activeStudent = displayData.siswa.find((student) => student.id === selectedId) || displayData.siswa[0] || null;
-  const yearGrades = displayData.nilai.filter((grade) => grade.tahunPelajaran === year || (!grade.tahunPelajaran && grade.semester?.includes(year)));
-  const yearPhotos = displayData.foto.filter((photo) => photo.tahunPelajaran === year || (!photo.tahunPelajaran && photo.semester?.includes(year)));
+  const displayData = data;
+  const activeStudent = data.siswa.find((student) => student.id === selectedId) || data.siswa[0] || null;
+  const yearGrades = filterByYear(data.nilai, year);
+  const yearPhotos = filterByYear(data.foto, year);
+  const loadError = Object.entries(dataErrors).map(([name, error]) => `${name}: ${error}`).join(" · ");
   const toastMessage = (message) => { setToast(message); window.setTimeout(() => setToast(""), 3000); };
+  const assertDataSynced = () => {
+    if (Object.keys(dataErrors).length) throw new Error("Perubahan diblokir karena sebagian data Firestore belum tersinkron. Perbaiki koneksi lalu coba lagi.");
+  };
 
   useEffect(() => {
     if (!isFirebaseConfigured) { setAuthReady(true); return undefined; }
-    return onAuthStateChanged(auth, async (currentUser) => {
+    let active = true;
+    let profileUnsubscribe;
+    const authUnsubscribe = onAuthStateChanged(auth, (currentUser) => {
+      if (profileUnsubscribe) profileUnsubscribe();
+      profileUnsubscribe = null;
       setUser(currentUser);
       setProfile(null);
-      if (currentUser) {
-        try {
-          const profileSnap = await getDoc(doc(db, "users", currentUser.uid));
-          if (!profileSnap.exists()) {
-            setLoginError("Profil belum disiapkan. Minta administrator menambahkan dokumen users untuk akun Anda.");
-            await signOut(auth);
-          } else {
-            const userProfile = profileSnap.data();
-            if (userProfile.aktif !== true || !["Admin", "Guru"].includes(userProfile.role)) {
-              setLoginError("Akun tidak aktif atau tidak memiliki peran staf yang diizinkan.");
-              await signOut(auth);
-            } else {
-              setProfile({ ...userProfile, uid: currentUser.uid, email: currentUser.email });
-              setLoginError("");
-            }
-          }
-        } catch (error) { setLoginError(getError(error)); }
+      setAuthReady(false);
+      if (!currentUser) {
+        setAuthReady(true);
+        return;
       }
-      setAuthReady(true);
+      const uid = currentUser.uid;
+      profileUnsubscribe = onSnapshot(doc(db, "users", uid), (profileSnapshot) => {
+        if (!active || auth.currentUser?.uid !== uid) return;
+        if (!profileSnapshot.exists()) {
+          setLoginError("Profil belum disiapkan. Minta administrator menambahkan dokumen users untuk akun Anda.");
+          setProfile(null);
+          setAuthReady(true);
+          signOut(auth).catch((error) => setLoginError(getError(error)));
+          return;
+        }
+        const userProfile = profileSnapshot.data();
+        if (userProfile.aktif !== true || !["Admin", "Guru"].includes(userProfile.role)) {
+          setLoginError("Akun tidak aktif atau tidak memiliki peran staf yang diizinkan.");
+          setProfile(null);
+          setAuthReady(true);
+          signOut(auth).catch((error) => setLoginError(getError(error)));
+          return;
+        }
+        setProfile({ ...userProfile, uid, email: currentUser.email });
+        setLoginError("");
+        setAuthReady(true);
+      }, (error) => {
+        if (!active || auth.currentUser?.uid !== uid) return;
+        setLoginError(`Profil akun tidak dapat dimuat: ${getError(error)}`);
+        setProfile(null);
+        setAuthReady(true);
+        signOut(auth).catch((signOutError) => setLoginError(getError(signOutError)));
+      });
     });
+    return () => {
+      active = false;
+      authUnsubscribe();
+      if (profileUnsubscribe) profileUnsubscribe();
+    };
   }, []);
 
-  const refresh = async () => {
-    if (!user || !profile) return;
-    setLoadError("");
-    try {
-      const loaded = await loadData();
-      const firestoreIsEmpty = Object.values(loaded).every((rows) => rows.length === 0);
-      setData(loaded);
-      setUsingDemo(firestoreIsEmpty);
-    } catch (error) { setLoadError(`Data tidak dapat dimuat: ${getError(error)}`); }
-  };
-  useEffect(() => { refresh(); }, [user, profile]);
+  useEffect(() => {
+    if (!user || !profile) {
+      setData(emptyData);
+      setDataErrors({});
+      setDataReady(false);
+      return undefined;
+    }
+    let active = true;
+    const pending = new Set(DATA_COLLECTIONS);
+    const unsubscribes = [];
+    setData(emptyData);
+    setDataErrors({});
+    setDataReady(false);
+    const markInitialSnapshot = (name) => {
+      pending.delete(name);
+      if (!pending.size) setDataReady(true);
+    };
+    DATA_COLLECTIONS.forEach((name) => {
+      const unsubscribe = onSnapshot(collection(db, name), (snapshot) => {
+        if (!active) return;
+        setData((previous) => ({
+          ...previous,
+          [name]: snapshot.docs.map((item) => ({ ...item.data(), id: item.id })),
+        }));
+        setDataErrors((previous) => {
+          const next = { ...previous };
+          delete next[name];
+          return next;
+        });
+        markInitialSnapshot(name);
+      }, (error) => {
+        if (!active) return;
+        setDataErrors((previous) => ({ ...previous, [name]: getError(error) }));
+        markInitialSnapshot(name);
+      });
+      unsubscribes.push(unsubscribe);
+    });
+    return () => {
+      active = false;
+      unsubscribes.forEach((unsubscribe) => unsubscribe());
+    };
+  }, [user?.uid, profile?.uid, profile?.role, profile?.aktif, dataSyncAttempt]);
 
   const handleLogin = async (email, password) => {
     setLoginBusy(true); setLoginError("");
@@ -248,42 +246,98 @@ function App() {
     catch (error) { setLoginError(error.code === "auth/invalid-credential" ? "Email atau kata sandi tidak sesuai." : getError(error)); }
     finally { setLoginBusy(false); }
   };
-  const logout = async () => { try { await signOut(auth); setData(emptyData); } catch (error) { toastMessage(getError(error)); } };
+  const logout = async () => { try { await signOut(auth); } catch (error) { toastMessage(getError(error)); } };
+
+  const updateStudentAndLinkedRecords = async (id, values) => {
+    const previousStudent = data.siswa.find((student) => student.id === id);
+    if (!previousStudent) {
+      await updateDoc(doc(db, "siswa", id), { ...values, updatedAt: serverTimestamp() });
+      return;
+    }
+    const allRelatedRecords = [
+      ...data.nilai.map((record) => ({ collection: "nilai", record })),
+      ...data.foto.map((record) => ({ collection: "foto", record })),
+    ];
+    const legacyRecords = allRelatedRecords.filter(({ record }) => !record.studentId && record.siswa === previousStudent.nama);
+    const legacyNameIsUnique = data.siswa.filter((student) => student.nama === previousStudent.nama).length === 1;
+    const hasDuplicateLegacyName = !legacyNameIsUnique && legacyRecords.length > 0;
+    if (values.nama !== previousStudent.nama && hasDuplicateLegacyName) {
+      throw new Error("Nama lama dipakai oleh beberapa siswa dan memiliki data terkait. Hubungkan data lama ke NIS yang benar sebelum mengganti nama.");
+    }
+
+    const recordsToUpdate = allRelatedRecords.filter(({ record }) => record.studentId === id
+      || (legacyNameIsUnique && !record.studentId && record.siswa === previousStudent.nama));
+    if (!recordsToUpdate.length) {
+      await updateDoc(doc(db, "siswa", id), { ...values, updatedAt: serverTimestamp() });
+      return;
+    }
+
+    const chunkSize = 450;
+    for (let start = 0; start < recordsToUpdate.length; start += chunkSize) {
+      const chunk = recordsToUpdate.slice(start, start + chunkSize);
+      const batch = writeBatch(db);
+      chunk.forEach(({ collection: name, record }) => {
+        const changes = {
+          studentId: id,
+          updatedAt: serverTimestamp(),
+        };
+        if (Object.prototype.hasOwnProperty.call(record, "siswa")) changes.siswa = values.nama;
+        batch.update(doc(db, name, record.id), changes);
+      });
+      if (start + chunk.length === recordsToUpdate.length) {
+        batch.update(doc(db, "siswa", id), { ...values, updatedAt: serverTimestamp() });
+      }
+      await batch.commit();
+    }
+  };
 
   const saveRecord = async (name, id, values) => {
     setBusy(true);
     try {
-      if (usingDemo) {
-        const record = { ...values, id: id || `demo-${name}-${Date.now()}` };
-        setDemoData((previous) => ({
-          ...previous,
-          [name]: id
-            ? previous[name].map((item) => item.id === id ? { ...item, ...record } : item)
-            : [...previous[name], record],
-        }));
-        setModal(null);
-        toastMessage("Data contoh diperbarui untuk pratinjau ini; belum tersimpan ke Firestore.");
-        return;
+      assertDataSynced();
+      if (name === "siswa") {
+        const normalizedValues = Object.fromEntries(Object.entries(values)
+          .map(([key, value]) => [key, typeof value === "string" ? value.trim() : value]));
+        const studentValues = {
+          ...normalizedValues,
+          status_data: isStudentComplete(normalizedValues) ? "Lengkap" : "Belum Lengkap",
+        };
+        if (id) await updateStudentAndLinkedRecords(id, studentValues);
+        else await addDoc(collection(db, name), { ...studentValues, createdAt: serverTimestamp(), createdBy: user.uid });
+      } else {
+        const payload = { ...values, updatedAt: serverTimestamp() };
+        if (id) await updateDoc(doc(db, name, id), payload);
+        else await addDoc(collection(db, name), { ...payload, createdAt: serverTimestamp(), createdBy: user.uid });
       }
-      const payload = { ...values, updatedAt: serverTimestamp() };
-      if (id) await updateDoc(doc(db, name, id), payload);
-      else await addDoc(collection(db, name), { ...payload, createdAt: serverTimestamp(), createdBy: user.uid });
-      setModal(null); toastMessage(id ? "Perubahan berhasil disimpan." : "Data berhasil ditambahkan."); await refresh();
+      setModal(null);
+      toastMessage(id ? "Perubahan berhasil disimpan." : "Data berhasil ditambahkan.");
     } catch (error) { toastMessage(getError(error)); }
     finally { setBusy(false); }
   };
   const removeRecord = async (name, record) => {
     setBusy(true);
     try {
-      if (usingDemo) {
-        setDemoData((previous) => ({ ...previous, [name]: previous[name].filter((item) => item.id !== record.id) }));
-        setModal(null);
-        toastMessage("Data contoh dihapus dari pratinjau ini; Firestore tidak berubah.");
-        return;
+      assertDataSynced();
+      if (name === "siswa") {
+        const linkedGrades = data.nilai.filter((item) => item.studentId === record.id
+          || (!item.studentId && item.siswa === record.nama)).length;
+        const linkedPhotos = data.foto.filter((item) => item.studentId === record.id
+          || (!item.studentId && item.siswa === record.nama)).length;
+        if (linkedGrades || linkedPhotos) {
+          setModal(null);
+          toastMessage(`Siswa belum dapat dihapus: masih terhubung ke ${linkedGrades} nilai dan ${linkedPhotos} foto. Hapus data terkait terlebih dahulu.`);
+          return;
+        }
       }
-      if (name === "foto" && record.storagePath) await deleteObject(ref(storage, record.storagePath));
+      if (name === "foto" && record.storagePath) {
+        try { await deleteObject(ref(storage, record.storagePath)); }
+        catch (error) {
+          if (error.code !== "storage/object-not-found") throw error;
+        }
+      }
       await deleteDoc(doc(db, name, record.id));
-      setModal(null); toastMessage("Data berhasil dihapus."); await refresh();
+      setModal(null);
+      toastMessage("Data berhasil dihapus.");
     } catch (error) { toastMessage(getError(error)); }
     finally { setBusy(false); }
   };
@@ -291,16 +345,15 @@ function App() {
   const saveSemester = async ({ student, semester, scores }) => {
     setBusy(true);
     try {
-      const current = displayData.nilai.filter((item) => item.studentId === student.id
+      assertDataSynced();
+      const current = filterByYear(data.nilai, year).filter((item) => recordBelongsToStudent(item, student, data.siswa)
         && item.semester?.startsWith(semester)
-        && (item.tahunPelajaran === year || (!item.tahunPelajaran && item.semester.includes(year))));
+      );
       const rows = SUBJECTS.map((subject, index) => {
-        const existing = current.find((item) => item.mata_pelajaran === subject);
+        const existing = semesterPrimaryRecord(current, subject);
         return {
-          ...existing,
           id: existing?.id,
           studentId: student.id,
-          siswa: student.nama,
           mata_pelajaran: subject,
           jenis_nilai: existing?.jenis_nilai || "Ujian Semester",
           nilai: Number(scores[index]),
@@ -308,20 +361,6 @@ function App() {
           tahunPelajaran: year,
         };
       });
-      if (usingDemo) {
-        setDemoData((previous) => {
-          const retained = previous.nilai.filter((item) => !(item.studentId === student.id
-            && item.semester?.startsWith(semester)
-            && (item.tahunPelajaran === year || (!item.tahunPelajaran && item.semester.includes(year)))));
-          return {
-            ...previous,
-            nilai: [...retained, ...rows.map((row) => ({ ...row, id: row.id || `demo-grade-${Date.now()}-${row.mata_pelajaran}` }))],
-          };
-        });
-        setModal(null);
-        toastMessage("Nilai contoh diperbarui untuk pratinjau ini; belum tersimpan ke Firestore.");
-        return;
-      }
       const batch = writeBatch(db);
       rows.forEach((row) => {
         const { id, ...values } = row;
@@ -331,7 +370,6 @@ function App() {
       await batch.commit();
       setModal(null);
       toastMessage(`${semester} berhasil disimpan.`);
-      await refresh();
     } catch (error) { toastMessage(getError(error)); }
     finally { setBusy(false); }
   };
@@ -339,19 +377,12 @@ function App() {
   const removeSemester = async (rows) => {
     setBusy(true);
     try {
-      const ids = new Set(rows.map((item) => item.id));
-      if (usingDemo) {
-        setDemoData((previous) => ({ ...previous, nilai: previous.nilai.filter((item) => !ids.has(item.id)) }));
-        setModal(null);
-        toastMessage("Nilai contoh dihapus dari pratinjau ini; Firestore tidak berubah.");
-        return;
-      }
+      assertDataSynced();
       const batch = writeBatch(db);
       rows.forEach((item) => batch.delete(doc(db, "nilai", item.id)));
       await batch.commit();
       setModal(null);
       toastMessage("Nilai semester berhasil dihapus.");
-      await refresh();
     } catch (error) { toastMessage(getError(error)); }
     finally { setBusy(false); }
   };
@@ -359,6 +390,7 @@ function App() {
   if (!isFirebaseConfigured) return <div className="setup-notice"><div className="notice-icon"><CircleHelp size={25} /></div><span className="eyebrow">KONFIGURASI DIPERLUKAN</span><h1>Hubungkan proyek Firebase</h1><p>Isi nilai Firebase pada file <code>.env</code> menggunakan panduan di <code>.env.example</code>, lalu jalankan ulang server lokal.</p></div>;
   if (!authReady) return <div className="loading-screen"><div className="loader" />Memuat sesi aman...</div>;
   if (!user || !profile) return <Login onLogin={handleLogin} busy={loginBusy} error={loginError} />;
+  if (!dataReady) return <div className="loading-screen"><div className="loader" />Menyinkronkan data Firestore...</div>;
 
   const title = NAV_ITEMS.find(([key]) => key === tab)?.[1] || "Dashboard";
   const openStudent = (student = null) => setModal({ type: "student", record: student });
@@ -368,7 +400,7 @@ function App() {
   const openSemesterDelete = (semester, rows) => setModal({ type: "confirm-semester", semester, rows });
   const openPhoto = () => setModal({ type: "photo" });
   const openDelete = (name, record, label) => setModal({ type: "confirm", name, record, label });
-  const teacherName = profile.nama || "Lita, S.Pd.";
+  const teacherName = profile.nama || "Guru";
   const teacherRole = profile.role === "Guru" ? `Guru Kelas ${profile.kelas || "VI"}` : "Administrator";
   const header = <header className="topbar">
     <button className="mobile-menu icon-btn" onClick={() => setSidebarOpen(!sidebarOpen)} aria-label="Buka menu"><Menu size={20} /></button>
@@ -388,12 +420,12 @@ function App() {
     </aside>
     {sidebarOpen && <button className="sidebar-scrim" onClick={() => setSidebarOpen(false)} aria-label="Tutup menu" />}
     <main className="main-panel">{header}<div className="page-content">
-      {loadError && <div className="inline-error">{loadError}<button onClick={refresh}>Coba lagi</button></div>}
-      {tab === "dashboard" && <Dashboard data={displayData} year={year} student={activeStudent} teacherName={teacherName} isDemo={usingDemo} setSelectedId={setSelectedId} onStudent={() => setTab("siswa")} onGrade={openGrade} onSemester={openSemesterEditor} onViewSemester={openSemesterView} onDeleteSemester={openSemesterDelete} onPhoto={openPhoto} onTab={setTab} onDelete={openDelete} isAdmin={isAdmin} />}
+      {loadError && <div className="inline-error">{loadError}<button onClick={() => setDataSyncAttempt((attempt) => attempt + 1)}>Coba lagi</button></div>}
+      {tab === "dashboard" && <Dashboard data={displayData} year={year} student={activeStudent} teacherName={teacherName} setSelectedId={setSelectedId} onStudent={() => setTab("siswa")} onGrade={openGrade} onSemester={openSemesterEditor} onViewSemester={openSemesterView} onDeleteSemester={openSemesterDelete} onPhoto={openPhoto} onTab={setTab} onDelete={openDelete} isAdmin={isAdmin} />}
       {tab === "siswa" && <StudentsPage students={displayData.siswa} onAdd={() => openStudent()} onEdit={openStudent} onDelete={(record) => openDelete("siswa", record, record.nama)} isAdmin={isAdmin} />}
       {tab === "buku" && <BookPage students={displayData.siswa} selected={activeStudent} setSelectedId={setSelectedId} grades={yearGrades} photos={yearPhotos} onEdit={openStudent} />}
-      {tab === "nilai" && <GradesPage students={displayData.siswa} grades={yearGrades} year={year} onAdd={() => openGrade()} onEdit={openGrade} onDelete={(record) => openDelete("nilai", record, `${record.mata_pelajaran} · ${record.siswa}`)} isAdmin={isAdmin} />}
-      {tab === "foto" && <PhotosPage students={displayData.siswa} photos={yearPhotos} onAdd={openPhoto} onDelete={(record) => openDelete("foto", record, `foto ${record.siswa}`)} isAdmin={isAdmin} />}
+      {tab === "nilai" && <GradesPage students={displayData.siswa} grades={yearGrades} year={year} onAdd={() => openGrade()} onEdit={openGrade} onDelete={(record) => openDelete("nilai", record, `${record.mata_pelajaran} · ${resolveStudentForRecord(record, displayData.siswa)?.nama || record.siswa || "siswa"}`)} isAdmin={isAdmin} />}
+      {tab === "foto" && <PhotosPage students={displayData.siswa} photos={yearPhotos} onAdd={openPhoto} onDelete={(record) => openDelete("foto", record, `foto ${resolveStudentForRecord(record, displayData.siswa)?.nama || record.siswa || "siswa"}`)} isAdmin={isAdmin} />}
       {tab === "laporan" && <ReportsPage students={displayData.siswa} grades={yearGrades} year={year} />}
       {tab === "pengaturan" && <SettingsPage profile={profile} user={user} onLogout={logout} />}
     </div><footer className="app-footer"><span><Info size={15} /> Buku Induk Digital v1.0&nbsp; | &nbsp;{SCHOOL}</span><span><CheckCircle2 size={15} /> Data aman dan terjamin</span></footer></main>
@@ -402,35 +434,41 @@ function App() {
     {modal?.type === "grade" && <GradeModal record={modal.record} students={displayData.siswa} year={year} busy={busy} onClose={() => setModal(null)} onSave={(values) => saveRecord("nilai", modal.record?.id, values)} />}
     {modal?.type === "semester" && <SemesterModal student={modal.student} semester={modal.semester} rows={modal.rows} busy={busy} onClose={() => setModal(null)} onSave={saveSemester} />}
     {modal?.type === "semester-view" && <SemesterViewModal student={modal.student} semester={modal.semester} rows={modal.rows} onClose={() => setModal(null)} />}
-    {modal?.type === "photo" && <PhotoModal students={displayData.siswa} year={year} user={user} busy={busy} onClose={() => setModal(null)} onSave={async (values, file) => {
+    {modal?.type === "photo" && <PhotoModal students={displayData.siswa} year={year} busy={busy} onClose={() => setModal(null)} onSave={async (values, file) => {
       setBusy(true);
+      let uploadedPath = "";
       try {
+        assertDataSynced();
         let photoUrl = values.url;
         let storagePath = "";
         if (file) {
           const blob = await compressImage(file);
-          if (usingDemo) photoUrl = URL.createObjectURL(blob);
-          else {
-            storagePath = `fotos/${user.uid}/${values.studentId}/${year.replace("/", "-")}/${Date.now()}.jpg`;
-            const imageRef = ref(storage, storagePath);
-            await uploadBytes(imageRef, blob, { contentType: "image/jpeg" });
-            photoUrl = await getDownloadURL(imageRef);
-          }
+          if (blob.size >= 5 * 1024 * 1024) throw new Error("Hasil kompresi foto masih melebihi batas 5 MB.");
+          storagePath = `fotos/${user.uid}/${values.studentId}/${year.replace("/", "-")}/${Date.now()}.jpg`;
+          uploadedPath = storagePath;
+          const imageRef = ref(storage, storagePath);
+          await uploadBytes(imageRef, blob, { contentType: "image/jpeg" });
+          photoUrl = await getDownloadURL(imageRef);
         }
         const newPhoto = {
           ...values, url: photoUrl, storagePath, tahunPelajaran: year,
           semester: makeSemester(values.semester, year), createdAt: serverTimestamp(), createdBy: user.uid,
         };
-        if (usingDemo) {
-          setDemoData((previous) => ({ ...previous, foto: [...previous.foto, { ...newPhoto, id: `demo-photo-${Date.now()}` }] }));
-          toastMessage("Foto contoh ditambahkan untuk pratinjau ini; belum tersimpan ke Firestore.");
-        } else {
-          await addDoc(collection(db, "foto"), newPhoto);
-          toastMessage("Foto semester berhasil disimpan.");
-          await refresh();
-        }
+        await addDoc(collection(db, "foto"), newPhoto);
+        toastMessage("Foto semester berhasil disimpan.");
         setModal(null);
-      } catch (error) { toastMessage(getError(error)); }
+      } catch (error) {
+        if (uploadedPath) {
+          try { await deleteObject(ref(storage, uploadedPath)); }
+          catch (cleanupError) {
+            if (cleanupError.code !== "storage/object-not-found") {
+              toastMessage(`Foto tidak tercatat dan berkas Storage tidak dapat dibersihkan: ${getError(cleanupError)} (penyebab awal: ${getError(error)})`);
+              return;
+            }
+          }
+        }
+        toastMessage(getError(error));
+      }
       finally { setBusy(false); }
     }} />}
     {modal?.type === "confirm" && <ConfirmModal title="Hapus data?" text={`Anda akan menghapus ${modal.label}. Tindakan ini tidak dapat dibatalkan.`} onCancel={() => setModal(null)} onConfirm={() => removeRecord(modal.name, modal.record)} busy={busy} />}
@@ -438,27 +476,30 @@ function App() {
   </div>;
 }
 
-function Dashboard({ data, year, student, teacherName, isDemo, setSelectedId, onStudent, onGrade, onSemester, onViewSemester, onDeleteSemester, onPhoto, onTab, isAdmin }) {
-  const grades = data.nilai.filter((item) => item.tahunPelajaran === year || (!item.tahunPelajaran && item.semester?.includes(year)));
-  const photos = data.foto.filter((item) => item.tahunPelajaran === year || (!item.tahunPelajaran && item.semester?.includes(year)));
-  const completeCount = data.siswa.filter((item) => item.status_data === "Lengkap" || ["nis", "nama", "kelas", "jenis_kelamin", "tanggal_lahir", "nama_wali", "no_hp_wali"].every((key) => item[key])).length;
+function Dashboard({ data, year, student, teacherName, setSelectedId, onStudent, onGrade, onSemester, onViewSemester, onDeleteSemester, onPhoto, onTab, isAdmin }) {
+  const grades = filterByYear(data.nilai, year);
+  const photos = filterByYear(data.foto, year);
+  const completeCount = data.siswa.filter(isStudentComplete).length;
   const fullData = data.siswa.length ? Math.round(completeCount / data.siswa.length * 100) : 0;
-  const photoStudentCount = new Set(photos.map((item) => item.studentId || item.siswa).filter(Boolean)).size;
+  const photoStudentCount = new Set(photos.map((item) => resolveStudentForRecord(item, data.siswa)?.id).filter(Boolean)).size;
   const photoRate = data.siswa.length ? Math.min(100, Math.round(photoStudentCount / data.siswa.length * 100)) : 0;
-  const selectedGrades = grades.filter((item) => item.studentId === student?.id || (!item.studentId && item.siswa === student?.nama));
+  const selectedGrades = grades.filter((item) => recordBelongsToStudent(item, student, data.siswa));
   const subjectAverages = SUBJECTS.map((subject) => {
     const scores = selectedGrades.filter((item) => item.mata_pelajaran === subject).map((item) => item.nilai);
     return { subject, scores, value: average(scores) };
   }).filter((item) => item.scores.length > 0);
-  const overall = student?.rataSemester1 ?? average(selectedGrades.map((item) => item.nilai));
-  const studentPhotos = photos.filter((item) => item.studentId === student?.id || (!item.studentId && item.siswa === student?.nama));
+  const overall = average(subjectAverages.map((item) => item.value));
+  const studentPhotos = photos.filter((item) => recordBelongsToStudent(item, student, data.siswa));
   const terms = ["Semester 1", "Semester 2"];
-  const semesterData = terms.map((semester, termIndex) => {
+  const semesterData = terms.map((semester) => {
     const records = selectedGrades.filter((item) => item.semester?.startsWith(semester));
-    const scores = SUBJECTS.map((subject) => records.find((item) => item.mata_pelajaran === subject)?.nilai);
-    const calculated = average(scores.filter((score) => score !== undefined));
-    const override = termIndex === 0 ? student?.rataSemester1 : student?.rataSemester2;
-    return { semester, records, scores, average: override ?? calculated };
+    const scores = SUBJECTS.map((subject) => {
+      const subjectScores = records.filter((item) => item.mata_pelajaran === subject).map((item) => item.nilai);
+      return subjectScores.length ? average(subjectScores) : undefined;
+    });
+    const availableScores = scores.filter((score) => score !== undefined);
+    const calculated = availableScores.length ? average(availableScores) : undefined;
+    return { semester, records, scores, average: calculated };
   });
   const chartSubjects = SUBJECTS.map((subject) => ({
     subject,
@@ -530,17 +571,17 @@ function Dashboard({ data, year, student, teacherName, isDemo, setSelectedId, on
     },
   };
   return <>
-    <section className="welcome-banner"><div className="welcome-copy"><h2>Selamat Datang, {greetingName}!</h2><p>Kelola data buku induk siswa dengan mudah dan lengkap.</p>{isDemo && <span className="demo-pill"><Info size={12} /> Data contoh pratinjau · belum tersimpan</span>}</div><img className="banner-scene" src="/assets/school-banner.svg" alt="Ilustrasi gedung sekolah dan bendera" /></section>
+    <section className="welcome-banner"><div className="welcome-copy"><h2>Selamat Datang, {greetingName}!</h2><p>Kelola data buku induk siswa dengan mudah dan lengkap.</p></div><img className="banner-scene" src="/assets/school-banner.svg" alt="Ilustrasi gedung sekolah dan bendera" /></section>
     <section className="kpi-grid">
-      <Kpi icon={Users} label="Total Siswa" value={data.siswa.length} hint={isDemo ? "↑ +0 dari semester lalu" : "Siswa terdaftar"} tone="blue" />
-      <Kpi icon={CheckCircle2} label="Data Lengkap" value={isDemo ? completeCount : `${fullData}%`} hint={isDemo ? "↑ 100%" : `${completeCount} profil tervalidasi`} tone="green" />
-      <Kpi icon={Album} label="Foto Terupload" value={isDemo ? photoStudentCount : `${photoRate}%`} hint={isDemo ? "↑ 100%" : `${photos.length} foto semester`} tone="orange" />
-      <Kpi icon={BarChart3} label="Kelas" value={new Set(data.siswa.map((item) => item.kelas).filter(Boolean)).size || 6} hint="Kelas VI" tone="purple" />
+      <Kpi icon={Users} label="Total Siswa" value={data.siswa.length} hint="Siswa terdaftar" tone="blue" />
+      <Kpi icon={CheckCircle2} label="Data Lengkap" value={`${fullData}%`} hint={`${completeCount} profil lengkap`} tone="green" />
+      <Kpi icon={Album} label="Foto Terupload" value={`${photoRate}%`} hint={`${photoStudentCount} siswa memiliki foto`} tone="orange" />
+      <Kpi icon={BarChart3} label="Kelas" value={new Set(data.siswa.map((item) => item.kelas).filter(Boolean)).size} hint="Kelas terdaftar" tone="purple" />
     </section>
     <section className="dashboard-middle">
       <article className="panel profile-panel">
         <PanelHeading icon={UserRound} title="Profil Siswa" trailing={<button className="text-link" onClick={() => { if (student) setSelectedId(student.id); onTab("buku"); }}>Lihat Detail <ArrowRight size={13} /></button>} />
-        {student ? <div className="profile-summary"><img className="student-portrait" src={student.fotoProfil || studentPhotos[0]?.url || "/assets/student-demo.svg"} alt={`Foto ${student.nama}`} /><div className="profile-info"><h3>{student.nama}</h3><Detail label="NIS" value={student.nis} /><Detail label="Kelas" value={student.kelas} /><Detail label="Jenis Kelamin" value={student.jenis_kelamin} /><Detail label="Tempat Lahir" value={student.tempat_lahir} /><Detail label="Tanggal Lahir" value={formatDateId(student.tanggal_lahir)} /></div></div> : <EmptyState text="Tambahkan siswa untuk melihat profil." action="+ Tambah Siswa" onClick={onStudent} />}
+        {student ? <div className="profile-summary">{student.fotoProfil || studentPhotos[0]?.url ? <img className="student-portrait" src={student.fotoProfil || studentPhotos[0]?.url} alt={`Foto ${student.nama}`} /> : <div className="student-portrait portrait-placeholder" aria-label="Foto siswa belum tersedia"><UserRound size={30} /></div>}<div className="profile-info"><h3>{student.nama}</h3><Detail label="NIS" value={student.nis} /><Detail label="Kelas" value={student.kelas} /><Detail label="Jenis Kelamin" value={student.jenis_kelamin} /><Detail label="Tempat Lahir" value={student.tempat_lahir} /><Detail label="Tanggal Lahir" value={formatDateId(student.tanggal_lahir)} /></div></div> : <EmptyState text="Tambahkan siswa untuk melihat profil." action="+ Tambah Siswa" onClick={onStudent} />}
       </article>
       <article className="panel grade-summary-panel">
         <PanelHeading icon={BarChart3} title="Rekap Nilai Rata-Rata" />
@@ -557,7 +598,7 @@ function Dashboard({ data, year, student, teacherName, isDemo, setSelectedId, on
     <section className="dashboard-lower">
       <article className="panel semester-table-panel">
         <PanelHeading icon={ClipboardList} title="Data Nilai per Semester" trailing={<button className="text-link" onClick={() => onTab("nilai")}>Kelola Nilai <ArrowRight size={13} /></button>} />
-        <div className="table-scroll"><table className="data-table semester-data-table"><thead><tr><th>Semester</th>{SUBJECTS.map((subject) => <th key={subject}>{subject}</th>)}<th>Rata-Rata</th><th>Aksi</th></tr></thead><tbody>{semesterData.map((item) => <tr key={item.semester}><td className="term-cell">{item.semester}<small>({year})</small></td>{item.scores.map((score, index) => <td key={SUBJECTS[index]}>{score === undefined ? "—" : formatScore(score)}</td>)}<td><span className="score-pill">{formatScore(item.average)}</span></td><td><div className="row-actions"><button className="row-icon" title="Lihat nilai semester" onClick={() => onViewSemester(item.semester, item.records)}><Eye size={13} /></button><button className="row-icon" title="Edit nilai semester" onClick={() => onSemester(item.semester, item.records)}><Pencil size={13} /></button><button className="row-icon danger-icon" title="Hapus nilai semester" disabled={!isAdmin || !item.records.length} onClick={() => isAdmin && item.records.length && onDeleteSemester(item.semester, item.records)}><Trash2 size={13} /></button></div></td></tr>)}</tbody></table></div>
+        <div className="table-scroll"><table className="data-table semester-data-table"><thead><tr><th>Semester</th>{SUBJECTS.map((subject) => <th key={subject}>{subject}</th>)}<th>Rata-Rata</th><th>Aksi</th></tr></thead><tbody>{semesterData.map((item) => <tr key={item.semester}><td className="term-cell">{item.semester}<small>({year})</small></td>{item.scores.map((score, index) => <td key={SUBJECTS[index]}>{score === undefined ? "—" : formatScore(score)}</td>)}<td><span className="score-pill">{item.average === undefined ? "—" : formatScore(item.average)}</span></td><td><div className="row-actions"><button className="row-icon" title="Lihat nilai semester" onClick={() => onViewSemester(item.semester, item.records)}><Eye size={13} /></button><button className="row-icon" title="Edit nilai semester" onClick={() => onSemester(item.semester, item.records)}><Pencil size={13} /></button><button className="row-icon danger-icon" title="Hapus nilai semester" disabled={!isAdmin || !item.records.length} onClick={() => isAdmin && item.records.length && onDeleteSemester(item.semester, item.records)}><Trash2 size={13} /></button></div></td></tr>)}</tbody></table></div>
         <button className="button button-primary add-semester-button" onClick={() => { const hasFirst = semesterData[0].records.length > 0; const hasSecond = semesterData[1].records.length > 0; const next = hasFirst && !hasSecond ? "Semester 2" : "Semester 1"; const records = semesterData.find((entry) => entry.semester === next)?.records || []; onSemester(next, records); }}><Plus size={15} /> Tambah Semester</button>
       </article>
       <article className="panel performance-panel">
@@ -587,7 +628,7 @@ function StudentsPage({ students, onAdd, onEdit, onDelete, isAdmin }) {
   const filtered = students.filter((item) => `${item.nama} ${item.nis} ${item.kelas}`.toLowerCase().includes(search.toLowerCase()));
   return <><PageTitle eyebrow="DATA MASTER" title="Data Siswa" description="Kelola identitas dan informasi dasar seluruh siswa." action={<button className="button button-primary" onClick={onAdd}><Plus size={17} /> Tambah Siswa</button>} />
     <div className="panel page-panel"><div className="toolbar"><div className="search-field"><Search size={16} /><input placeholder="Cari nama, NIS, atau kelas..." value={search} onChange={(event) => setSearch(event.target.value)} /></div><span className="result-count">{filtered.length} siswa</span></div>
-      <div className="table-scroll"><table className="data-table full-table"><thead><tr><th>Siswa</th><th>NIS</th><th>Kelas</th><th>Jenis Kelamin</th><th>Wali Murid</th><th>No. HP Wali</th><th>Status</th><th>Aksi</th></tr></thead><tbody>{filtered.map((student) => <tr key={student.id}><td><div className="student-cell"><div className="avatar">{student.nama?.slice(0, 1)}</div><b>{student.nama}</b></div></td><td>{student.nis || "—"}</td><td><span className="class-tag">{student.kelas || "—"}</span></td><td>{student.jenis_kelamin || "—"}</td><td>{student.nama_wali || "—"}</td><td>{student.no_hp_wali || "—"}</td><td><span className={`status-tag ${student.status_data === "Lengkap" ? "status-ok" : "status-warn"}`}>{student.status_data || "Perlu dilengkapi"}</span></td><td><div className="row-actions"><button className="row-icon" title="Edit siswa" onClick={() => onEdit(student)}><Pencil size={15} /></button>{isAdmin && <button className="row-icon danger-icon" title="Hapus siswa" onClick={() => onDelete(student)}><Trash2 size={15} /></button>}</div></td></tr>)}</tbody></table>{!filtered.length && <EmptyState text={students.length ? "Tidak ada siswa yang cocok dengan pencarian." : "Belum ada data siswa."} action={!students.length ? "+ Tambah Siswa" : null} onClick={onAdd} />}</div>
+      <div className="table-scroll"><table className="data-table full-table"><thead><tr><th>Siswa</th><th>NIS</th><th>Kelas</th><th>Jenis Kelamin</th><th>Wali Murid</th><th>No. HP Wali</th><th>Status</th><th>Aksi</th></tr></thead><tbody>{filtered.map((student) => <tr key={student.id}><td><div className="student-cell"><div className="avatar">{student.nama?.slice(0, 1)}</div><b>{student.nama}</b></div></td><td>{student.nis || "—"}</td><td><span className="class-tag">{student.kelas || "—"}</span></td><td>{student.jenis_kelamin || "—"}</td><td>{student.nama_wali || "—"}</td><td>{student.no_hp_wali || "—"}</td><td><span className={`status-tag ${isStudentComplete(student) ? "status-ok" : "status-warn"}`}>{isStudentComplete(student) ? "Lengkap" : "Belum Lengkap"}</span></td><td><div className="row-actions"><button className="row-icon" title="Edit siswa" onClick={() => onEdit(student)}><Pencil size={15} /></button>{isAdmin && <button className="row-icon danger-icon" title="Hapus siswa" onClick={() => onDelete(student)}><Trash2 size={15} /></button>}</div></td></tr>)}</tbody></table>{!filtered.length && <EmptyState text={students.length ? "Tidak ada siswa yang cocok dengan pencarian." : "Belum ada data siswa."} action={!students.length ? "+ Tambah Siswa" : null} onClick={onAdd} />}</div>
     </div></>;
 }
 
@@ -597,11 +638,11 @@ function BookPage({ students, selected, setSelectedId, grades, photos, onEdit })
   const list = students.filter((item) => `${item.nama} ${item.nis}`.toLowerCase().includes(query.toLowerCase()));
   const record = students.find((item) => item.id === selectedDetail) || selected;
   useEffect(() => { if (!selectedDetail && selected) setSelectedDetail(selected.id); }, [selected, selectedDetail]);
-  const recordGrades = grades.filter((item) => item.studentId === record?.id || (!item.studentId && item.siswa === record?.nama));
-  const recordPhotos = photos.filter((item) => item.studentId === record?.id || (!item.studentId && item.siswa === record?.nama));
+  const recordGrades = grades.filter((item) => recordBelongsToStudent(item, record, students));
+  const recordPhotos = photos.filter((item) => recordBelongsToStudent(item, record, students));
   return <><PageTitle eyebrow="ARSIP AKADEMIK" title="Buku Induk Siswa" description="Ringkasan riwayat identitas, nilai, dan dokumentasi siswa." />
     <div className="book-layout"><aside className="panel student-list-panel"><div className="search-field"><Search size={15} /><input placeholder="Cari siswa..." value={query} onChange={(event) => setQuery(event.target.value)} /></div><div className="student-list">{list.map((item) => <button key={item.id} className={`student-list-item ${record?.id === item.id ? "selected" : ""}`} onClick={() => { setSelectedDetail(item.id); setSelectedId(item.id); }}><div className="avatar">{item.nama?.slice(0, 1)}</div><span><b>{item.nama}</b><small>NIS {item.nis || "—"} · {item.kelas}</small></span><ChevronRight size={15} /></button>)}</div></aside>
-      {record ? <div className="book-record"><article className="panel book-profile"><div className="book-profile-head"><div className="profile-photo">{record.fotoProfil ? <img src={record.fotoProfil} alt="" /> : <UserRound size={31} />}</div><div><span className="eyebrow">IDENTITAS PESERTA DIDIK</span><h2>{record.nama}</h2><span className="muted">NIS {record.nis || "—"} · Kelas {record.kelas || "—"}</span></div><button className="button button-quiet button-small edit-book" onClick={() => onEdit(record)}><Pencil size={14} /> Edit Profil</button></div><div className="detail-grid"><Detail label="Jenis Kelamin" value={record.jenis_kelamin} /><Detail label="Tempat Lahir" value={record.tempat_lahir} /><Detail label="Tanggal Lahir" value={record.tanggal_lahir} /><Detail label="Nama Wali" value={record.nama_wali} /><Detail label="No. HP Wali" value={record.no_hp_wali} /><Detail label="Status Data" value={record.status_data} /></div></article>
+      {record ? <div className="book-record"><article className="panel book-profile"><div className="book-profile-head"><div className="profile-photo">{record.fotoProfil ? <img src={record.fotoProfil} alt="" /> : <UserRound size={31} />}</div><div><span className="eyebrow">IDENTITAS PESERTA DIDIK</span><h2>{record.nama}</h2><span className="muted">NIS {record.nis || "—"} · Kelas {record.kelas || "—"}</span></div><button className="button button-quiet button-small edit-book" onClick={() => onEdit(record)}><Pencil size={14} /> Edit Profil</button></div><div className="detail-grid"><Detail label="Jenis Kelamin" value={record.jenis_kelamin} /><Detail label="Tempat Lahir" value={record.tempat_lahir} /><Detail label="Tanggal Lahir" value={record.tanggal_lahir} /><Detail label="Nama Wali" value={record.nama_wali} /><Detail label="No. HP Wali" value={record.no_hp_wali} /><Detail label="Status Data" value={isStudentComplete(record) ? "Lengkap" : "Belum Lengkap"} /></div></article>
         <article className="panel"><PanelHeading title="Riwayat Nilai" subtitle="Tahun pelajaran terpilih" /><div className="table-scroll"><table className="data-table"><thead><tr><th>Semester</th><th>Mata Pelajaran</th><th>Jenis</th><th>Nilai</th></tr></thead><tbody>{recordGrades.map((item) => <tr key={item.id}><td>{displaySemester(item.semester)}</td><td>{item.mata_pelajaran}</td><td>{item.jenis_nilai || "Ujian Semester"}</td><td><span className="score-pill">{formatNumber(item.nilai)}</span></td></tr>)}</tbody></table>{!recordGrades.length && <div className="empty-inline">Belum ada data nilai pada periode ini.</div>}</div></article>
         <article className="panel"><PanelHeading title="Arsip Foto Semester" /><div className="archive-photo-grid">{recordPhotos.map((item) => <a key={item.id} href={item.url} target="_blank" rel="noreferrer" className="archive-photo">{item.url && <img src={item.url} alt="" />}<b>{displaySemester(item.semester)}</b><small>{item.tahunPelajaran || "Tahun pelajaran"}</small></a>)}</div>{!recordPhotos.length && <div className="empty-inline">Belum ada foto tersimpan untuk periode ini.</div>}</article></div> : <div className="panel empty-book"><EmptyState text="Tambahkan siswa untuk membuat buku induk." /></div>}
     </div></>;
@@ -610,30 +651,39 @@ function BookPage({ students, selected, setSelectedId, grades, photos, onEdit })
 function GradesPage({ students, grades, year, onAdd, onEdit, onDelete, isAdmin }) {
   const [search, setSearch] = useState("");
   const [semester, setSemester] = useState("Semua semester");
-  const filtered = grades.filter((item) => `${item.siswa} ${item.mata_pelajaran}`.toLowerCase().includes(search.toLowerCase()) && (semester === "Semua semester" || item.semester?.startsWith(semester)));
+  const filtered = grades.filter((item) => `${recordStudentName(item, students)} ${item.mata_pelajaran}`.toLowerCase().includes(search.toLowerCase()) && (semester === "Semua semester" || item.semester?.startsWith(semester)));
   return <><PageTitle eyebrow={`TAHUN PELAJARAN ${year}`} title="Nilai Semester" description="Input dan tinjau nilai mata pelajaran per siswa dan semester." action={<button className="button button-primary" onClick={onAdd}><Plus size={17} /> Input Nilai</button>} />
     <div className="panel page-panel"><div className="toolbar"><div className="search-field"><Search size={16} /><input placeholder="Cari siswa atau mata pelajaran..." value={search} onChange={(event) => setSearch(event.target.value)} /></div><select className="filter-select" value={semester} onChange={(event) => setSemester(event.target.value)}><option>Semua semester</option><option>Semester 1</option><option>Semester 2</option></select><span className="result-count">{filtered.length} nilai</span></div>
-      <div className="table-scroll"><table className="data-table full-table"><thead><tr><th>Nama Siswa</th><th>Mata Pelajaran</th><th>Jenis Nilai</th><th>Nilai</th><th>Semester</th><th>Rata-rata mapel</th><th>Aksi</th></tr></thead><tbody>{filtered.map((item) => <tr key={item.id}><td><b>{item.siswa || students.find((student) => student.id === item.studentId)?.nama || "—"}</b></td><td>{item.mata_pelajaran}</td><td>{item.jenis_nilai || "Ujian Semester"}</td><td><span className="score-pill">{formatNumber(item.nilai)}</span></td><td>{item.semester}</td><td>{formatNumber(average(filtered.filter((other) => other.studentId === item.studentId && other.mata_pelajaran === item.mata_pelajaran).map((other) => other.nilai)))}</td><td><div className="row-actions"><button className="row-icon" onClick={() => onEdit(item)} title="Edit"><Pencil size={15} /></button>{isAdmin && <button className="row-icon danger-icon" onClick={() => onDelete(item)} title="Hapus"><Trash2 size={15} /></button>}</div></td></tr>)}</tbody></table>{!filtered.length && <EmptyState text="Nilai untuk filter ini belum tersedia." action="+ Input Nilai" onClick={onAdd} />}</div>
+      <div className="table-scroll"><table className="data-table full-table"><thead><tr><th>Nama Siswa</th><th>Mata Pelajaran</th><th>Jenis Nilai</th><th>Nilai</th><th>Semester</th><th>Rata-rata mapel</th><th>Aksi</th></tr></thead><tbody>{filtered.map((item) => { const subjectAverage = averageForStudentSubject(filtered, item, students); return <tr key={item.id}><td><b>{recordStudentName(item, students)}</b></td><td>{item.mata_pelajaran}</td><td>{item.jenis_nilai || "Ujian Semester"}</td><td><span className="score-pill">{formatNumber(item.nilai)}</span></td><td>{item.semester}</td><td>{subjectAverage === undefined ? "—" : formatNumber(subjectAverage)}</td><td><div className="row-actions"><button className="row-icon" onClick={() => onEdit(item)} title="Edit"><Pencil size={15} /></button>{isAdmin && <button className="row-icon danger-icon" onClick={() => onDelete(item)} title="Hapus"><Trash2 size={15} /></button>}</div></td></tr>; })}</tbody></table>{!filtered.length && <EmptyState text="Nilai untuk filter ini belum tersedia." action="+ Input Nilai" onClick={onAdd} />}</div>
     </div></>;
 }
 
 function PhotosPage({ students, photos, onAdd, onDelete, isAdmin }) {
   const [query, setQuery] = useState("");
-  const filtered = photos.filter((item) => `${item.siswa} ${item.semester}`.toLowerCase().includes(query.toLowerCase()));
+  const filtered = photos.filter((item) => `${recordStudentName(item, students)} ${item.semester}`.toLowerCase().includes(query.toLowerCase()));
   return <><PageTitle eyebrow="DOKUMENTASI SISWA" title="Foto Semester" description="Simpan foto perkembangan siswa per semester dalam arsip digital." action={<button className="button button-primary" onClick={onAdd}><Upload size={16} /> Unggah Foto</button>} />
     <div className="panel page-panel"><div className="toolbar"><div className="search-field"><Search size={16} /><input placeholder="Cari nama siswa..." value={query} onChange={(event) => setQuery(event.target.value)} /></div><span className="result-count">{filtered.length} foto</span></div>
-      {filtered.length ? <div className="photo-grid">{filtered.map((item) => <article className="photo-card" key={item.id}><a href={item.url} target="_blank" rel="noreferrer" className="photo-card-image">{item.url ? <img src={item.url} alt={`Foto ${item.siswa}`} /> : <Album size={27} />}</a><div className="photo-card-copy"><div><b>{item.siswa || students.find((student) => student.id === item.studentId)?.nama || "Siswa"}</b><span>{displaySemester(item.semester)} · {item.tahunPelajaran || "—"}</span></div><div className="row-actions"><a className="row-icon" href={item.url} target="_blank" rel="noreferrer" title="Lihat foto"><ArrowDownToLine size={15} /></a>{isAdmin && <button className="row-icon danger-icon" onClick={() => onDelete(item)} title="Hapus"><Trash2 size={15} /></button>}</div></div></article>)}</div> : <EmptyState text="Belum ada foto untuk tahun pelajaran ini." action="+ Unggah Foto" onClick={onAdd} />}
+      {filtered.length ? <div className="photo-grid">{filtered.map((item) => <article className="photo-card" key={item.id}><a href={item.url} target="_blank" rel="noreferrer" className="photo-card-image">{item.url ? <img src={item.url} alt={`Foto ${recordStudentName(item, students)}`} /> : <Album size={27} />}</a><div className="photo-card-copy"><div><b>{recordStudentName(item, students)}</b><span>{displaySemester(item.semester)} · {item.tahunPelajaran || "—"}</span></div><div className="row-actions"><a className="row-icon" href={item.url} target="_blank" rel="noreferrer" title="Lihat foto"><ArrowDownToLine size={15} /></a>{isAdmin && <button className="row-icon danger-icon" onClick={() => onDelete(item)} title="Hapus"><Trash2 size={15} /></button>}</div></div></article>)}</div> : <EmptyState text="Belum ada foto untuk tahun pelajaran ini." action="+ Unggah Foto" onClick={onAdd} />}
     </div></>;
 }
 
 function ReportsPage({ students, grades, year }) {
   const report = students.map((student) => {
-    const records = grades.filter((item) => item.studentId === student.id || (!item.studentId && item.siswa === student.nama));
-    return { ...student, nilaiRata: average(records.map((item) => item.nilai)), jumlahNilai: records.length };
+    const records = grades.filter((item) => recordBelongsToStudent(item, student, students));
+    const subjectAverages = SUBJECTS.map((subject) => records
+      .filter((item) => item.mata_pelajaran === subject)
+      .map((item) => item.nilai))
+      .filter((scores) => scores.length > 0)
+      .map((scores) => average(scores));
+    return {
+      ...student,
+      nilaiRata: subjectAverages.length ? average(subjectAverages) : undefined,
+      jumlahNilai: records.length,
+    };
   });
   return <><PageTitle eyebrow="REKAPITULASI" title="Laporan Akademik" description={`Ringkasan capaian siswa tahun pelajaran ${year}.`} action={<button className="button button-primary" onClick={() => window.print()}><ArrowDownToLine size={16} /> Cetak / Simpan PDF</button>} />
-    <div className="report-stats"><div className="panel report-stat"><span>Total siswa</span><b>{students.length}</b><small>Peserta didik terdaftar</small></div><div className="panel report-stat"><span>Rata-rata sekolah</span><b>{formatNumber(average(report.filter((item) => item.jumlahNilai).map((item) => item.nilaiRata)))}</b><small>Dari nilai yang tersedia</small></div><div className="panel report-stat"><span>Data nilai masuk</span><b>{grades.length}</b><small>Nilai semester tercatat</small></div></div>
-    <div className="panel page-panel print-panel"><PanelHeading title="Rekap Nilai Siswa" subtitle={`${SCHOOL} · ${year}`} /><div className="table-scroll"><table className="data-table full-table"><thead><tr><th>No.</th><th>NIS</th><th>Nama Siswa</th><th>Kelas</th><th>Jumlah Nilai</th><th>Rata-rata</th><th>Keterangan</th></tr></thead><tbody>{report.map((item, index) => <tr key={item.id}><td>{index + 1}</td><td>{item.nis || "—"}</td><td><b>{item.nama}</b></td><td>{item.kelas || "—"}</td><td>{item.jumlahNilai}</td><td><span className="score-pill">{formatNumber(item.nilaiRata)}</span></td><td>{item.jumlahNilai ? item.nilaiRata >= 75 ? "Tuntas" : "Perlu pendampingan" : "Belum ada nilai"}</td></tr>)}</tbody></table></div></div>
+    <div className="report-stats"><div className="panel report-stat"><span>Total siswa</span><b>{students.length}</b><small>Peserta didik terdaftar</small></div><div className="panel report-stat"><span>Rata-rata sekolah</span><b>{formatNumber(average(report.filter((item) => item.nilaiRata !== undefined).map((item) => item.nilaiRata)))}</b><small>Dari nilai yang tersedia</small></div><div className="panel report-stat"><span>Data nilai masuk</span><b>{grades.length}</b><small>Nilai semester tercatat</small></div></div>
+    <div className="panel page-panel print-panel"><PanelHeading title="Rekap Nilai Siswa" subtitle={`${SCHOOL} · ${year}`} /><div className="table-scroll"><table className="data-table full-table"><thead><tr><th>No.</th><th>NIS</th><th>Nama Siswa</th><th>Kelas</th><th>Jumlah Nilai</th><th>Rata-rata</th><th>Keterangan</th></tr></thead><tbody>{report.map((item, index) => <tr key={item.id}><td>{index + 1}</td><td>{item.nis || "—"}</td><td><b>{item.nama}</b></td><td>{item.kelas || "—"}</td><td>{item.jumlahNilai}</td><td><span className="score-pill">{item.nilaiRata === undefined ? "—" : formatNumber(item.nilaiRata)}</span></td><td>{item.nilaiRata === undefined ? "Belum ada nilai" : item.nilaiRata >= 75 ? "Tuntas" : "Perlu pendampingan"}</td></tr>)}</tbody></table></div></div>
   </>;
 }
 
@@ -649,7 +699,7 @@ function StudentModal({ record, busy, onClose, onSave }) {
     nis: record?.nis || "", nama: record?.nama || "", kelas: record?.kelas || "VI A",
     jenis_kelamin: record?.jenis_kelamin || "Laki-laki", tempat_lahir: record?.tempat_lahir || "",
     tanggal_lahir: record?.tanggal_lahir || "", nama_wali: record?.nama_wali || "",
-    no_hp_wali: record?.no_hp_wali || "", status_data: record?.status_data || "Lengkap",
+    no_hp_wali: record?.no_hp_wali || "",
   });
   const change = (key) => (event) => setForm({ ...form, [key]: event.target.value });
   return <Modal title={record ? "Edit data siswa" : "Tambah siswa baru"} onClose={onClose} wide><form onSubmit={(event) => { event.preventDefault(); onSave(form); }}><div className="modal-body form-grid">
@@ -657,15 +707,11 @@ function StudentModal({ record, busy, onClose, onSave }) {
     <Field label="Kelas" required><input className="field" value={form.kelas} onChange={change("kelas")} required /></Field><Field label="Jenis kelamin"><select className="field" value={form.jenis_kelamin} onChange={change("jenis_kelamin")}><option>Laki-laki</option><option>Perempuan</option></select></Field>
     <Field label="Tempat lahir"><input className="field" value={form.tempat_lahir} onChange={change("tempat_lahir")} /></Field><Field label="Tanggal lahir"><input className="field" type="date" value={form.tanggal_lahir} onChange={change("tanggal_lahir")} /></Field>
     <Field label="Nama wali" required><input className="field" value={form.nama_wali} onChange={change("nama_wali")} required /></Field><Field label="No. HP wali" required><input className="field" type="tel" value={form.no_hp_wali} onChange={change("no_hp_wali")} required /></Field>
-    <Field label="Status data"><select className="field" value={form.status_data} onChange={change("status_data")}><option>Lengkap</option><option>Belum Lengkap</option></select></Field>
   </div><footer className="modal-foot"><button type="button" className="button button-quiet" onClick={onClose}>Batal</button><button className="button button-primary" disabled={busy}>{busy ? "Menyimpan..." : "Simpan Data"}</button></footer></form></Modal>;
 }
 
 function SemesterModal({ student, semester, rows, busy, onClose, onSave }) {
-  const [scores, setScores] = useState(SUBJECTS.map((subject) => {
-    const record = rows.find((item) => item.mata_pelajaran === subject);
-    return record ? String(record.nilai) : "";
-  }));
+  const [scores, setScores] = useState(SUBJECTS.map((subject) => semesterDraftScore(rows, subject)));
   return <Modal title={`Nilai ${semester}`} onClose={onClose} wide><form onSubmit={(event) => { event.preventDefault(); onSave({ student, semester, scores }); }}><div className="modal-body semester-form-grid">
     <p className="semester-modal-student"><b>{student?.nama || "Siswa"}</b><span>NIS {student?.nis || "—"} · {student?.kelas || "—"}</span></p>
     {SUBJECTS.map((subject, index) => <Field label={subject} required key={subject}><input className="field" type="number" min="0" max="100" step="0.01" value={scores[index]} onChange={(event) => setScores(scores.map((score, current) => current === index ? event.target.value : score))} placeholder="0–100" required /></Field>)}
@@ -673,26 +719,30 @@ function SemesterModal({ student, semester, rows, busy, onClose, onSave }) {
 }
 
 function SemesterViewModal({ student, semester, rows, onClose }) {
-  const scoreFor = (subject) => rows.find((item) => item.mata_pelajaran === subject)?.nilai;
+  const scoreFor = (subject) => {
+    const scores = rows.filter((item) => item.mata_pelajaran === subject).map((item) => item.nilai);
+    return scores.length ? average(scores) : undefined;
+  };
   const scores = SUBJECTS.map(scoreFor).filter((value) => value !== undefined);
   return <Modal title={`Rekap ${semester}`} onClose={onClose}>
     <div className="modal-body semester-view-body"><div className="semester-modal-student"><b>{student?.nama || "Siswa"}</b><span>NIS {student?.nis || "—"} · {student?.kelas || "—"}</span></div>
       <div className="semester-view-list">{SUBJECTS.map((subject) => <div key={subject}><span>{subject}</span><b>{scoreFor(subject) === undefined ? "—" : formatScore(scoreFor(subject))}</b></div>)}</div>
-      <div className="semester-view-total"><span>Rata-rata semester</span><b>{formatScore(average(scores))}</b></div>
+      <div className="semester-view-total"><span>Rata-rata semester</span><b>{scores.length ? formatScore(average(scores)) : "—"}</b></div>
     </div><footer className="modal-foot"><button className="button button-primary" onClick={onClose}>Tutup</button></footer>
   </Modal>;
 }
 
 function GradeModal({ record, students, year, busy, onClose, onSave }) {
+  const linkedStudent = record ? resolveStudentForRecord(record, students) : null;
   const [form, setForm] = useState({
-    studentId: record?.studentId || students[0]?.id || "", mata_pelajaran: record?.mata_pelajaran || SUBJECTS[0],
+    studentId: linkedStudent?.id || (record ? "" : students[0]?.id || ""), mata_pelajaran: record?.mata_pelajaran || SUBJECTS[0],
     jenis_nilai: record?.jenis_nilai || "Ujian Semester", nilai: record?.nilai ?? 90,
     semester: record?.semester?.startsWith("Semester 2") ? "Semester 2" : "Semester 1",
   });
   const student = students.find((item) => item.id === form.studentId);
   const change = (key) => (event) => setForm({ ...form, [key]: event.target.value });
-  return <Modal title={record ? "Edit nilai semester" : "Input nilai semester"} onClose={onClose} wide><form onSubmit={(event) => { event.preventDefault(); onSave({ ...form, siswa: student?.nama || "", nilai: Number(form.nilai), semester: makeSemester(form.semester.slice(-1), year), tahunPelajaran: year }); }}><div className="modal-body form-grid">
-    <Field label="Nama siswa" required><select className="field" value={form.studentId} onChange={change("studentId")} required>{students.map((item) => <option value={item.id} key={item.id}>{item.nama} · {item.kelas}</option>)}</select></Field><Field label="Mata pelajaran" required><select className="field" value={form.mata_pelajaran} onChange={change("mata_pelajaran")}>{SUBJECTS.map((subject) => <option key={subject}>{subject}</option>)}</select></Field>
+  return <Modal title={record ? "Edit nilai semester" : "Input nilai semester"} onClose={onClose} wide><form onSubmit={(event) => { event.preventDefault(); onSave({ ...form, nilai: Number(form.nilai), semester: makeSemester(form.semester.slice(-1), year), tahunPelajaran: year }); }}><div className="modal-body form-grid">
+    <Field label="Nama siswa" required><select className="field" value={form.studentId} onChange={change("studentId")} required><option value="" disabled>Pilih siswa</option>{students.map((item) => <option value={item.id} key={item.id}>{item.nama} · {item.kelas}</option>)}</select></Field><Field label="Mata pelajaran" required><select className="field" value={form.mata_pelajaran} onChange={change("mata_pelajaran")}>{SUBJECTS.map((subject) => <option key={subject}>{subject}</option>)}</select></Field>
     <Field label="Semester" required><select className="field" value={form.semester} onChange={change("semester")}><option>Semester 1</option><option>Semester 2</option></select></Field><Field label="Jenis nilai"><input className="field" value={form.jenis_nilai} onChange={change("jenis_nilai")} /></Field>
     <Field label="Nilai (0–100)" required><input className="field" type="number" min="0" max="100" step="0.1" value={form.nilai} onChange={change("nilai")} required /></Field>
   </div><footer className="modal-foot"><button type="button" className="button button-quiet" onClick={onClose}>Batal</button><button className="button button-primary" disabled={busy || !students.length}>{busy ? "Menyimpan..." : "Simpan Nilai"}</button></footer></form></Modal>;
@@ -713,9 +763,8 @@ function PhotoModal({ students, year, busy, onClose, onSave }) {
     setFile(selected); setPreview(URL.createObjectURL(selected)); setError("");
   };
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
-  const student = students.find((item) => item.id === studentId);
-  return <Modal title="Unggah foto semester" onClose={onClose} wide><form onSubmit={(event) => { event.preventDefault(); onSave({ studentId, siswa: student?.nama || "", semester, tahunPelajaran: year, url }, file); }}><div className="modal-body form-grid">
-    <Field label="Nama siswa" required><select className="field" value={studentId} onChange={(event) => setStudentId(event.target.value)} required>{students.map((item) => <option value={item.id} key={item.id}>{item.nama} · {item.kelas}</option>)}</select></Field><Field label="Semester" required><select className="field" value={semester} onChange={(event) => setSemester(event.target.value)}><option>Semester 1</option><option>Semester 2</option></select></Field>
+  return <Modal title="Unggah foto semester" onClose={onClose} wide><form onSubmit={(event) => { event.preventDefault(); onSave({ studentId, semester, tahunPelajaran: year, url }, file); }}><div className="modal-body form-grid">
+    <Field label="Nama siswa" required><select className="field" value={studentId} onChange={(event) => setStudentId(event.target.value)} required><option value="" disabled>Pilih siswa</option>{students.map((item) => <option value={item.id} key={item.id}>{item.nama} · {item.kelas}</option>)}</select></Field><Field label="Semester" required><select className="field" value={semester} onChange={(event) => setSemester(event.target.value)}><option>Semester 1</option><option>Semester 2</option></select></Field>
     <Field label="File foto (opsional)"><input className="field file-field" type="file" accept="image/*" onChange={handleFile} /><small className="field-help">Foto akan diperkecil otomatis sebelum disimpan ke Firebase Storage.</small></Field><Field label="Atau tautan foto"><input className="field" type="url" placeholder="https://..." value={url} onChange={(event) => setUrl(event.target.value)} /></Field>
     {preview && <div className="upload-preview"><img src={preview} alt="Pratinjau foto" /><span>{file?.name}</span><button type="button" className="icon-btn" onClick={() => { setFile(null); setPreview(""); }}><X size={15} /></button></div>}
     {error && <div className="form-error span-two">{error}</div>}

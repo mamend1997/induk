@@ -527,6 +527,7 @@ body { font-variant-numeric: tabular-nums; }
 .panel-heading > .text-link, .panel-heading .text-link { font-size: max(var(--text-min), calc(7px * var(--text-scale))); }
 .profile-summary { height: calc(100% - 27px); display: flex; align-items: center; gap: 11px; }
 .student-portrait { width: 96px; height: 120px; flex: 0 0 96px; object-fit: cover; border: 1px solid #e4e9f2; border-radius: 9px; background: #f0f4fb; }
+.portrait-placeholder { display: grid; place-items: center; color: #8da2bf; }
 .profile-info { min-width: 0; flex: 1; display: grid; align-content: center; gap: 4px; }
 .profile-info h3 { overflow: hidden; margin: 0 0 3px; color: #122449; font: 800 10px/1.2 Manrope,sans-serif; font-size: max(var(--text-min), calc(10px * var(--text-scale))); text-overflow: ellipsis; white-space: nowrap; }
 .profile-info .detail-item { display: grid; grid-template-columns: minmax(70px, 38%) 1fr; align-items: baseline; gap: 5px; min-width: 0; }

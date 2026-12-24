@@ -19,6 +19,71 @@ service cloud.firestore {
       return activeStaff() && profile().role == 'Admin';
     }
 
+    function studentIsComplete(data) {
+      return data.nis.size() > 0
+        && data.nama.size() > 0
+        && data.kelas.size() > 0
+        && data.jenis_kelamin.size() > 0
+        && data.tanggal_lahir.size() > 0
+        && data.nama_wali.size() > 0
+        && data.no_hp_wali.size() > 0;
+    }
+
+    function validStudent() {
+      return request.resource.data.keys().hasAll([
+          'nis', 'nama', 'kelas', 'jenis_kelamin', 'tempat_lahir',
+          'tanggal_lahir', 'nama_wali', 'no_hp_wali', 'status_data'
+        ])
+        && request.resource.data.nis is string
+        && request.resource.data.nis.size() > 0
+        && request.resource.data.nama is string
+        && request.resource.data.nama.size() > 0
+        && request.resource.data.kelas is string
+        && request.resource.data.kelas.size() > 0
+        && request.resource.data.jenis_kelamin in ['Laki-laki', 'Perempuan']
+        && request.resource.data.tempat_lahir is string
+        && request.resource.data.tanggal_lahir is string
+        && request.resource.data.nama_wali is string
+        && request.resource.data.nama_wali.size() > 0
+        && request.resource.data.no_hp_wali is string
+        && request.resource.data.no_hp_wali.size() > 0
+        && request.resource.data.status_data in ['Lengkap', 'Belum Lengkap']
+        && request.resource.data.status_data
+          == (studentIsComplete(request.resource.data) ? 'Lengkap' : 'Belum Lengkap');
+    }
+
+    function hasStudentReference(data) {
+      return data.studentId is string
+        && exists(/databases/$(database)/documents/siswa/$(data.studentId));
+    }
+
+    function validGrade() {
+      return hasStudentReference(request.resource.data)
+        && request.resource.data.mata_pelajaran in [
+          'Matematika', 'Bahasa Indonesia', 'IPA', 'IPS', 'PKn'
+        ]
+        && request.resource.data.nilai is number
+        && request.resource.data.nilai >= 0
+        && request.resource.data.nilai <= 100
+        && request.resource.data.semester is string
+        && request.resource.data.semester.size() > 0
+        && request.resource.data.tahunPelajaran is string
+        && request.resource.data.tahunPelajaran.size() > 0
+        && (!('siswa' in request.resource.data) || request.resource.data.siswa is string);
+    }
+
+    function validPhoto() {
+      return hasStudentReference(request.resource.data)
+        && request.resource.data.url is string
+        && request.resource.data.url.size() > 0
+        && request.resource.data.storagePath is string
+        && request.resource.data.semester is string
+        && request.resource.data.semester.size() > 0
+        && request.resource.data.tahunPelajaran is string
+        && request.resource.data.tahunPelajaran.size() > 0
+        && (!('siswa' in request.resource.data) || request.resource.data.siswa is string);
+    }
+
     match /users/{uid} {
       allow read: if signedIn() && request.auth.uid == uid;
       allow create, update, delete: if false;
@@ -26,19 +91,19 @@ service cloud.firestore {
 
     match /siswa/{recordId} {
       allow read: if activeStaff();
-      allow create, update: if activeStaff();
+      allow create, update: if activeStaff() && validStudent();
       allow delete: if admin();
     }
 
     match /nilai/{recordId} {
       allow read: if activeStaff();
-      allow create, update: if activeStaff();
+      allow create, update: if activeStaff() && validGrade();
       allow delete: if admin();
     }
 
     match /foto/{recordId} {
       allow read: if activeStaff();
-      allow create, update: if activeStaff();
+      allow create, update: if activeStaff() && validPhoto();
       allow delete: if admin();
     }
 
