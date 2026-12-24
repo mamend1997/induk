@@ -565,6 +565,8 @@ function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [profileEditOpen, setProfileEditOpen] = useState(false);
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+  const [logoutBusy, setLogoutBusy] = useState(false);
   const toastTimer = useRef(null);
 
   const setTab = useCallback((nextTab, nextSettingsTab = "identity") => {
@@ -1025,7 +1027,17 @@ function App() {
       toastMessage(getError(error));
     } finally { setBusy(false); }
   };
-  const logout = async () => { try { await signOut(auth); } catch (error) { toastMessage(getError(error)); } };
+  const logout = async () => {
+    setLogoutBusy(true);
+    try {
+      await signOut(auth);
+      setLogoutConfirmOpen(false);
+    } catch (error) {
+      toastMessage(getError(error));
+    } finally {
+      setLogoutBusy(false);
+    }
+  };
   const saveSchoolIdentity = async (values) => {
     setBusy(true);
     try {
@@ -1346,7 +1358,7 @@ function App() {
     <div className="top-brand"><BookOpen size={35} strokeWidth={2.2} /><div><b>Buku Induk Digital</b></div></div>
     <div className="top-actions"><div className="year-picker"><CalendarDays size={16} /><span>Tahun Pelajaran</span><CustomSelect className="year-select" ariaLabel="Tahun Pelajaran" value={year} onChange={(event) => setYear(event.target.value)} options={yearOptions} /></div>
       <div className="profile-menu-wrap"><button className="profile-chip" onClick={() => setProfileMenuOpen(!profileMenuOpen)} aria-expanded={profileMenuOpen}><div className="avatar avatar-small"><img src={profile.fotoProfilData || profile.photoURL || profile.fotoProfil || "/assets/teacher-avatar.svg"} alt="" /></div><span><b>{teacherName}</b><small>{teacherRole}</small></span><ChevronDown size={14} /></button>
-        {profileMenuOpen && <div className="profile-menu"><button onClick={() => { setProfileEditOpen(true); setProfileMenuOpen(false); }}><Pencil size={14} /> Edit Profil</button><button onClick={logout}><LogOut size={14} /> Keluar</button></div>}
+        {profileMenuOpen && <div className="profile-menu"><button onClick={() => { setProfileEditOpen(true); setProfileMenuOpen(false); }}><Pencil size={14} /> Edit Profil</button><button onClick={() => { setProfileMenuOpen(false); setLogoutConfirmOpen(true); }}><LogOut size={14} /> Keluar</button></div>}
       </div>
     </div>
   </header>;
@@ -1401,6 +1413,7 @@ function App() {
     </div></div></main>
     <Toast message={toast} />
     {profileEditOpen && <ProfileEditModal profile={profile} email={user.email || ""} busy={busy} onClose={() => setProfileEditOpen(false)} onSave={saveOwnProfile} />}
+    {logoutConfirmOpen && <ConfirmModal title="Keluar dari akun?" text="Anda yakin ingin keluar? Anda dapat masuk kembali dengan akun ini kapan saja." onCancel={() => setLogoutConfirmOpen(false)} onConfirm={logout} busy={logoutBusy} confirmLabel="Keluar" />}
     {modal?.type === "student" && <StudentModal record={modal.record} classes={classes} year={year} focusPhoto={modal.focusPhoto} busy={busy} onClose={() => setModal(null)} onSave={(values, photos) => saveRecord("siswa", modal.record?.id, values, photos)} />}
     {modal?.type === "classes" && <ClassesModal classes={classes} busy={busy} onClose={() => setModal(null)} onSave={saveClass} />}
     {modal?.type === "subjects" && <SubjectsModal subjects={subjectRecords} busy={busy} loading={subjectsLoading} loadError={subjectLoadError} isAdmin={isAdmin} onRetry={() => setSubjectSyncAttempt((attempt) => attempt + 1)} onClose={() => setModal(null)} onSave={saveSubject} onDelete={deleteSubject} />}
