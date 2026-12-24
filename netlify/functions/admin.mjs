@@ -69,6 +69,11 @@ async function requireStaff(request) {
   try { identity = await services.auth.verifyIdToken(readBearerToken(request)); }
   catch (error) {
     if (error instanceof RequestError) throw error;
+    console.error("Firebase ID token verification failed", {
+      code: error?.code || "",
+      name: error?.name || "",
+      message: error?.message || String(error),
+    });
     throw new RequestError(401, "Sesi Firebase tidak valid atau sudah berakhir. Silakan masuk kembali.");
   }
   const profileSnapshot = await services.db.collection("users").doc(identity.uid).get();
