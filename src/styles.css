@@ -387,15 +387,15 @@ a { color: inherit; }
 .student-photo-heading h3 { margin: 0; color: #354762; font: 700 12px Manrope,sans-serif; font-size: max(var(--text-min), calc(12px * var(--text-scale))); }
 .student-photo-heading span { color: #8390a3; font-size: max(var(--text-min), calc(9px * var(--text-scale))); }
 .student-photo-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
-.password-field { position: relative; }
-.password-field .field { padding-right: 43px; }
-.password-toggle { position: absolute; top: 50%; right: 6px; width: 32px; height: 32px; display: grid; place-items: center; translate: 0 -50%; border: 0; border-radius: 7px; color: #75839a; background: transparent; }
+.password-field { position: relative; width: 100%; }
+.password-field .field { display: block; padding-right: 43px; }
+.password-field .password-toggle { position: absolute; z-index: 1; top: 50%; right: 6px; width: 32px; height: 32px; display: grid; place-items: center; transform: translateY(-50%); border: 0; border-radius: 7px; color: #75839a; background: transparent; }
 .password-toggle:hover { color: #245aba; background: #f1f5fb; }
 .span-two { grid-column: 1 / -1; }
 .form-error { margin-top: 11px; padding: 9px 10px; border: 1px solid #f5d6d7; border-radius: 7px; color: #a3454c; background: #fff8f8; font-size: max(var(--text-min), calc(9px * var(--text-scale))); }
 .modal-body > .form-error { margin: 0; }
 
-.login-page { min-height: 100vh; display: grid; grid-template-columns: minmax(380px, .92fr) 1.08fr; background: #fff; }
+.login-page { position: fixed; z-index: 100; inset: 0; min-height: 100vh; height: 100dvh; display: grid; grid-template-columns: minmax(380px, .92fr) 1.08fr; overflow-y: auto; background: #fff; }
 .login-art { position: relative; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; padding: 32px 38px; color: white; background: linear-gradient(145deg,#1d4ed8 0%,#1e40af 53%,#1e3a8a 100%); }
 .brand-lockup { display: flex; align-items: center; gap: 10px; }
 .art-copy { position: relative; z-index: 1; max-width: 460px; padding-bottom: 30px; }

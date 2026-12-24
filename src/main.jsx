@@ -34,9 +34,26 @@ import "./styles.css";
 ChartJS.register(ArcElement, BarElement, CategoryScale, LinearScale, Tooltip, Legend, ChartDataLabels);
 
 const SCHOOL = "SD Muhammadiyah Cimanggu";
+const SCHOOL_NAME_STORAGE_KEY = "buku-induk-digital.namaSekolah";
 const DEFAULT_SCHOOL_IDENTITY = {
   namaSekolah: SCHOOL, npsn: "", alamat: "", namaKepalaSekolah: "", nip: "", logoData: "",
 };
+function getCachedSchoolIdentity() {
+  try {
+    const namaSekolah = window.localStorage.getItem(SCHOOL_NAME_STORAGE_KEY)?.trim();
+    return { ...DEFAULT_SCHOOL_IDENTITY, ...(namaSekolah ? { namaSekolah } : {}) };
+  } catch (error) {
+    console.warn("Nama sekolah lokal tidak dapat dibaca.", error);
+    return DEFAULT_SCHOOL_IDENTITY;
+  }
+}
+function cacheSchoolName(namaSekolah) {
+  try {
+    window.localStorage.setItem(SCHOOL_NAME_STORAGE_KEY, namaSekolah);
+  } catch (error) {
+    console.warn("Nama sekolah lokal tidak dapat disimpan.", error);
+  }
+}
 const DEFAULT_ACADEMIC_YEAR = "2025/2026";
 const MONTH_NAMES = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
 const WEEKDAY_NAMES = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
@@ -531,7 +548,7 @@ function App() {
   const [subjectsLoading, setSubjectsLoading] = useState(false);
   const [subjectLoadError, setSubjectLoadError] = useState("");
   const [subjectSyncAttempt, setSubjectSyncAttempt] = useState(0);
-  const [schoolIdentity, setSchoolIdentity] = useState(DEFAULT_SCHOOL_IDENTITY);
+  const [schoolIdentity, setSchoolIdentity] = useState(getCachedSchoolIdentity);
   const [schoolIdentityLoading, setSchoolIdentityLoading] = useState(false);
   const [schoolIdentityLoadError, setSchoolIdentityLoadError] = useState("");
   const [schoolIdentitySyncAttempt, setSchoolIdentitySyncAttempt] = useState(0);
@@ -777,17 +794,21 @@ function App() {
 
   useEffect(() => {
     if (!user || !profile) {
-      setSchoolIdentity(DEFAULT_SCHOOL_IDENTITY);
+      setSchoolIdentity(getCachedSchoolIdentity());
       setSchoolIdentityLoading(false);
       setSchoolIdentityLoadError("");
       return undefined;
     }
     let active = true;
-    setSchoolIdentity(DEFAULT_SCHOOL_IDENTITY);
+    setSchoolIdentity(getCachedSchoolIdentity());
     setSchoolIdentityLoading(true);
     setSchoolIdentityLoadError("");
     adminRequest("get-school-identity").then((result) => {
-      if (active) setSchoolIdentity({ ...DEFAULT_SCHOOL_IDENTITY, ...(result.identity || {}) });
+      if (active) {
+        const identity = { ...DEFAULT_SCHOOL_IDENTITY, ...(result.identity || {}) };
+        setSchoolIdentity(identity);
+        cacheSchoolName(identity.namaSekolah);
+      }
     }).catch((error) => {
       if (active) setSchoolIdentityLoadError(getError(error));
     }).finally(() => {
@@ -823,6 +844,11 @@ function App() {
     favicon.href = schoolIdentity.logoData || "/assets/school-crest.svg";
     favicon.type = schoolIdentity.logoData?.match(/^data:(image\/[^;]+)/)?.[1] || "image/svg+xml";
   }, [schoolIdentity.logoData]);
+
+  useEffect(() => {
+    const schoolName = schoolIdentity.namaSekolah?.trim() || SCHOOL;
+    document.title = `Buku Induk Digital · ${schoolName}`;
+  }, [schoolIdentity.namaSekolah]);
 
   const handleLogin = async (email, password) => {
     setLoginBusy(true); setLoginError("");
@@ -1017,6 +1043,7 @@ function App() {
       if (normalized.logoData.length > 220000) throw new Error("Ukuran logo terlalu besar setelah kompresi.");
       const { identity } = await adminRequest("save-school-identity", normalized);
       setSchoolIdentity({ ...DEFAULT_SCHOOL_IDENTITY, ...identity });
+      cacheSchoolName(identity.namaSekolah);
       setSchoolIdentityLoadError("");
       toastMessage("Identitas sekolah berhasil disimpan.");
       return true;
