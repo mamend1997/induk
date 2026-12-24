@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import adminHandler, { validateSubject } from "../functions/admin.mjs";
+import adminHandler, { validateSchoolIdentity, validateSubject } from "../functions/admin.mjs";
 
 test("admin handler rejects methods other than POST", async () => {
   const response = await adminHandler(new Request("http://localhost/.netlify/functions/admin"));
@@ -57,4 +57,35 @@ test("subject validation rejects unsupported categories and empty required field
   assert.throws(() => validateSubject({ nama: "IPA", kategori: "Bawaan", namaGuru: "Guru" }), /Kategori mata pelajaran tidak valid/);
   assert.throws(() => validateSubject({ nama: " ", kategori: "Umum", namaGuru: "Guru" }), /Nama mata pelajaran wajib diisi/);
   assert.throws(() => validateSubject({ nama: "IPA", kategori: "Umum", namaGuru: " " }), /Nama guru wajib diisi/);
+});
+
+test("school identity validation accepts an empty logo and trims supplied fields", () => {
+  assert.deepEqual(validateSchoolIdentity({
+    namaSekolah: "  SD Contoh  ",
+    npsn: "",
+    alamat: "  Jalan Sekolah  ",
+    namaKepalaSekolah: "",
+    nip: "",
+    logoData: "",
+  }), {
+    namaSekolah: "SD Contoh",
+    npsn: "",
+    alamat: "Jalan Sekolah",
+    namaKepalaSekolah: "",
+    nip: "",
+    logoData: "",
+  });
+});
+
+test("school identity validation accepts compressed webp and rejects non-image data", () => {
+  const identity = {
+    namaSekolah: "SD Contoh",
+    npsn: "",
+    alamat: "",
+    namaKepalaSekolah: "",
+    nip: "",
+    logoData: "data:image/webp;base64,AAAA",
+  };
+  assert.equal(validateSchoolIdentity(identity).logoData, identity.logoData);
+  assert.throws(() => validateSchoolIdentity({ ...identity, logoData: "data:image/svg+xml;base64,AAAA" }), /gambar terkompresi yang valid/);
 });

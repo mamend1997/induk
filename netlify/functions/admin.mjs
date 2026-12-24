@@ -165,6 +165,49 @@ function validateImageData(value, fieldName, optional = true) {
   return value;
 }
 
+export function validateSchoolIdentity(body) {
+  const identity = {
+    namaSekolah: typeof body.namaSekolah === "string" ? body.namaSekolah.trim() : "",
+    npsn: typeof body.npsn === "string" ? body.npsn.trim() : "",
+    alamat: typeof body.alamat === "string" ? body.alamat.trim() : "",
+    namaKepalaSekolah: typeof body.namaKepalaSekolah === "string" ? body.namaKepalaSekolah.trim() : "",
+    nip: typeof body.nip === "string" ? body.nip.trim() : "",
+    logoData: validateImageData(body.logoData, "Logo sekolah", false),
+  };
+  if (!identity.namaSekolah || identity.namaSekolah.length > 120) {
+    throw new RequestError(400, "Nama sekolah wajib diisi dan maksimal 120 karakter.");
+  }
+  if (identity.npsn.length > 30 || identity.alamat.length > 500
+    || identity.namaKepalaSekolah.length > 120 || identity.nip.length > 30) {
+    throw new RequestError(400, "Salah satu field identitas sekolah melebihi batas panjang.");
+  }
+  return identity;
+}
+
+async function getSchoolIdentity(actor) {
+  const snapshot = await actor.db.collection("konfigurasi").doc("identitasSekolah").get();
+  const data = snapshot.data();
+  const identity = snapshot.exists ? {
+    namaSekolah: data.namaSekolah || "",
+    npsn: data.npsn || "",
+    alamat: data.alamat || "",
+    namaKepalaSekolah: data.namaKepalaSekolah || "",
+    nip: data.nip || "",
+    logoData: data.logoData || "",
+  } : null;
+  return jsonResponse(200, { identity });
+}
+
+async function saveSchoolIdentity(body, actor) {
+  const identity = validateSchoolIdentity(body);
+  await actor.db.collection("konfigurasi").doc("identitasSekolah").set({
+    ...identity,
+    updatedAt: FieldValue.serverTimestamp(),
+    updatedBy: actor.uid,
+  }, { merge: true });
+  return jsonResponse(200, { identity });
+}
+
 function validateUser(body, creating) {
   const nama = typeof body.nama === "string" ? body.nama.trim() : "";
   const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
@@ -611,13 +654,15 @@ export default async function adminHandler(request) {
 
   try {
     const body = await readBody(request);
-    if (body?.action === "list-subjects" || body?.action === "save-subject") {
+    if (["list-subjects", "save-subject", "get-school-identity"].includes(body?.action)) {
       const actor = await requireStaff(request);
       if (body.action === "list-subjects") return await listSubjects(actor);
+      if (body.action === "get-school-identity") return await getSchoolIdentity(actor);
       return await saveSubject(body, actor);
     }
     const actor = await requireAdmin(request);
     switch (body?.action) {
+      case "save-school-identity": return await saveSchoolIdentity(body, actor);
       case "list-users": return await listUsers(actor);
       case "create-user": return await createUser(body, actor);
       case "update-user": return await updateUser(body, actor);

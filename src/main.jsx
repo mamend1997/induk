@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import {
@@ -7,7 +7,7 @@ import {
 import ChartDataLabels from "chartjs-plugin-datalabels";
 import { Bar, Doughnut } from "react-chartjs-2";
 import {
-  addDoc, collection, doc, getDocsFromServer, onSnapshot, query, serverTimestamp, setDoc, updateDoc, where, writeBatch,
+  addDoc, collection, doc, getDocsFromServer, onSnapshot, query, serverTimestamp, updateDoc, where, writeBatch,
 } from "firebase/firestore";
 import {
   onAuthStateChanged, signInWithEmailAndPassword, signOut,
@@ -22,6 +22,7 @@ import {
 import { auth, db, isFirebaseConfigured, storage } from "./firebase";
 import { photoStorageRequest, uploadPhotoToR2 } from "./photo-storage";
 import { adminRequest } from "./admin";
+import { parseAppRoute, routeForPage } from "./routes";
 import {
   aggregateGradesByStudentSubject, average, buildStudentReports, createStudentResolver, filterByYear, getCalendarDays,
   isOperationalDataEmpty, isStudentComplete, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput, sanitizeNumericInput,
@@ -53,7 +54,7 @@ const NAV_ITEMS = [
 const COLORS = ["#2563eb", "#10b981", "#f59e0b", "#8b5cf6", "#06b6d4"];
 const emptyData = { siswa: [], nilai: [], foto: [], absensi: [] };
 const DATA_COLLECTIONS = Object.keys(emptyData);
-const MANAGEMENT_SNAPSHOTS = ["kelas", "tahun_pelajaran", "tahunAktif", "identitasSekolah"];
+const MANAGEMENT_SNAPSHOTS = ["kelas", "tahun_pelajaran", "tahunAktif"];
 const demoData = {
   siswa: [
     { id: "demo-student-1", nis: "9000000001", nama: "Contoh Ahmad Pratama", kelas: "VI A", jenis_kelamin: "Laki-laki", tempat_lahir: "Cilacap", tanggal_lahir: "2014-08-12", nama_wali: "Budi Pratama", no_hp_wali: "0800000001" },
@@ -512,9 +513,14 @@ function App() {
   const [subjectLoadError, setSubjectLoadError] = useState("");
   const [subjectSyncAttempt, setSubjectSyncAttempt] = useState(0);
   const [schoolIdentity, setSchoolIdentity] = useState(DEFAULT_SCHOOL_IDENTITY);
+  const [schoolIdentityLoading, setSchoolIdentityLoading] = useState(false);
+  const [schoolIdentityLoadError, setSchoolIdentityLoadError] = useState("");
+  const [schoolIdentitySyncAttempt, setSchoolIdentitySyncAttempt] = useState(0);
   const [activeYear, setActiveYear] = useState(DEFAULT_ACADEMIC_YEAR);
   const [year, setYear] = useState(DEFAULT_ACADEMIC_YEAR);
-  const [tab, setTab] = useState("dashboard");
+  const [page, setPage] = useState(() => parseAppRoute(window.location.pathname));
+  const tab = page.tab;
+  const settingsTab = page.settingsTab;
   const [selectedId, setSelectedId] = useState("");
   const [modal, setModal] = useState(null);
   const [toast, setToast] = useState("");
@@ -522,6 +528,28 @@ function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const toastTimer = useRef(null);
+
+  const setTab = useCallback((nextTab, nextSettingsTab = "identity") => {
+    const nextPage = parseAppRoute(routeForPage(nextTab, nextSettingsTab));
+    if (window.location.pathname !== nextPage.canonicalPath) {
+      window.history.pushState(null, "", nextPage.canonicalPath);
+    }
+    setPage(nextPage);
+  }, []);
+
+  const setSettingsTab = useCallback((nextSettingsTab) => {
+    setTab("pengaturan", nextSettingsTab);
+  }, [setTab]);
+
+  useEffect(() => {
+    const syncRoute = () => setPage(parseAppRoute(window.location.pathname));
+    const initialPage = parseAppRoute(window.location.pathname);
+    if (window.location.pathname !== initialPage.canonicalPath) {
+      window.history.replaceState(null, "", initialPage.canonicalPath);
+    }
+    window.addEventListener("popstate", syncRoute);
+    return () => window.removeEventListener("popstate", syncRoute);
+  }, []);
 
   useEffect(() => {
     const startRipple = (event) => {
@@ -638,6 +666,8 @@ function App() {
       setSubjectsLoading(false);
       setSubjectLoadError("");
       setSchoolIdentity(DEFAULT_SCHOOL_IDENTITY);
+      setSchoolIdentityLoading(false);
+      setSchoolIdentityLoadError("");
       setActiveYear(DEFAULT_ACADEMIC_YEAR);
       setYear(DEFAULT_ACADEMIC_YEAR);
       setDataErrors({});
@@ -650,7 +680,6 @@ function App() {
     setData(emptyData);
     setClasses([]);
     setAcademicYears([]);
-    setSchoolIdentity(DEFAULT_SCHOOL_IDENTITY);
     setActiveYear(DEFAULT_ACADEMIC_YEAR);
     setYear(DEFAULT_ACADEMIC_YEAR);
     setDataErrors({});
@@ -698,23 +727,6 @@ function App() {
     };
     subscribeManagementCollection("kelas", setClasses);
     subscribeManagementCollection("tahun_pelajaran", setAcademicYears);
-    const identityUnsubscribe = onSnapshot(doc(db, "konfigurasi", "identitasSekolah"), (snapshot) => {
-      if (!active) return;
-      setSchoolIdentity(snapshot.exists()
-        ? { ...DEFAULT_SCHOOL_IDENTITY, ...snapshot.data() }
-        : DEFAULT_SCHOOL_IDENTITY);
-      setDataErrors((previous) => {
-        const next = { ...previous };
-        delete next.identitasSekolah;
-        return next;
-      });
-      markInitialSnapshot("identitasSekolah");
-    }, (error) => {
-      if (!active) return;
-      setDataErrors((previous) => ({ ...previous, identitasSekolah: getError(error) }));
-      markInitialSnapshot("identitasSekolah");
-    });
-    unsubscribes.push(identityUnsubscribe);
     const activeYearUnsubscribe = onSnapshot(doc(db, "konfigurasi", "tahunPelajaran"), (snapshot) => {
       if (!active) return;
       const configuredYear = snapshot.exists() ? snapshot.data().tahunAktif : DEFAULT_ACADEMIC_YEAR;
@@ -742,6 +754,27 @@ function App() {
       unsubscribes.forEach((unsubscribe) => unsubscribe());
     };
   }, [user?.uid, profile?.uid, profile?.role, profile?.aktif, dataSyncAttempt]);
+
+  useEffect(() => {
+    if (!user || !profile) {
+      setSchoolIdentity(DEFAULT_SCHOOL_IDENTITY);
+      setSchoolIdentityLoading(false);
+      setSchoolIdentityLoadError("");
+      return undefined;
+    }
+    let active = true;
+    setSchoolIdentity(DEFAULT_SCHOOL_IDENTITY);
+    setSchoolIdentityLoading(true);
+    setSchoolIdentityLoadError("");
+    adminRequest("get-school-identity").then((result) => {
+      if (active) setSchoolIdentity({ ...DEFAULT_SCHOOL_IDENTITY, ...(result.identity || {}) });
+    }).catch((error) => {
+      if (active) setSchoolIdentityLoadError(getError(error));
+    }).finally(() => {
+      if (active) setSchoolIdentityLoading(false);
+    });
+    return () => { active = false; };
+  }, [user?.uid, profile?.uid, profile?.role, profile?.aktif, schoolIdentitySyncAttempt]);
 
   useEffect(() => {
     if (!user || !profile) {
@@ -962,9 +995,9 @@ function App() {
         throw new Error("Nama sekolah wajib diisi dan maksimal 120 karakter.");
       }
       if (normalized.logoData.length > 220000) throw new Error("Ukuran logo terlalu besar setelah kompresi.");
-      await setDoc(doc(db, "konfigurasi", "identitasSekolah"), {
-        ...normalized, updatedAt: serverTimestamp(), updatedBy: user.uid,
-      }, { merge: true });
+      const { identity } = await adminRequest("save-school-identity", normalized);
+      setSchoolIdentity({ ...DEFAULT_SCHOOL_IDENTITY, ...identity });
+      setSchoolIdentityLoadError("");
       toastMessage("Identitas sekolah berhasil disimpan.");
       return true;
     } catch (error) {
@@ -1257,6 +1290,7 @@ function App() {
     <main className="main-panel">{header}<div className="page-content"><div className="module-transition" key={tab}>
       {isDemoMode && <div className="demo-notice" role="status"><Info size={16} /><span>Mode pratinjau: data contoh tidak dikirim ke Firestore. Tambah atau impor siswa untuk mulai memakai data nyata.</span></div>}
       {loadError && <div className="inline-error">{loadError}<button onClick={() => setDataSyncAttempt((attempt) => attempt + 1)}>Coba lagi</button></div>}
+      {schoolIdentityLoadError && <div className="inline-error">Identitas sekolah: {schoolIdentityLoadError}<button onClick={() => setSchoolIdentitySyncAttempt((attempt) => attempt + 1)}>Coba lagi</button></div>}
       {subjectLoadError && <div className="inline-error">Mata pelajaran: {subjectLoadError}<button onClick={() => setSubjectSyncAttempt((attempt) => attempt + 1)}>Coba lagi</button></div>}
       {tab === "dashboard" && <Dashboard data={displayData} subjects={subjectRecords} year={year} classCount={classCount} student={activeStudent} teacherName={teacherName} setSelectedId={setSelectedId} onStudent={() => setTab("siswa")} onGrade={openGrade} onSemester={openSemesterEditor} onViewSemester={openSemesterView} onDeleteSemester={openSemesterDelete} onPhoto={openPhoto} onTab={setTab} onDelete={openDelete} isAdmin={isAdmin} />}
       {tab === "siswa" && <StudentsPage students={displayData.siswa} busy={busy} onImport={importStudents} onAcademicYears={() => setTab("tahun")} onClasses={openClasses} onAdd={() => openStudent()} onEdit={openStudent} onDelete={(record) => openDelete("siswa", record, record.nama)} isAdmin={isAdmin} />}
@@ -1277,7 +1311,10 @@ function App() {
       }} />}
       {tab === "pengaturan" && <SettingsPage
         isAdmin={isAdmin}
+        activeTab={settingsTab}
+        onChangeTab={setSettingsTab}
         schoolIdentity={schoolIdentity}
+        identityLoading={schoolIdentityLoading}
         busy={busy}
         onSaveSchool={saveSchoolIdentity}
         onLoadUsers={loadManagedUsers}
@@ -1687,22 +1724,27 @@ function ReportsPage({ students, subjects, grades, year, onExport }) {
 }
 
 function SettingsPage({
-  isAdmin, schoolIdentity, busy, onSaveSchool, onLoadUsers, onSaveUser, onDeleteUser,
+  isAdmin, activeTab, onChangeTab, schoolIdentity, identityLoading, busy, onSaveSchool, onLoadUsers, onSaveUser, onDeleteUser,
   onLoadTrash, onRestoreTrash, onPermanentlyDeleteTrash,
 }) {
-  const [activeTab, setActiveTab] = useState("identity");
   const tabs = [
     ["identity", "Identitas Sekolah", Building2],
     ...(isAdmin ? [["users", "Manajemen Pengguna", UserCog], ["trash", "Kotak Sampah", Trash2]] : []),
   ];
+  const selectedTab = tabs.some(([key]) => key === activeTab) ? activeTab : "identity";
+  useEffect(() => {
+    if (selectedTab !== activeTab) onChangeTab(selectedTab);
+  }, [activeTab, onChangeTab, selectedTab]);
   return <><PageTitle title="Pengaturan" />
     <div className="settings-tabs" role="tablist" aria-label="Tab pengaturan">
-      {tabs.map(([key, label, Icon]) => <button key={key} type="button" role="tab" aria-selected={activeTab === key} className={`settings-tab ${activeTab === key ? "active" : ""}`} onClick={() => setActiveTab(key)}><Icon size={16} />{label}</button>)}
+      {tabs.map(([key, label, Icon]) => <button key={key} type="button" role="tab" aria-selected={selectedTab === key} className={`settings-tab ${selectedTab === key ? "active" : ""}`} onClick={() => onChangeTab(key)}><Icon size={16} />{label}</button>)}
     </div>
     <section className="panel settings-tab-panel" role="tabpanel">
-      {activeTab === "identity" && <SchoolIdentityForm identity={schoolIdentity} busy={busy} isAdmin={isAdmin} onSave={onSaveSchool} />}
-      {activeTab === "users" && isAdmin && <UserManagementPanel busy={busy} onLoad={onLoadUsers} onSave={onSaveUser} onDelete={onDeleteUser} />}
-      {activeTab === "trash" && isAdmin && <TrashManagementPanel busy={busy} onLoad={onLoadTrash} onRestore={onRestoreTrash} onPermanentlyDelete={onPermanentlyDeleteTrash} />}
+      {selectedTab === "identity" && (identityLoading
+        ? <SettingsInlineSkeleton />
+        : <SchoolIdentityForm identity={schoolIdentity} busy={busy} isAdmin={isAdmin} onSave={onSaveSchool} />)}
+      {selectedTab === "users" && <UserManagementPanel busy={busy} onLoad={onLoadUsers} onSave={onSaveUser} onDelete={onDeleteUser} />}
+      {selectedTab === "trash" && <TrashManagementPanel busy={busy} onLoad={onLoadTrash} onRestore={onRestoreTrash} onPermanentlyDelete={onPermanentlyDeleteTrash} />}
     </section>
   </>;
 }
@@ -1759,6 +1801,7 @@ function UserManagementPanel({ busy, onLoad, onSave, onDelete }) {
     setLoading(true);
     setLoadError("");
     onLoad().then((items) => {
+      if (!Array.isArray(items)) throw new Error("Respons daftar pengguna tidak valid.");
       if (active) setUsers(items);
     }).catch((error) => {
       if (active) setLoadError(getError(error));
@@ -1843,6 +1886,7 @@ function TrashManagementPanel({ busy, onLoad, onRestore, onPermanentlyDelete }) 
     setLoading(true);
     setLoadError("");
     onLoad().then((rows) => {
+      if (!Array.isArray(rows)) throw new Error("Respons kotak sampah tidak valid.");
       if (active) setItems(rows);
     }).catch((error) => {
       if (active) setLoadError(getError(error));
