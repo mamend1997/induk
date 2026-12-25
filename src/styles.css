@@ -348,7 +348,9 @@ a { color: inherit; }
 .book-detail-section .detail-item > b { white-space: pre-wrap; }
 .book-print-document, .report-print-document, .attendance-print-document, .grade-print-document { display: none; }
 .attendance-filter-fields { grid-template-columns: repeat(3,minmax(0,200px)) auto; }
-.attendance-filter-fields { grid-template-columns: repeat(3,minmax(0,180px)); }
+.attendance-filter-fields { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; width: 100%; }
+.attendance-filter-fields .field-wrap { min-width: 0; }
+.attendance-filter-fields .filter-select { width: 100%; min-width: 0; }
 .attendance-roster { display: grid; gap: 8px; max-height: 380px; overflow-y: auto; padding-right: 4px; }
 .attendance-roster-heading { display: flex; justify-content: space-between; gap: 12px; color: #354762; }
 .attendance-roster-heading span { color: #7d899a; }

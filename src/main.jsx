@@ -3585,6 +3585,7 @@ function AttendancePage({ students, records, year, academicYears, canAdd, busy, 
     const [monthFilter, setMonthFilter] = useState("");
     const [rangeStart, setRangeStart] = useState("");
     const [rangeEnd, setRangeEnd] = useState("");
+    const [sortOrder, setSortOrder] = useState("Terbaru");
     const [filtersOpen, setFiltersOpen] = useState(false);
     const [selectedIds, setSelectedIds] = useState(new Set());
     const [deleteSelectedOpen, setDeleteSelectedOpen] = useState(false);
@@ -3622,9 +3623,12 @@ function AttendancePage({ students, records, year, academicYears, canAdd, busy, 
       && (!monthFilter || String(item.tanggal || "").slice(0, 7) === monthFilter)
       && (!rangeStart || String(item.tanggal || "") >= rangeStart)
       && (!rangeEnd || String(item.tanggal || "") <= rangeEnd))
-      .sort((left, right) => compareClassThenName(left, right, classNameForRecord, (record) => recordStudentName(record, students))
-        || String(right.tanggal || "").localeCompare(String(left.tanggal || "")));
-    const pagination = usePaginatedItems(filtered, JSON.stringify([year, search, classFilter, semesterFilter, statusFilter, dateFilter, monthFilter, rangeStart, rangeEnd]));
+      .sort((left, right) => {
+        const dateComparison = String(right.tanggal || "").localeCompare(String(left.tanggal || ""));
+        if (dateComparison !== 0) return sortOrder === "Terbaru" ? dateComparison : -dateComparison;
+        return compareClassThenName(left, right, classNameForRecord, (record) => recordStudentName(record, students));
+      });
+    const pagination = usePaginatedItems(filtered, JSON.stringify([year, search, classFilter, semesterFilter, statusFilter, dateFilter, monthFilter, rangeStart, rangeEnd, sortOrder]));
     const allFilteredSelected = pagination.items.length > 0 && pagination.items.every((item) => selectedIds.has(item.id));
     const someFilteredSelected = pagination.items.some((item) => selectedIds.has(item.id));
     const toggleAllFiltered = (checked) => setSelectedIds((current) => {
@@ -3650,12 +3654,22 @@ function AttendancePage({ students, records, year, academicYears, canAdd, busy, 
       rangeStart || rangeEnd ? `Rentang: ${rangeStart ? formatDateId(rangeStart) : "…"} – ${rangeEnd ? formatDateId(rangeEnd) : "…"}`
         : "",
       search.trim() ? `Pencarian: ${search.trim()}` : "",
+      `Urutkan: ${sortOrder}`,
     ].filter(Boolean);
+    const resetFilters = () => {
+      setClassFilter("Semua kelas");
+      setSemesterFilter("Semua semester");
+      setStatusFilter("Semua status");
+      setDateFilter("");
+      setMonthFilter("");
+      setRangeStart("");
+      setRangeEnd("");
+    };
     return <><PageTitle eyebrow={`TAHUN PELAJARAN ${year}`} title="Absensi" description="Catat dan tinjau kehadiran siswa berdasarkan tanggal." action={<div className="page-actions"><button type="button" className="button button-quiet" onClick={() => window.print()}><Printer size={16} /> Cetak / Simpan PDF</button>{canAdd && <button className="button button-primary" onClick={onAdd}><Plus size={17} /> Catat Absensi</button>}</div>} />
       {!hasDateRange && <div className="inline-error" role="status">Rentang tanggal {year} belum diatur. Hanya absensi dengan penanda tahun pelajaran {year} yang ditampilkan.</div>}
       {unmappedCount > 0 && <div className="inline-error" role="status">{unmappedCount} absensi lama tidak dapat dipetakan ke tahun pelajaran karena tanggalnya di luar rentang yang tercatat.</div>}
       <div className="attendance-summary">{statusCounts.map(({ status, count }) => <article className="panel attendance-stat" key={status}><span>{status}</span><b>{count}</b></article>)}</div>
-      <div className="panel page-panel"><div className="toolbar student-toolbar"><div className="search-field"><Search size={16} /><input placeholder="Cari nama, kelas, tanggal, atau status..." value={search} onChange={(event) => setSearch(event.target.value)} /></div><button type="button" className={`button ${activeFilters ? "button-primary" : "button-quiet"} student-filter-toggle`} aria-expanded={filtersOpen} aria-controls="attendance-filter-fields" onClick={() => setFiltersOpen((open) => !open)}><Filter size={15} /> Filter{activeFilters > 0 && <span className="filter-count">{activeFilters}</span>}</button><span className="result-count">{filtered.length} catatan</span></div>
+      <div className="panel page-panel"><div className="toolbar student-toolbar"><div className="search-field"><Search size={16} /><input placeholder="Cari nama, kelas, tanggal, atau status..." value={search} onChange={(event) => setSearch(event.target.value)} /></div><button type="button" className={`button ${activeFilters ? "button-primary" : "button-quiet"} student-filter-toggle`} aria-expanded={filtersOpen} aria-controls="attendance-filter-fields" onClick={() => setFiltersOpen((open) => !open)}><Filter size={15} /> Filter{activeFilters > 0 && <span className="filter-count">{activeFilters}</span>}</button>{activeFilters > 0 && <button type="button" className="button button-quiet button-small" onClick={resetFilters}>Reset filter</button>}<span className="result-count">{filtered.length} catatan</span></div>
         {filtersOpen && <div id="attendance-filter-fields" className="student-filter-fields attendance-filter-fields">
           <Field label="Kelas"><CustomSelect className="filter-select" value={classFilter} onChange={(event) => setClassFilter(event.target.value)} ariaLabel="Filter kelas absensi" options={["Semua kelas", ...classOptions]} /></Field>
           <Field label="Semester"><CustomSelect className="filter-select" value={semesterFilter} onChange={(event) => setSemesterFilter(event.target.value)} ariaLabel="Filter semester absensi" options={["Semua semester", "Semester 1", "Semester 2"]} /></Field>
@@ -3664,7 +3678,7 @@ function AttendancePage({ students, records, year, academicYears, canAdd, busy, 
           <Field label="Bulan"><MonthPicker value={monthFilter} onChange={(event) => setMonthFilter(event.target.value)} ariaLabel="Filter bulan absensi" /></Field>
           <Field label="Rentang mulai"><DatePicker ariaLabel="Tanggal mulai rentang absensi" value={rangeStart} onChange={(event) => setRangeStart(event.target.value)} /></Field>
           <Field label="Rentang akhir"><DatePicker ariaLabel="Tanggal akhir rentang absensi" value={rangeEnd} onChange={(event) => setRangeEnd(event.target.value)} /></Field>
-          {activeFilters > 0 && <button type="button" className="button button-quiet button-small clear-student-filters" onClick={() => { setClassFilter("Semua kelas"); setSemesterFilter("Semua semester"); setStatusFilter("Semua status"); setDateFilter(""); setMonthFilter(""); setRangeStart(""); setRangeEnd(""); }}>Reset filter</button>}
+          <Field label="Urutkan"><CustomSelect className="filter-select" value={sortOrder} onChange={(event) => setSortOrder(event.target.value)} ariaLabel="Urutkan absensi" options={["Terbaru", "Terlama"]} /></Field>
         </div>}
         <div className="table-scroll"><table className="data-table full-table"><thead><tr>{isAdmin && <th className="selection-column"><input type="checkbox" aria-label="Pilih semua absensi di halaman ini" checked={allFilteredSelected} ref={(element) => { if (element) element.indeterminate = someFilteredSelected && !allFilteredSelected; }} onChange={(event) => toggleAllFiltered(event.target.checked)} disabled={!pagination.items.length || busy} /></th>}<th>Tanggal</th><th>Kelas</th><th>Nama Siswa</th><th>Status Kehadiran</th><th>Aksi</th></tr></thead><tbody>{pagination.items.map((item) => <tr key={item.id}>{isAdmin && <td className="selection-column"><input type="checkbox" aria-label={`Pilih absensi ${recordStudentName(item, students)} tanggal ${formatDateId(item.tanggal)}`} checked={selectedIds.has(item.id)} onChange={(event) => setSelectedIds((current) => {
           const next = new Set(current);
