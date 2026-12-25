@@ -318,7 +318,7 @@ function MonthPicker({ value, onChange, ariaLabel = "Pilih bulan" }) {
   </div>;
 }
 
-function CustomSelect({ value, onChange, options, placeholder = "Pilih...", className = "", menuClassName = "", ariaLabel, required = false, disabled = false, searchable = false, preferAbove = false }) {
+function CustomSelect({ value, onChange, options, placeholder = "Pilih...", className = "", menuClassName = "", ariaLabel, required = false, disabled = false, searchable = false, preferBelow = false }) {
   const listboxId = useId();
   const rootRef = useRef(null);
   const triggerRef = useRef(null);
@@ -355,13 +355,13 @@ function CustomSelect({ value, onChange, options, placeholder = "Pilih...", clas
       const maxHeight = Math.min(280, window.innerHeight * 0.45);
       const spaceBelow = window.innerHeight - bounds.bottom - 12;
       const spaceAbove = bounds.top - 12;
-      const openAbove = preferAbove
-        ? spaceAbove >= 180 || spaceAbove > spaceBelow
+      const openAbove = preferBelow
+        ? false
         : spaceBelow < Math.min(180, maxHeight) && spaceAbove > spaceBelow;
       const availableHeight = Math.max(80, Math.min(maxHeight, openAbove ? spaceAbove : spaceBelow));
       const width = Math.min(Math.max(bounds.width, 180), window.innerWidth - 24);
       setMenuPosition({
-        top: openAbove ? Math.max(8, bounds.top - availableHeight - 6) : bounds.bottom + 6,
+        top: openAbove ? Math.max(8, bounds.top - availableHeight - 6) : bounds.bottom + 5,
         left: Math.max(12, Math.min(bounds.left, window.innerWidth - width - 12)),
         width,
         maxHeight: availableHeight,
@@ -400,7 +400,8 @@ function CustomSelect({ value, onChange, options, placeholder = "Pilih...", clas
     focusPending.current = true;
     setSearchTerm("");
     setMenuPosition(null);
-    setOpen(true);
+    if (preferBelow) triggerRef.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    window.requestAnimationFrame(() => setOpen(true));
     if (!searchable && initialFocusIndex !== undefined) optionRefs.current[initialFocusIndex]?.focus();
   };
   const chooseOption = (option) => {
@@ -5461,7 +5462,7 @@ function AttendanceModal({ record, students, classes = [], busy, onClose, onSave
           <div className="search-field attendance-roster-search"><Search size={16} /><input value={rosterSearch} onChange={(event) => setRosterSearch(event.target.value)} placeholder="Cari nama siswa..." /></div>
           {filteredStudentsInClass.map((student) => <div className="attendance-roster-row" key={student.id}>
             <Field label="Nama siswa"><input className="field" value={student.nama} readOnly /></Field>
-            <Field label="Status kehadiran" required><CustomSelect className="field" preferAbove value={statuses[student.id] || "Hadir"} onChange={(event) => setStatuses((current) => ({ ...current, [student.id]: event.target.value }))} ariaLabel={`Status kehadiran ${student.nama}`} options={["Hadir", "Izin", "Sakit", "Alpa"]} /></Field>
+            <Field label="Status kehadiran" required><CustomSelect className="field" preferBelow value={statuses[student.id] || "Hadir"} onChange={(event) => setStatuses((current) => ({ ...current, [student.id]: event.target.value }))} ariaLabel={`Status kehadiran ${student.nama}`} options={["Hadir", "Izin", "Sakit", "Alpa"]} /></Field>
           </div>)}
           {!studentsInClass.length && <p className="muted">Tidak ada siswa aktif pada kelas ini.</p>}
           {studentsInClass.length > 0 && !filteredStudentsInClass.length && <p className="muted">Nama siswa tidak ditemukan.</p>}
