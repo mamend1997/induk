@@ -2561,7 +2561,7 @@ function App() {
       {tab === "absensi" && <AttendancePage students={displayData.siswa} records={displayData.absensi} year={year} academicYears={academicYears} canAdd={year === activeYear} busy={busy} onAdd={() => openAttendance()} onPreview={previewAttendance} onEdit={openAttendance} onDelete={(record) => openDelete("absensi", record, `absensi ${record.siswa || "siswa"} tanggal ${record.tanggal || "—"}`)} onDeleteMany={(ids) => removeRecords("absensi", ids, "catatan absensi")} isAdmin={isAdmin} />}
       {tab === "buku" && <BookPage students={yearStudents} selected={yearStudents.find((item) => item.id === selectedId) || yearStudents[0] || null} setSelectedId={setSelectedId} grades={yearGrades} photos={yearPhotos} classes={yearClasses} homeroomUsers={homeroomUsers} year={year} schoolIdentity={schoolIdentity} onEdit={openStudent} />}
       {tab === "nilai" && <GradesPage students={displayData.siswa} grades={yearGrades} year={year} busy={busy} onAdd={() => openGrade()} onSubjects={openSubjects} onPreview={previewGrade} onEdit={openGrade} onDelete={(record) => openDelete("nilai", record, `${record.mata_pelajaran} · ${resolveStudentForRecord(record, displayData.siswa)?.nama || record.siswa || "siswa"}`)} onDeleteMany={removeGrades} isAdmin={isAdmin} />}
-      {tab === "foto" && <PhotosPage students={displayData.siswa} alumni={displayData.alumni} photos={yearPhotos} year={year} onManageStudents={() => setTab("siswa")} onDelete={(record) => openDelete("foto", record, `foto ${resolveStudentForRecord(record, displayData.siswa)?.nama || record.siswa || "siswa"}`)} isAdmin={isAdmin} />}
+      {tab === "foto" && <PhotosPage students={displayData.siswa} alumni={displayData.alumni} photos={yearPhotos} year={year} onManageStudents={() => setTab("siswa")} onDelete={(record) => openDelete("foto", record, `foto ${resolveStudentForRecord(record, displayData.siswa)?.nama || record.siswa || "siswa"}`)} onDeleteMany={(ids) => removeRecords("foto", ids, "foto")} isAdmin={isAdmin} />}
       {tab === "laporan" && <ReportsPage students={reportStudents} subjects={yearSubjectNames} grades={yearGrades} year={year} onExport={async () => {
         const rows = [["No", "NIS", "Nama Siswa", "Kelas", "Cakupan Ujian", "Jumlah Mapel Dinilai", "Rata-rata Ujian Semester"]];
         buildStudentReports(reportStudents, yearGrades, yearSubjectNames).forEach((student, index) => rows.push([
@@ -3735,6 +3735,7 @@ function GradesPage({ students, grades, year, busy, onAdd, onSubjects, onPreview
   const [search, setSearch] = useState("");
   const [classFilter, setClassFilter] = useState("Semua kelas");
   const [semester, setSemester] = useState("Semua semester");
+  const [subjectFilter, setSubjectFilter] = useState("Semua mata pelajaran");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [deleteSelectedOpen, setDeleteSelectedOpen] = useState(false);
@@ -3744,14 +3745,18 @@ function GradesPage({ students, grades, year, busy, onAdd, onSubjects, onPreview
   }, [grades]);
   const classOptions = [...new Set(grades.map((item) => item.kelas || resolveStudent(item)?.kelas).filter(Boolean))]
     .sort((left, right) => String(left).localeCompare(String(right), "id"));
-  const activeFilters = Number(classFilter !== "Semua kelas") + Number(semester !== "Semua semester");
+  const subjectOptions = [...new Set(grades.map((item) => item.mata_pelajaran).filter(Boolean))]
+    .sort((left, right) => String(left).localeCompare(String(right), "id"));
+  const activeFilters = Number(classFilter !== "Semua kelas") + Number(semester !== "Semua semester")
+    + Number(subjectFilter !== "Semua mata pelajaran");
   const filtered = grades.filter((item) => {
     const student = resolveStudent(item);
     const className = item.kelas || student?.kelas || "";
     return `${student?.nama || item.siswa || "—"} ${className} ${item.mata_pelajaran} ${item.jenis_nilai || ""}`
       .toLowerCase().includes(search.toLowerCase())
       && (classFilter === "Semua kelas" || className === classFilter)
-      && (semester === "Semua semester" || item.semester?.startsWith(semester));
+      && (semester === "Semua semester" || item.semester?.startsWith(semester))
+      && (subjectFilter === "Semua mata pelajaran" || item.mata_pelajaran === subjectFilter);
   }).sort((left, right) => compareClassThenName(
     left,
     right,
@@ -3759,7 +3764,7 @@ function GradesPage({ students, grades, year, busy, onAdd, onSubjects, onPreview
     (record) => resolveStudent(record)?.nama || record.siswa || "",
   ) || String(left.semester || "").localeCompare(String(right.semester || ""), "id")
     || String(left.mata_pelajaran || "").localeCompare(String(right.mata_pelajaran || ""), "id"));
-  const pagination = usePaginatedItems(filtered, JSON.stringify([year, search, classFilter, semester]));
+  const pagination = usePaginatedItems(filtered, JSON.stringify([year, search, classFilter, semester, subjectFilter]));
   const allFilteredSelected = pagination.items.length > 0 && pagination.items.every((item) => selectedIds.has(item.id));
   const someFilteredSelected = pagination.items.some((item) => selectedIds.has(item.id));
   const toggleAllFiltered = (checked) => setSelectedIds((current) => {
@@ -3773,13 +3778,33 @@ function GradesPage({ students, grades, year, busy, onAdd, onSubjects, onPreview
       setDeleteSelectedOpen(false);
     }
   };
+  const exportFilteredExcel = async () => {
+    try {
+      const rows = [["Nama Siswa", "Kelas", "Mata Pelajaran", "Nilai", "Semester"]];
+      filtered.forEach((item) => {
+        const student = resolveStudent(item);
+        rows.push([
+          student?.nama || item.siswa || "",
+          item.kelas || student?.kelas || "",
+          item.mata_pelajaran || "",
+          String(item.nilai ?? ""),
+          item.semester || "",
+        ]);
+      });
+      const { createExcelBuffer } = await import("./excel.js");
+      downloadExcelBuffer(`nilai-ujian-${safeArchiveName(year)}.xlsx`, await createExcelBuffer(rows, "Nilai Ujian"));
+    } catch (error) {
+      window.alert(`Ekspor Excel gagal: ${getError(error)}`);
+    }
+  };
   return <>
-    <PageTitle eyebrow={`TAHUN PELAJARAN ${year}`} title="Nilai Ujian" description="Input dan tinjau nilai ujian mata pelajaran per siswa dan semester." action={<div className="page-actions"><button className="button button-quiet" onClick={onSubjects}><GraduationCap size={16} /> Mata Pelajaran</button><button className="button button-primary" onClick={onAdd}><Plus size={17} /> Input Nilai</button></div>} />
+    <PageTitle eyebrow={`TAHUN PELAJARAN ${year}`} title="Nilai Ujian" description="Input dan tinjau nilai ujian mata pelajaran per siswa dan semester." action={<div className="page-actions"><button className="button button-quiet" onClick={exportFilteredExcel} disabled={!filtered.length}><ArrowDownToLine size={16} /> Excel</button><button className="button button-quiet" onClick={() => window.print()} disabled={!filtered.length}><Printer size={16} /> PDF</button><button className="button button-quiet" onClick={onSubjects}><GraduationCap size={16} /> Mata Pelajaran</button><button className="button button-primary" onClick={onAdd}><Plus size={17} /> Input Nilai</button></div>} />
     <div className="panel page-panel"><div className="toolbar student-toolbar"><div className="search-field"><Search size={16} /><input placeholder="Cari siswa atau mata pelajaran..." value={search} onChange={(event) => setSearch(event.target.value)} /></div><button type="button" className={`button ${activeFilters ? "button-primary" : "button-quiet"} student-filter-toggle`} aria-expanded={filtersOpen} aria-controls="grade-filter-fields" onClick={() => setFiltersOpen((open) => !open)}><Filter size={15} /> Filter{activeFilters > 0 && <span className="filter-count">{activeFilters}</span>}</button><span className="result-count">{filtered.length} nilai</span></div>
       {filtersOpen && <div id="grade-filter-fields" className="student-filter-fields">
         <Field label="Kelas"><CustomSelect className="filter-select" value={classFilter} onChange={(event) => setClassFilter(event.target.value)} ariaLabel="Filter kelas nilai" options={["Semua kelas", ...classOptions]} /></Field>
         <Field label="Semester"><CustomSelect className="filter-select" value={semester} onChange={(event) => setSemester(event.target.value)} ariaLabel="Filter semester nilai" options={["Semua semester", "Semester 1", "Semester 2"]} /></Field>
-        {activeFilters > 0 && <button type="button" className="button button-quiet button-small clear-student-filters" onClick={() => { setClassFilter("Semua kelas"); setSemester("Semua semester"); }}>Reset filter</button>}
+        <Field label="Mata pelajaran"><CustomSelect className="filter-select" value={subjectFilter} onChange={(event) => setSubjectFilter(event.target.value)} ariaLabel="Filter mata pelajaran nilai" options={["Semua mata pelajaran", ...subjectOptions]} /></Field>
+        {activeFilters > 0 && <button type="button" className="button button-quiet button-small clear-student-filters" onClick={() => { setClassFilter("Semua kelas"); setSemester("Semua semester"); setSubjectFilter("Semua mata pelajaran"); }}>Reset filter</button>}
       </div>}
       <div className="table-scroll"><table className="data-table full-table"><thead><tr>{isAdmin && <th className="selection-column"><input type="checkbox" aria-label="Pilih semua nilai di halaman ini" checked={allFilteredSelected} ref={(element) => { if (element) element.indeterminate = someFilteredSelected && !allFilteredSelected; }} onChange={(event) => toggleAllFiltered(event.target.checked)} disabled={!pagination.items.length || busy} /></th>}<th>Nama Siswa</th><th>Kelas</th><th>Mata Pelajaran</th><th>Nilai</th><th>Semester</th><th>Aksi</th></tr></thead><tbody>{pagination.items.map((item) => {
         const student = resolveStudent(item);
@@ -3794,15 +3819,34 @@ function GradesPage({ students, grades, year, busy, onAdd, onSubjects, onPreview
     </div>
     {isAdmin && selectedIds.size > 0 && <div className="bulk-selection-bar" role="region" aria-label="Aksi nilai terpilih"><span><b>{selectedIds.size}</b> nilai dipilih</span>{selectedIds.size > 200 && <small>Pilih maksimal 200 nilai sekali hapus.</small>}<button className="button button-danger button-small" onClick={() => setDeleteSelectedOpen(true)} disabled={busy || selectedIds.size > 200}><Trash2 size={15} /> Hapus Terpilih</button><button className="bulk-clear-button" onClick={() => setSelectedIds(new Set())} disabled={busy}>Batal pilih</button></div>}
     {deleteSelectedOpen && <ConfirmModal title="Pindahkan nilai terpilih?" text={`Sebanyak ${selectedIds.size} nilai akan dipindahkan ke kotak sampah dan dapat dipulihkan dari Pengaturan.`} onCancel={() => setDeleteSelectedOpen(false)} onConfirm={confirmDeleteSelected} busy={busy} confirmLabel="Pindahkan" />}
+    {createPortal(<GradePrintDocument records={filtered} students={students} resolveStudent={resolveStudent} year={year} />, document.body)}
   </>;
 }
 
-function PhotosPage({ students, alumni, photos, year, onManageStudents, onDelete, isAdmin }) {
+function GradePrintDocument({ records, students, resolveStudent, year }) {
+  return <article className="grade-print-document">
+    <h1>Data Nilai Ujian</h1>
+    <p>Tahun Pelajaran {year}</p>
+    <table className="data-table grade-print-table">
+      <thead><tr><th>No</th><th>Nama Siswa</th><th>Kelas</th><th>Mata Pelajaran</th><th>Nilai</th><th>Semester</th></tr></thead>
+      <tbody>{records.map((item, index) => {
+        const student = resolveStudent(item);
+        return <tr key={item.id}><td>{index + 1}</td><td>{student?.nama || item.siswa || "—"}</td><td>{item.kelas || student?.kelas || "—"}</td><td>{item.mata_pelajaran}</td><td>{formatNumber(item.nilai)}</td><td>{item.semester}</td></tr>;
+      })}</tbody>
+    </table>
+  </article>;
+}
+
+function PhotosPage({ students, alumni, photos, year, onManageStudents, onDelete, onDeleteMany, isAdmin }) {
   const [query, setQuery] = useState("");
   const [classFilter, setClassFilter] = useState("Semua kelas");
   const [semesterFilter, setSemesterFilter] = useState("Semua semester");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [downloadOpen, setDownloadOpen] = useState(false);
+  const [selectedIds, setSelectedIds] = useState(new Set());
+  const [deleteSelectedOpen, setDeleteSelectedOpen] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [bulkError, setBulkError] = useState("");
   const visiblePhotos = excludeTransferredExitedAndAlumniPhotos(photos, students, alumni);
   const getPhotoClass = (photo) => photo.kelas || resolveStudentForRecord(photo, students)?.kelas || "";
   const classOptions = [...new Set(visiblePhotos
@@ -3823,6 +3867,67 @@ function PhotosPage({ students, alumni, photos, year, onManageStudents, onDelete
   ) || String(right.tahunPelajaran || "").localeCompare(String(left.tahunPelajaran || ""))
     || String(right.semester || "").localeCompare(String(left.semester || "")));
   const pagination = usePaginatedItems(filtered, JSON.stringify([year, query, classFilter, semesterFilter]));
+  const filteredKey = filtered.map((photo) => photo.id).join("|");
+  useEffect(() => {
+    setSelectedIds((current) => new Set([...current].filter((id) => filtered.some((photo) => photo.id === id))));
+  }, [filteredKey]);
+  const allFilteredSelected = filtered.length > 0 && filtered.every((photo) => selectedIds.has(photo.id));
+  const someFilteredSelected = filtered.some((photo) => selectedIds.has(photo.id));
+  const toggleAllFiltered = (checked) => setSelectedIds((current) => {
+    const next = new Set(current);
+    filtered.forEach((photo) => checked ? next.add(photo.id) : next.delete(photo.id));
+    return next;
+  });
+  const selectedPhotos = filtered.filter((photo) => selectedIds.has(photo.id));
+  const downloadSelected = async () => {
+    if (!selectedPhotos.length) return;
+    setDownloading(true);
+    setBulkError("");
+    try {
+      if (selectedPhotos.length === 1) {
+        const photo = selectedPhotos[0];
+        const blob = await getPhotoBlobForDownload(photo);
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `${safeArchiveName(recordStudentName(photo, students))}-${safeArchiveName(photo.semester || "foto")}.${photoFileExtension(blob.type)}`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } else {
+        const archive = new JSZip();
+        const usedNames = new Map();
+        for (let index = 0; index < selectedPhotos.length; index += 1) {
+          const photo = selectedPhotos[index];
+          const blob = await getPhotoBlobForDownload(photo);
+          const baseName = `${safeArchiveName(recordStudentName(photo, students))} - ${safeArchiveName(photo.semester || "Foto")}`;
+          const duplicateCount = usedNames.get(baseName) || 0;
+          usedNames.set(baseName, duplicateCount + 1);
+          archive.file(`${baseName}${duplicateCount ? ` (${duplicateCount + 1})` : ""}.${photoFileExtension(blob.type)}`, blob);
+        }
+        const content = await archive.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });
+        const url = URL.createObjectURL(content);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `foto-terpilih-${safeArchiveName(year)}.zip`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+    } catch (error) {
+      setBulkError(getError(error));
+    } finally {
+      setDownloading(false);
+    }
+  };
+  const confirmDeleteSelected = async () => {
+    if (await onDeleteMany([...selectedIds])) {
+      setSelectedIds(new Set());
+      setDeleteSelectedOpen(false);
+    }
+  };
   return <><PageTitle eyebrow="DOKUMENTASI SISWA" title="Foto Semester" description="Simpan foto perkembangan siswa per semester dalam arsip digital." action={<div className="page-actions"><button type="button" className="button button-quiet" onClick={() => setDownloadOpen(true)}><ArrowDownToLine size={16} /> Unduh Foto ZIP</button><button type="button" className="button button-primary" onClick={onManageStudents}><Users size={16} /> Buka Data Siswa</button></div>} />
     <div className="panel page-panel"><div className="toolbar student-toolbar"><div className="search-field"><Search size={16} /><input placeholder="Cari nama siswa..." value={query} onChange={(event) => setQuery(event.target.value)} /></div><button type="button" className={`button ${activeFilters ? "button-primary" : "button-quiet"} student-filter-toggle`} aria-expanded={filtersOpen} aria-controls="photo-filter-fields" onClick={() => setFiltersOpen((open) => !open)}><Filter size={15} /> Filter{activeFilters > 0 && <span className="filter-count">{activeFilters}</span>}</button><span className="result-count">{filtered.length} foto</span></div>
       {filtersOpen && <div id="photo-filter-fields" className="student-filter-fields">
@@ -3830,9 +3935,20 @@ function PhotosPage({ students, alumni, photos, year, onManageStudents, onDelete
         <Field label="Semester"><CustomSelect className="filter-select" value={semesterFilter} onChange={(event) => setSemesterFilter(event.target.value)} ariaLabel="Filter semester foto" options={["Semua semester", "Semester 1", "Semester 2"]} /></Field>
         {activeFilters > 0 && <button type="button" className="button button-quiet button-small clear-student-filters" onClick={() => { setClassFilter("Semua kelas"); setSemesterFilter("Semua semester"); }}>Reset filter</button>}
       </div>}
-      {filtered.length ? <div className="photo-grid">{pagination.items.map((item) => <article className="photo-card" key={item.id}><PhotoAnchor photo={item} className="photo-card-image"><PhotoImage photo={item} alt={`Foto ${recordStudentName(item, students)}`} fallback={<Album size={27} />} /></PhotoAnchor><div className="photo-card-copy"><div><b>{recordStudentName(item, students)} <span className="photo-class-name">· {getPhotoClass(item) || "—"}</span></b><span>{displaySemester(item.semester)} · {item.tahunPelajaran || "—"}</span></div><div className="row-actions"><PhotoAnchor photo={item} className="row-icon" title="Lihat foto"><ArrowDownToLine size={15} /></PhotoAnchor>{isAdmin && <button className="row-icon danger-icon" onClick={() => onDelete(item)} title="Hapus"><Trash2 size={15} /></button>}</div></div></article>)}</div> : <EmptyState text="Belum ada foto untuk tahun pelajaran ini." action="+ Buka Data Siswa" onClick={onManageStudents} />}
+      {filtered.length ? <div className="photo-grid">{pagination.items.map((item) => <article className={`photo-card ${selectedIds.has(item.id) ? "photo-card-selected" : ""}`} key={item.id}>
+        <label className="photo-card-checkbox"><input type="checkbox" aria-label={`Pilih foto ${recordStudentName(item, students)} ${displaySemester(item.semester)}`} checked={selectedIds.has(item.id)} onChange={(event) => setSelectedIds((current) => {
+          const next = new Set(current);
+          if (event.target.checked) next.add(item.id);
+          else next.delete(item.id);
+          return next;
+        })} /></label>
+        <PhotoAnchor photo={item} className="photo-card-image"><PhotoImage photo={item} alt={`Foto ${recordStudentName(item, students)}`} fallback={<Album size={27} />} /></PhotoAnchor><div className="photo-card-copy"><div><b>{recordStudentName(item, students)} <span className="photo-class-name">· {getPhotoClass(item) || "—"}</span></b><span>{displaySemester(item.semester)} · {item.tahunPelajaran || "—"}</span></div><div className="row-actions"><PhotoAnchor photo={item} className="row-icon" title="Lihat foto"><ArrowDownToLine size={15} /></PhotoAnchor>{isAdmin && <button className="row-icon danger-icon" onClick={() => onDelete(item)} title="Hapus"><Trash2 size={15} /></button>}</div></div></article>)}</div> : <EmptyState text="Belum ada foto untuk tahun pelajaran ini." action="+ Buka Data Siswa" onClick={onManageStudents} />}
       <Pagination total={filtered.length} itemLabel="foto" page={pagination.page} pageCount={pagination.pageCount} pageSize={pagination.pageSize} startIndex={pagination.startIndex} onPageChange={pagination.setPage} />
     </div>
+    {filtered.length > 0 && <label className="photo-select-all"><input type="checkbox" checked={allFilteredSelected} ref={(element) => { if (element) element.indeterminate = someFilteredSelected && !allFilteredSelected; }} onChange={(event) => toggleAllFiltered(event.target.checked)} /> Pilih semua</label>}
+    {selectedIds.size > 0 && <div className="bulk-selection-bar photo-bulk-bar" role="region" aria-label="Aksi foto terpilih"><span><b>{selectedIds.size}</b> foto dipilih</span><button type="button" className="button button-quiet button-small" disabled={downloading} onClick={toggleAllFiltered.bind(null, true)}><Check size={15} /> Pilih semua</button><button type="button" className="button button-primary button-small" disabled={downloading} onClick={downloadSelected}><ArrowDownToLine size={15} /> Unduh terpilih</button>{isAdmin && <button type="button" className="button button-danger button-small" onClick={() => setDeleteSelectedOpen(true)}><Trash2 size={15} /> Hapus terpilih</button>}<button type="button" className="bulk-clear-button" onClick={() => setSelectedIds(new Set())}>Batal</button></div>}
+    {bulkError && <div className="inline-error">{bulkError}</div>}
+    {deleteSelectedOpen && <ConfirmModal title="Hapus foto terpilih?" text={`Sebanyak ${selectedIds.size} foto akan dipindahkan ke kotak sampah.`} onCancel={() => setDeleteSelectedOpen(false)} onConfirm={confirmDeleteSelected} busy={busy} confirmLabel="Hapus Terpilih" />}
     {downloadOpen && <PhotoZipDownloadModal photos={visiblePhotos} students={students} year={year} onClose={() => setDownloadOpen(false)} />}
   </>;
 }
