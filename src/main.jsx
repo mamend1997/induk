@@ -4351,8 +4351,7 @@ function BackupRestorePanel({ onExport, onRestoreDocuments, onRestorePhoto, onBa
   };
 
   return <>
-    <div className="settings-panel-heading"><div><h3>Backup dan Restore</h3><p>Cadangkan data Firestore beserta foto, atau gabungkan backup yang dibuat aplikasi ini.</p></div><button type="button" className="button button-primary" onClick={() => void createBackup()} disabled={working}><ArrowDownToLine size={16} /> Buat Backup</button></div>
-    <div className="backup-warning"><b>Kelola file backup dengan aman.</b> Arsip dapat berisi data pribadi siswa dan akun staf. Kata sandi Firebase Authentication tidak termasuk; pemulihan hanya menggabungkan dokumen dan foto pada proyek yang sama.</div>
+    <div className="settings-panel-heading"><div><h3>Backup dan Restore</h3></div><button type="button" className="button button-primary" onClick={() => void createBackup()} disabled={working}><ArrowDownToLine size={16} /> Buat Backup</button></div>
     <div className="backup-restore-controls">
       <input key={fileInputKey} id="backup-restore-file" type="file" accept=".zip,application/zip" onChange={chooseBackup} disabled={working} />
       <label className="button button-quiet backup-file-button" htmlFor="backup-restore-file"><Upload size={15} /> Pilih File Backup</label>
@@ -4526,7 +4525,7 @@ function UserManagementPanel({ classes, year, busy, onLoad, onSave, onDelete, on
   return <>
     <div className="settings-panel-heading"><div><h3>Manajemen Pengguna</h3></div><button className="button button-primary" onClick={() => setUserModal({ record: null })}><Plus size={16} /> Tambah Pengguna</button></div>
     {loadError && <div className="inline-error">{loadError}<button onClick={() => setReloadVersion((version) => version + 1)}>Coba lagi</button></div>}
-    {loading ? <SettingsInlineSkeleton /> : <div className="table-scroll settings-table-scroll"><table className="data-table full-table"><thead><tr><th>No.</th><th>Nama</th><th>Peran</th><th>Kelas ditugaskan</th><th>Email</th><th>Status</th><th>Aksi</th></tr></thead><tbody>{users.map((item, index) => <tr key={item.uid}><td>{index + 1}</td><td><div className="managed-user-name"><UserPhotoAvatar name={item.nama} src={item.fotoProfilData} /><b>{item.nama || "—"}</b></div></td><td>{item.role}</td><td>{item.role === "Admin" ? "Semua kelas" : (item.kelasIds || []).join(", ") || "Belum ditugaskan"}</td><td>{item.email || "—"}</td><td><span className={`status-tag ${item.aktif ? "status-ok" : "status-warn"}`}>{item.aktif ? "Aktif" : "Nonaktif"}</span></td><td><div className="row-actions"><button className="row-icon" title="Edit pengguna" onClick={() => setUserModal({ record: item })}><Pencil size={15} /></button><button className="row-icon" title="Reset kata sandi" disabled={busy} onClick={() => setResetTarget(item)}><KeyRound size={15} /></button><button className="row-icon danger-icon" title={item.uid === currentUid ? "Akun yang sedang digunakan tidak dapat dihapus" : "Pindahkan pengguna ke kotak sampah"} disabled={item.uid === currentUid || busy} onClick={() => setDeleteTarget(item)}><Trash2 size={15} /></button></div></td></tr>)}</tbody></table>{!users.length && <EmptyState text="Belum ada pengguna aplikasi." />}</div>}
+    {loading ? <SettingsInlineSkeleton /> : <div className="table-scroll settings-table-scroll"><table className="data-table full-table"><thead><tr><th>No.</th><th>Nama</th><th>Peran</th><th>Kelas ditugaskan</th><th>Email</th><th>Status</th><th>Aksi</th></tr></thead><tbody>{users.map((item, index) => <tr key={item.uid}><td>{index + 1}</td><td><div className="managed-user-name"><UserPhotoAvatar name={item.nama} src={item.fotoProfilData} /><b>{item.nama || "—"}</b></div></td><td>{item.role === "Guru" ? "Wali Kelas" : item.role}</td><td>{item.role === "Admin" ? "Semua kelas" : (item.kelasIds || []).join(", ") || "Belum ditugaskan"}</td><td>{item.email || "—"}</td><td><span className={`status-tag ${item.aktif ? "status-ok" : "status-warn"}`}>{item.aktif ? "Aktif" : "Nonaktif"}</span></td><td><div className="row-actions"><button className="row-icon" title="Edit pengguna" onClick={() => setUserModal({ record: item })}><Pencil size={15} /></button><button className="row-icon" title="Reset kata sandi" disabled={busy} onClick={() => setResetTarget(item)}><KeyRound size={15} /></button><button className="row-icon danger-icon" title={item.uid === currentUid ? "Akun yang sedang digunakan tidak dapat dihapus" : "Pindahkan pengguna ke kotak sampah"} disabled={item.uid === currentUid || busy} onClick={() => setDeleteTarget(item)}><Trash2 size={15} /></button></div></td></tr>)}</tbody></table>{!users.length && <EmptyState text="Belum ada pengguna aplikasi." />}</div>}
     {userModal && <UserModal key={userModal.record?.uid || "new"} record={userModal.record} classes={classes} year={year} currentUid={currentUid} busy={busy} onClose={() => setUserModal(null)} onSave={save} />}
     {deleteTarget && <ConfirmModal title="Pindahkan pengguna ke kotak sampah?" text={`Akun ${deleteTarget.nama} akan dinonaktifkan. Akun dapat dipulihkan dari tab Kotak Sampah.`} onCancel={() => setDeleteTarget(null)} onConfirm={confirmDelete} busy={busy} confirmLabel="Pindahkan" />}
     {resetTarget && <PasswordResetModal user={resetTarget} busy={busy} onClose={() => setResetTarget(null)} onReset={onResetPassword} />}
@@ -4599,7 +4598,7 @@ function UserModal({ record, classes, year, currentUid, busy, onClose, onSave })
   const toggleClass = (className, checked) => setForm((current) => ({
     ...current,
     kelasIds: checked
-      ? [...new Set([...current.kelasIds, className])]
+      ? (current.role === "Guru" ? [className] : [...new Set([...current.kelasIds, className])])
       : current.kelasIds.filter((value) => value !== className),
   }));
   const assignedClasses = [...new Set(form.kelasIds)];
@@ -4624,7 +4623,11 @@ function UserModal({ record, classes, year, currentUid, busy, onClose, onSave })
   return <Modal title={isEditing ? "Edit Pengguna" : "Tambah Pengguna"} onClose={onClose} wide>
     <form onSubmit={submit}><div className="modal-body form-grid">
       <Field label="Nama pengguna" required><input className="field" value={form.nama} onChange={change("nama")} maxLength={120} required /></Field>
-      <Field label="Peran" required><CustomSelect className="field" value={form.role} onChange={change("role")} required ariaLabel="Peran pengguna" options={["Admin", "Guru"]} disabled={busy || isSelf} /></Field>
+      <Field label="Peran" required><CustomSelect className="field" value={form.role} onChange={(event) => setForm((current) => ({
+        ...current,
+        role: event.target.value,
+        kelasIds: event.target.value === "Guru" ? current.kelasIds.slice(0, 1) : current.kelasIds,
+      }))} required ariaLabel="Peran pengguna" options={[{ value: "Admin", label: "Admin" }, { value: "Guru", label: "Wali Kelas" }]} disabled={busy || isSelf} /></Field>
       <Field label="Email" required><input className="field" type="email" autoComplete="email" value={form.email} onChange={change("email")} required disabled={busy || isSelf} /></Field>
       {!isEditing && <Field label="Kata sandi awal" required><input className="field" type="password" autoComplete="new-password" value={form.password} onChange={change("password")} minLength={6} required /></Field>}
       {form.role === "Guru" && <div className="field-wrap span-two">
@@ -4638,7 +4641,7 @@ function UserModal({ record, classes, year, currentUid, busy, onClose, onSave })
           ariaLabel={`Pilih kelas Guru tahun pelajaran ${year}`}
           placeholder="Pilih kelas"
           searchable
-          disabled={busy || isSelf || availableClasses.length === 0 || assignedClasses.length >= 30}
+          disabled={busy || isSelf || availableClasses.length === 0 || (form.role === "Guru" && assignedClasses.length >= 1)}
           options={[{ value: "", label: availableClasses.length ? "Pilih kelas" : "Tidak ada kelas tersedia", disabled: true }, ...availableClasses.map((item) => ({ value: item.nama, label: item.nama }))]}
         />
         {!!assignedClasses.length && <div className="settings-assigned-classes">{assignedClasses.map((name) => <span className="settings-assigned-class" key={name}>
@@ -4647,7 +4650,7 @@ function UserModal({ record, classes, year, currentUid, busy, onClose, onSave })
         </span>)}</div>}
         {!classes.length && <small>Belum ada kelas untuk tahun pelajaran {year}.</small>}
         {form.aktif && !assignedClasses.length && <small className="form-error">Guru aktif harus ditugaskan minimal ke satu kelas.</small>}
-        {assignedClasses.length >= 30 && <small>Maksimal 30 kelas dapat ditugaskan.</small>}
+        {form.role === "Guru" && assignedClasses.length >= 1 && <small>Wali Kelas hanya dapat ditugaskan ke satu kelas.</small>}
       </div>}
       <label className="field-wrap"><span className="field-label">Status akun</span><span className="settings-checkbox-field"><input type="checkbox" checked={form.aktif} onChange={(event) => setForm((current) => ({ ...current, aktif: event.target.checked }))} disabled={busy || isSelf} /><span>{form.aktif ? "Aktif" : "Nonaktif"}</span></span></label>
       <div className="field-wrap"><span className="field-label">Foto profil</span><div className="user-photo-upload"><div className="user-photo-preview">{photoData ? <img src={photoData} alt="Pratinjau foto profil" /> : <img src="/assets/teacher-avatar.svg" alt="" />}</div><div><input className="field file-field" type="file" accept="image/png,image/jpeg,image/webp" onChange={choosePhoto} disabled={busy} />{record?.hasFotoProfil && photoData === undefined && <small>Foto profil saat ini tersimpan. Pilih file baru untuk menggantinya.</small>}</div></div>{photoError && <span className="form-error">{photoError}</span>}</div>

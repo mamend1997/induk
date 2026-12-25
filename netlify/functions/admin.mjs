@@ -475,9 +475,9 @@ export function validateUser(body, creating) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) throw new RequestError(400, "Alamat email tidak valid.");
   if (!ALLOWED_ROLES.has(role)) throw new RequestError(400, "Peran pengguna tidak valid.");
   if (typeof body.aktif !== "boolean") throw new RequestError(400, "Status aktif pengguna tidak valid.");
-  if (kelasIds.length > 30) throw new RequestError(400, "Guru dapat ditugaskan maksimal ke 30 kelas.");
+  if (role === "Guru" && kelasIds.length > 1) throw new RequestError(400, "Wali Kelas hanya dapat ditugaskan ke satu kelas.");
   if (role === "Guru" && body.aktif && !kelasIds.length) {
-    throw new RequestError(400, "Pilih minimal satu kelas untuk Guru aktif.");
+    throw new RequestError(400, "Pilih satu kelas untuk Wali Kelas aktif.");
   }
   const fotoProfilData = validateImageData(body.fotoProfilData, "Foto profil");
   const password = typeof body.password === "string" ? body.password : "";
@@ -506,6 +506,26 @@ async function assertAssignedClassesExist(actor, kelasIds) {
   if (missingNames.length) {
     throw new RequestError(400, `Kelas tidak ditemukan: ${missingNames.join(", ")}.`);
   }
+}
+
+async function syncHomeroomClasses(actor, previousProfile, values) {
+  const previousNames = Array.isArray(previousProfile?.kelasIds)
+    ? previousProfile.kelasIds
+    : previousProfile?.kelas ? [previousProfile.kelas] : [];
+  const newNames = values.role === "Guru" && values.aktif ? values.kelasIds : [];
+  const names = [...new Set([...previousNames, ...newNames].filter(Boolean))];
+  if (!names.length) return;
+  const snapshot = await actor.db.collection("kelas").where("nama", "in", names).get();
+  await Promise.all(snapshot.docs.map(async (item) => {
+    const className = String(item.data().nama || "");
+    const shouldAssign = newNames.includes(className);
+    const previousHomeroom = typeof previousProfile?.nama === "string" ? previousProfile.nama : "";
+    if (shouldAssign) {
+      await item.ref.update({ waliKelas: values.nama });
+    } else if (item.data().waliKelas === previousHomeroom) {
+      await item.ref.update({ waliKelas: "" });
+    }
+  }));
 }
 
 async function listUsers(actor) {
@@ -576,6 +596,7 @@ async function createUser(body, actor) {
     }
     throw error;
   }
+  await syncHomeroomClasses(actor, { nama: "", kelasIds: [] }, { ...values, role: values.role, aktif: values.aktif });
   return jsonResponse(201, { user: profileForList(created.uid, profile, values.email) });
 }
 
@@ -632,6 +653,7 @@ async function updateUser(body, actor) {
     throw error;
   }
   const updated = { ...previous, ...changes };
+  await syncHomeroomClasses(actor, previous, values);
   return jsonResponse(200, { user: profileForList(uid, updated, values.email) });
 }
 

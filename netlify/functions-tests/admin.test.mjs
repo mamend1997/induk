@@ -169,16 +169,16 @@ test("own profile validation trims names and accepts an optional compressed phot
   assert.throws(() => validateOwnProfile({ nama: " " }), /Nama pengguna wajib diisi/);
 });
 
-test("user validation requires a bounded class assignment for active teachers", () => {
+test("user validation requires exactly one class assignment for active homeroom teachers", () => {
   const values = validateUser({
     nama: "Guru",
     email: "guru@example.sch.id",
     role: "Guru",
     aktif: true,
-    kelasIds: [" VI A ", "VI A", "VI B"],
+    kelasIds: [" VI A ", "VI A"],
     password: "password",
   }, true);
-  assert.deepEqual(values.kelasIds, ["VI A", "VI B"]);
+  assert.deepEqual(values.kelasIds, ["VI A"]);
   assert.throws(() => validateUser({
     nama: "Guru",
     email: "guru@example.sch.id",
@@ -186,15 +186,15 @@ test("user validation requires a bounded class assignment for active teachers", 
     aktif: true,
     kelasIds: [],
     password: "password",
-  }, true), /Pilih minimal satu kelas/);
+  }, true), /Pilih satu kelas/);
   assert.throws(() => validateUser({
     nama: "Guru",
     email: "guru@example.sch.id",
     role: "Guru",
     aktif: true,
-    kelasIds: Array.from({ length: 31 }, (_, index) => `Kelas ${index}`),
+    kelasIds: ["Kelas 1", "Kelas 2"],
     password: "password",
-  }, true), /maksimal ke 30 kelas/);
+  }, true), /satu kelas/);
 });
 
 test("NIS checks accept bounded numeric values and batches", () => {
