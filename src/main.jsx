@@ -3284,14 +3284,17 @@ function ClassesModal({ classes, gradeLevels, isAdmin, busy, year, onLoadUsers, 
   }, [isAdmin, onLoadUsers]);
   const save = async (event) => {
     event.preventDefault();
-    if (await onSave(form, editing)) {
+    const assignedWali = homeroomByClass.get(form.nama.trim());
+    if (assignedWali?.length > 1) return;
+    if (await onSave({ ...form, waliKelas: assignedWali?.[0]?.nama || "" }, editing)) {
       setForm({ nama: "", tingkat: "", waliKelas: "" });
       setAdding(false);
       setEditing(null);
     }
   };
   const edit = (item) => {
-    setForm({ nama: item.nama || "", tingkat: item.tingkat || "", waliKelas: item.waliKelas || "" });
+    const assignedWali = homeroomByClass.get(String(item.nama || "").trim())?.[0]?.nama || "";
+    setForm({ nama: item.nama || "", tingkat: item.tingkat || "", waliKelas: assignedWali });
     setEditing(item);
     setAdding(true);
   };
@@ -3309,19 +3312,32 @@ function ClassesModal({ classes, gradeLevels, isAdmin, busy, year, onLoadUsers, 
     if (deleteTarget && await onDelete(deleteTarget)) setDeleteTarget(null);
   };
   const sortedClasses = [...classes].sort((left, right) => String(left.nama || "").localeCompare(String(right.nama || ""), "id"));
-  const activeTeachers = getActiveTeacherNames(users);
-  const waliKelasOptions = activeTeachers.map((name) => ({ value: name, label: name }));
-  if (form.waliKelas && !activeTeachers.includes(form.waliKelas)) {
-    waliKelasOptions.push({ value: form.waliKelas, label: `${form.waliKelas} (tidak tersedia)` });
-  }
+  const homeroomByClass = new Map();
+  users.filter((user) => user.aktif === true && String(user.role || "").trim().toLocaleLowerCase("id-ID") === "guru")
+    .forEach((user) => {
+      const assigned = Array.isArray(user.kelasIds) ? user.kelasIds : user.kelas ? [user.kelas] : [];
+      if (assigned.length !== 1) return;
+      const className = String(assigned[0] || "").trim();
+      if (!className) return;
+      homeroomByClass.set(className, [...(homeroomByClass.get(className) || []), user]);
+    });
+  const duplicateHomerooms = [...homeroomByClass.entries()].filter(([, assigned]) => assigned.length > 1);
+  const formHomerooms = homeroomByClass.get(form.nama.trim()) || [];
+  const formWaliKelas = formHomerooms.length === 1 ? formHomerooms[0].nama || "" : "";
   return <Modal title={`Data Kelas · ${year}`} onClose={onClose} wide>
     <div className="modal-body">
+      {duplicateHomerooms.length > 0 && <div className="inline-error" role="alert">{duplicateHomerooms.map(([className, assigned]) => `Kelas ${className} memiliki lebih dari satu Wali Kelas: ${assigned.map((item) => item.nama).filter(Boolean).join(", ")}.`).join(" ")}</div>}
       {adding ? <form className="form-grid" onSubmit={save}>
         <Field label="Nama kelas" required><input className="field" value={form.nama} onChange={(event) => setForm((current) => ({ ...current, nama: event.target.value }))} placeholder="Contoh: VI A" required /></Field>
         <Field label="Tingkat kelas" required><CustomSelect className="field" value={form.tingkat} onChange={(event) => setForm((current) => ({ ...current, tingkat: event.target.value }))} required ariaLabel="Tingkat kelas" placeholder="Pilih tingkat" options={[{ value: "", label: "Pilih tingkat", disabled: true }, ...gradeLevels]} /></Field>
-        <Field label="Wali kelas" required><CustomSelect className="field" value={form.waliKelas} onChange={(event) => setForm((current) => ({ ...current, waliKelas: event.target.value }))} required ariaLabel="Pilih wali kelas dari pengguna Guru" placeholder="Pilih wali kelas" searchable disabled={busy || usersLoading || Boolean(usersError)} options={[{ value: "", label: usersLoading ? "Memuat pengguna..." : "Pilih wali kelas", disabled: true }, ...waliKelasOptions]} />{usersError && <span className="form-error">Daftar pengguna gagal dimuat: {usersError}</span>}{!usersLoading && !usersError && !activeTeachers.length && <small>Belum ada akun Guru aktif. Tambahkan Guru di Manajemen Pengguna terlebih dahulu.</small>}</Field>
-        <footer className="modal-foot span-two"><button type="button" className="button button-quiet" onClick={cancelForm}>Kembali</button><button className="button button-primary" disabled={busy}>{busy ? "Menyimpan..." : editing ? "Simpan Perubahan" : "Simpan Kelas"}</button></footer>
-      </form> :       <div className="table-scroll"><table className="data-table full-table"><thead><tr><th>Nama Kelas</th><th>Tingkat</th><th>Wali Kelas</th>{isAdmin && <th>Aksi</th>}</tr></thead><tbody>{sortedClasses.map((item) => <tr key={item.id}><td><b>{item.nama}</b></td><td>{item.tingkat}</td><td>{item.waliKelas}</td>{isAdmin && <td><div className="row-actions"><button className="row-icon" title={`Edit kelas ${item.nama}`} disabled={busy} onClick={() => edit(item)}><Pencil size={15} /></button><button className="row-icon danger-icon" title={`Hapus kelas ${item.nama}`} disabled={busy} onClick={() => setDeleteTarget(item)}><Trash2 size={15} /></button></div></td>}</tr>)}</tbody></table>{!sortedClasses.length && <EmptyState text="Belum ada data kelas." />}</div>}
+        <Field label="Wali kelas"><input className="field" value={formHomerooms.length > 1 ? "Konflik: lebih dari satu Wali Kelas" : formWaliKelas || "Belum ditugaskan di Manajemen Pengguna"} readOnly /></Field>
+        {usersError && <span className="form-error span-two">Daftar pengguna gagal dimuat: {usersError}</span>}
+        <footer className="modal-foot span-two"><button type="button" className="button button-quiet" onClick={cancelForm}>Kembali</button><button className="button button-primary" disabled={busy || usersLoading || formHomerooms.length > 1}>{busy ? "Menyimpan..." : editing ? "Simpan Perubahan" : "Simpan Kelas"}</button></footer>
+      </form> :       <div className="table-scroll"><table className="data-table full-table"><thead><tr><th>Nama Kelas</th><th>Tingkat</th><th>Wali Kelas</th>{isAdmin && <th>Aksi</th>}</tr></thead><tbody>{sortedClasses.map((item) => {
+        const assigned = homeroomByClass.get(String(item.nama || "").trim()) || [];
+        const waliName = assigned.length === 1 ? assigned[0].nama || "—" : assigned.length > 1 ? "Konflik: beberapa Wali Kelas" : "Belum ditugaskan";
+        return <tr key={item.id}><td><b>{item.nama}</b></td><td>{item.tingkat}</td><td>{waliName}</td>{isAdmin && <td><div className="row-actions"><button className="row-icon" title={`Edit kelas ${item.nama}`} disabled={busy} onClick={() => edit(item)}><Pencil size={15} /></button><button className="row-icon danger-icon" title={`Hapus kelas ${item.nama}`} disabled={busy} onClick={() => setDeleteTarget(item)}><Trash2 size={15} /></button></div></td>}</tr>;
+      })}</tbody></table>{!sortedClasses.length && <EmptyState text="Belum ada data kelas." />}</div>}
     </div>
     {!adding && <footer className="modal-foot"><button type="button" className="button button-quiet" onClick={onClose}>Tutup</button>{isAdmin && <button type="button" className="button button-primary" onClick={startAdding}><Plus size={16} /> Tambah Kelas</button>}</footer>}
     {deleteTarget && <ConfirmModal title="Hapus kelas?" text={`Kelas ${deleteTarget.nama} akan dihapus dari tahun pelajaran aktif. Kelas yang masih digunakan siswa aktif tidak dapat dihapus.`} onCancel={() => setDeleteTarget(null)} onConfirm={remove} busy={busy} />}

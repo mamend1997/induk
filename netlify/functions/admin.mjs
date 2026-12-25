@@ -508,6 +508,25 @@ async function assertAssignedClassesExist(actor, kelasIds) {
   }
 }
 
+async function validateHomeroomAssignments(actor, uid, values) {
+  if (values.role !== "Guru" || !values.aktif) return;
+  if (values.kelasIds.length > 1) throw new RequestError(400, "Wali Kelas hanya dapat ditugaskan ke satu kelas.");
+  if (!values.kelasIds.length) throw new RequestError(400, "Pilih satu kelas untuk Wali Kelas aktif.");
+  const snapshot = await actor.db.collection("users").get();
+  const className = values.kelasIds[0];
+  const occupants = snapshot.docs
+    .filter((item) => item.id !== uid)
+    .map((item) => ({ id: item.id, ...item.data() }))
+    .filter((item) => item.deletedAt !== true && item.aktif === true && item.role === "Guru")
+    .filter((item) => {
+      const ids = Array.isArray(item.kelasIds) ? item.kelasIds : item.kelas ? [item.kelas] : [];
+      return ids.length === 1 && String(ids[0] || "").trim() === className;
+    });
+  if (occupants.length) {
+    throw new RequestError(409, `Kelas ${className} sudah memiliki Wali Kelas ${occupants.map((item) => item.nama).filter(Boolean).join(", ")}.`);
+  }
+}
+
 async function syncHomeroomClasses(actor, previousProfile, values) {
   const previousNames = Array.isArray(previousProfile?.kelasIds)
     ? previousProfile.kelasIds
@@ -564,8 +583,7 @@ async function saveClass(body, actor) {
   const values = body.values && typeof body.values === "object" ? body.values : {};
   const nama = typeof values.nama === "string" ? values.nama.trim() : "";
   const tingkat = typeof values.tingkat === "string" ? values.tingkat.trim() : "";
-  const submittedWaliKelas = typeof values.waliKelas === "string" ? values.waliKelas.trim() : "";
-  if (!nama || !tingkat || !submittedWaliKelas) throw new RequestError(400, "Nama kelas, tingkat kelas, dan wali kelas wajib diisi.");
+  if (!nama || !tingkat) throw new RequestError(400, "Nama kelas dan tingkat kelas wajib diisi.");
   if (!/^\d{4}\/\d{4}$/.test(year)) throw new RequestError(400, "Tahun pelajaran tidak valid.");
   let previousName = "";
   let classRef;
@@ -591,23 +609,12 @@ async function saveClass(body, actor) {
   if (multiAssignedProfiles.length) {
     throw new RequestError(409, `Wali Kelas ${multiAssignedProfiles.map((item) => item.nama).filter(Boolean).join(", ") || "tertentu"} ditugaskan ke lebih dari satu kelas.`);
   }
-  const assignmentNames = [...new Set([nama, previousName].filter(Boolean))];
-  const profilesForClass = homeroomProfiles.filter((item) => assignmentNames.includes(assignedClassName(item)));
+  const profilesForClass = homeroomProfiles.filter((item) => assignedClassName(item) === nama);
   if (profilesForClass.length > 1) {
     throw new RequestError(409, `Kelas ${nama} memiliki lebih dari satu Wali Kelas: ${profilesForClass.map((item) => item.nama).filter(Boolean).join(", ")}.`);
   }
   const canonicalProfile = profilesForClass[0];
-  const submittedProfile = homeroomProfiles.find((item) => String(item.nama || "").trim() === submittedWaliKelas);
-  if (canonicalProfile) {
-    if (submittedProfile && canonicalProfile.id !== submittedProfile.id) {
-      throw new RequestError(409, `Kelas ${nama} sudah memiliki Wali Kelas ${canonicalProfile.nama}.`);
-    }
-  } else {
-    if (!submittedProfile || !assignmentNames.includes(assignedClassName(submittedProfile))) {
-      throw new RequestError(409, `Wali Kelas ${submittedWaliKelas} bukan akun tunggal yang ditugaskan ke kelas ${nama}.`);
-    }
-  }
-  const waliKelas = canonicalProfile?.nama || submittedProfile?.nama || submittedWaliKelas;
+  const waliKelas = canonicalProfile?.nama || "";
   const namaNormalisasi = nama.toLocaleLowerCase("id-ID");
   const duplicate = await actor.db.collection("kelas").where("namaNormalisasi", "==", namaNormalisasi).get();
   if (duplicate.docs.some((item) => item.id !== id && (!item.data().tahunPelajaran || item.data().tahunPelajaran === year))) {
@@ -658,6 +665,7 @@ async function deleteClass(body, actor) {
 async function createUser(body, actor) {
   const values = validateUser(body, true);
   await assertAssignedClassesExist(actor, values.kelasIds);
+  await validateHomeroomAssignments(actor, "", values);
   let created;
   try {
     created = await actor.auth.createUser({
@@ -701,6 +709,7 @@ async function updateUser(body, actor) {
   const uid = validateId(body.uid, "ID pengguna");
   const values = validateUser(body, false);
   await assertAssignedClassesExist(actor, values.kelasIds);
+  await validateHomeroomAssignments(actor, uid, values);
   const profileRef = actor.db.collection("users").doc(uid);
   const profileSnapshot = await profileRef.get();
   const previous = profileSnapshot.data();
