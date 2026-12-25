@@ -567,6 +567,29 @@ async function listUsers(actor) {
   return jsonResponse(200, { users });
 }
 
+async function listHomeroomUsers(actor) {
+  const snapshot = await actor.db.collection("users").get();
+  const users = snapshot.docs
+    .filter((item) => {
+      const profile = item.data();
+      return !profile.deletedAt && profile.aktif === true
+        && String(profile.role || "").trim().toLocaleLowerCase("id-ID") === "guru";
+    })
+    .map((item) => {
+      const profile = item.data();
+      return {
+        uid: item.id,
+        nama: profile.nama || "",
+        role: profile.role || "",
+        aktif: profile.aktif === true,
+        kelasIds: Array.isArray(profile.kelasIds) ? profile.kelasIds : profile.kelas ? [profile.kelas] : [],
+        kelas: profile.kelas || "",
+      };
+    })
+    .sort((left, right) => String(left.nama).localeCompare(String(right.nama), "id"));
+  return jsonResponse(200, { users });
+}
+
 async function ensureAnotherActiveAdmin(actor, uid) {
   const profiles = await actor.db.collection("users").get();
   if (!profiles.docs.some((item) => item.id !== uid
@@ -1145,9 +1168,10 @@ export default async function adminHandler(request) {
 
   try {
     const body = await readBody(request);
-    if (["list-subjects", "save-subject", "get-school-identity", "update-own-profile", "check-student-nis", "record-activity"].includes(body?.action)) {
+    if (["list-subjects", "save-subject", "get-school-identity", "update-own-profile", "check-student-nis", "record-activity", "list-homeroom-users"].includes(body?.action)) {
       const actor = await requireStaff(request);
       if (body.action === "list-subjects") return await listSubjects(actor);
+      if (body.action === "list-homeroom-users") return await listHomeroomUsers(actor);
       if (body.action === "get-school-identity") return await getSchoolIdentity(actor);
       if (body.action === "update-own-profile") return await updateOwnProfile(body, actor);
       if (body.action === "check-student-nis") return await checkStudentNis(body, actor);
