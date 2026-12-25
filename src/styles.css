@@ -293,6 +293,9 @@ a { color: inherit; }
 .status-tag { padding: 4px 7px; border-radius: 20px; font-size: max(var(--text-min), calc(8px * var(--text-scale))); }
 .status-ok { color: #118461; background: #e8f8f1; }
 .status-warn { color: #b88329; background: #fff6e3; }
+.status-incomplete { color: #b54751; background: #fff0f1; }
+.data-table tbody tr.student-incomplete-row td { background: #fffafa; }
+.data-table tbody tr.student-incomplete-row:hover td { background: #fff2f3; }
 .book-layout { display: grid; grid-template-columns: 250px minmax(0,1fr); align-items: start; gap: 13px; }
 .student-list-panel { overflow: hidden; padding: 12px; }
 .student-list-panel > .search-field { width: 100%; margin-bottom: 9px; }

@@ -2884,17 +2884,18 @@ function StudentsPage({ students, transferRecords, exitedRecords, photos, classe
         <Field label="Jenis kelamin"><CustomSelect className="filter-select" value={genderFilter} onChange={(event) => setGenderFilter(event.target.value)} ariaLabel="Filter jenis kelamin" options={["Semua jenis kelamin", ...genderOptions]} /></Field>
         {activeFilters > 0 && <button type="button" className="button button-quiet button-small clear-student-filters" onClick={() => { setClassFilter("Semua kelas"); setGenderFilter("Semua jenis kelamin"); }}>Reset filter</button>}
       </div>}
-      <div className="table-scroll"><table className="data-table full-table"><thead><tr>{isAdmin && <th className="selection-column"><input type="checkbox" aria-label="Pilih semua siswa di halaman ini" checked={allFilteredSelected} ref={(element) => { if (element) element.indeterminate = someFilteredSelected && !allFilteredSelected; }} onChange={(event) => toggleAllFiltered(event.target.checked)} disabled={!pagination.items.length || busy} /></th>}<th>No.</th><th>Siswa</th><th>NIS</th><th>Kelas</th><th>Jenis Kelamin</th><th>Aksi</th></tr></thead><tbody>{pagination.items.map((student, index) => {
+      <div className="table-scroll"><table className="data-table full-table"><thead><tr>{isAdmin && <th className="selection-column"><input type="checkbox" aria-label="Pilih semua siswa di halaman ini" checked={allFilteredSelected} ref={(element) => { if (element) element.indeterminate = someFilteredSelected && !allFilteredSelected; }} onChange={(event) => toggleAllFiltered(event.target.checked)} disabled={!pagination.items.length || busy} /></th>}<th>No.</th><th>Siswa</th><th>NIS</th><th>Kelas</th><th>Jenis Kelamin</th><th>Status</th><th>Aksi</th></tr></thead><tbody>{pagination.items.map((student, index) => {
+        const complete = isStudentComplete(student);
         const studentPhoto = photosByStudent.get(student.id)?.[0];
         const directPhoto = student.fotoProfil && (/^data:image\//i.test(student.fotoProfil)
           || isExternalPhotoUrl(student.fotoProfil) || isFirebaseDownloadUrl(student.fotoProfil))
           ? student.fotoProfil : "";
-        return <tr key={student.id}>{isAdmin && <td className="selection-column"><input type="checkbox" aria-label={`Pilih ${student.nama}`} checked={selectedIds.has(student.id)} onChange={(event) => setSelectedIds((current) => {
+        return <tr key={student.id} className={complete ? "" : "student-incomplete-row"}>{isAdmin && <td className="selection-column"><input type="checkbox" aria-label={`Pilih ${student.nama}`} checked={selectedIds.has(student.id)} onChange={(event) => setSelectedIds((current) => {
           const next = new Set(current);
           if (event.target.checked) next.add(student.id);
           else next.delete(student.id);
           return next;
-        })} disabled={busy} /></td>}<td className="tabular-nums">{pagination.startIndex + index + 1}</td><td><div className="student-cell"><StudentPhotoAvatar name={student.nama} photo={studentPhoto || (student.fotoProfil ? { url: student.fotoProfil } : null)} src={directPhoto} /><b>{student.nama}</b></div></td><td className="tabular-nums">{student.nis || "—"}</td><td><span className="class-tag">{student.kelas || "—"}</span></td><td>{student.jenis_kelamin || "—"}</td><td><div className="row-actions"><button className="row-icon" title="Pratinjau siswa" aria-label={`Pratinjau data ${student.nama}`} onClick={() => onPreview(student)}><Eye size={15} /></button><button className="row-icon" title="Edit siswa" onClick={() => onEdit(student)}><Pencil size={15} /></button><button className="row-icon" title="Catat siswa pindah" aria-label={`Catat ${student.nama} pindah`} disabled={busy} onClick={() => onTransfer(student)}><ArrowLeftRight size={15} /></button><button className="row-icon" title="Catat siswa keluar" aria-label={`Catat ${student.nama} keluar`} disabled={busy} onClick={() => onExit(student)}><LogOut size={15} /></button><button className="row-icon" title="Tandai lulus" aria-label={`Tandai ${student.nama} lulus`} disabled={busy} onClick={() => onGraduate(student)}><GraduationCap size={15} /></button>{isAdmin && <button className="row-icon danger-icon" title="Hapus siswa" onClick={() => onDelete(student)}><Trash2 size={15} /></button>}</div></td></tr>;
+        })} disabled={busy} /></td>}<td className="tabular-nums">{pagination.startIndex + index + 1}</td><td><div className="student-cell"><StudentPhotoAvatar name={student.nama} photo={studentPhoto || (student.fotoProfil ? { url: student.fotoProfil } : null)} src={directPhoto} /><b>{student.nama}</b></div></td><td className="tabular-nums">{student.nis || "—"}</td><td><span className="class-tag">{student.kelas || "—"}</span></td><td>{student.jenis_kelamin || "—"}</td><td><span className={`status-tag ${complete ? "status-ok" : "status-incomplete"}`}>{complete ? "Data Lengkap" : "Data Belum Lengkap"}</span></td><td><div className="row-actions"><button className="row-icon" title="Pratinjau siswa" aria-label={`Pratinjau data ${student.nama}`} onClick={() => onPreview(student)}><Eye size={15} /></button><button className="row-icon" title="Edit siswa" onClick={() => onEdit(student)}><Pencil size={15} /></button><button className="row-icon" title="Catat siswa pindah" aria-label={`Catat ${student.nama} pindah`} disabled={busy} onClick={() => onTransfer(student)}><ArrowLeftRight size={15} /></button><button className="row-icon" title="Catat siswa keluar" aria-label={`Catat ${student.nama} keluar`} disabled={busy} onClick={() => onExit(student)}><LogOut size={15} /></button><button className="row-icon" title="Tandai lulus" aria-label={`Tandai ${student.nama} lulus`} disabled={busy} onClick={() => onGraduate(student)}><GraduationCap size={15} /></button>{isAdmin && <button className="row-icon danger-icon" title="Hapus siswa" onClick={() => onDelete(student)}><Trash2 size={15} /></button>}</div></td></tr>;
       })}</tbody></table>{!filtered.length && <EmptyState text={students.length ? "Tidak ada siswa yang cocok dengan pencarian atau filter." : "Belum ada data siswa."} action={!students.length ? "+ Tambah Siswa" : null} onClick={onAdd} />}</div>
       <Pagination total={filtered.length} itemLabel="siswa" page={pagination.page} pageCount={pagination.pageCount} pageSize={pagination.pageSize} startIndex={pagination.startIndex} onPageChange={pagination.setPage} />
     </div>
@@ -3415,7 +3416,7 @@ function createStudentBookPrintSections(record) {
     { label: "Jenis kelamin", value: record.jenis_kelamin },
     { label: "Tempat lahir", value: record.tempat_lahir },
     { label: "Tanggal lahir", value: record.tanggal_lahir ? formatDateId(record.tanggal_lahir) : "" },
-    { label: "Status data", value: record.status_data || (isStudentComplete(record) ? "Lengkap" : "Belum Lengkap") },
+    { label: "Status data", value: isStudentComplete(record) ? "Lengkap" : "Belum Lengkap" },
     ...optionalGroups[0].fields.map(({ key, label, value }) => ({ key, label, value })),
   ] : [];
   const printSections = record ? [
@@ -4062,7 +4063,7 @@ function StudentPreviewModal({ title = "Pratinjau data siswa", record, photos = 
         <Detail label="Tanggal lahir" value={record.tanggal_lahir ? formatDateId(record.tanggal_lahir) : ""} />
         <Detail label="Nama wali" value={record.nama_wali} />
         <Detail label="No. HP wali" value={record.no_hp_wali} />
-        <Detail label="Status data" value={record.status_data || (isStudentComplete(record) ? "Lengkap" : "Belum Lengkap")} />
+        <Detail label="Status data" value={isStudentComplete(record) ? "Lengkap" : "Belum Lengkap"} />
         {OPTIONAL_STUDENT_FIELD_GROUPS.flatMap((group) => group.fields).map((field) => (
           <Detail key={field.key} label={field.label} value={record[field.key]} />
         ))}

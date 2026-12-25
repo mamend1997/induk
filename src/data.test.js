@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { STUDENT_TEMPLATE_FIELDS } from "./student-fields.js";
 import {
   academicYearForDate, aggregateGradesByStudentSubject, attendanceSemesterForDate, average, buildEnrollmentBackfill, buildStudentReports, compareClassThenName, createStudentResolver, filterAttendanceByYear, filterByYear, formatDateId, getCalendarDays, getClassesForYear, getNextClassName, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput,
   getActiveTeacherNames, getAvailableYears, getClassGradeLevels, getStudentPhotoRecords, getStudentRecordsToRename, getStudentsForAcademicYear, isStudentInFinalGrade, planStudentRollover, recordBelongsToStudent, resolveStudentForRecord, semesterDraftScore, semesterPrimaryRecord,
@@ -315,15 +316,11 @@ test("uses demo data only when every operational collection is empty", () => {
   assert.equal(isOperationalDataEmpty({}), false);
 });
 
-test("counts student data as complete without requiring duplicate guardian fields", () => {
-  const student = {
-    nis: "123", nama: "Name", kelas: "VI A", jenis_kelamin: "Laki-laki",
-    tempat_lahir: "Cilacap", tanggal_lahir: "2014-08-12",
-  };
-
+test("counts all profile template fields as complete without requiring legacy guardian duplicates", () => {
+  const student = Object.fromEntries(STUDENT_TEMPLATE_FIELDS.map(({ key }) => [key, "terisi"]));
   assert.equal(isStudentComplete(student), true);
   assert.equal(isStudentComplete({ ...student, tanggal_lahir: "  " }), false);
-  assert.equal(isStudentComplete({ ...student, tempat_lahir: "" }), false);
+  assert.equal(isStudentComplete({ ...student, nama_ibu: "" }), false);
   assert.equal(isStudentComplete({ ...student, nama_wali: "", no_hp_wali: "" }), true);
 });
 

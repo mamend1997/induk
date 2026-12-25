@@ -1,5 +1,7 @@
+import { STUDENT_TEMPLATE_FIELDS } from "./student-fields.js";
+
 export const COMPLETE_STUDENT_FIELDS = [
-  "nis", "nama", "kelas", "jenis_kelamin", "tempat_lahir", "tanggal_lahir",
+  ...STUDENT_TEMPLATE_FIELDS.map(({ key }) => key),
 ];
 
 export const SCHOOL_EDUCATION_LEVELS = [
