@@ -737,8 +737,7 @@ function getR2Resources() {
   return r2Resources;
 }
 
-async function permanentlyDeleteTrash(body, actor) {
-  const trashId = validateId(body.trashId, "ID kotak sampah");
+async function permanentlyDeleteTrashEntry(trashId, actor) {
   const trashRef = actor.db.collection("sampah").doc(trashId);
   const snapshot = await trashRef.get();
   const trash = snapshot.data();
@@ -759,7 +758,7 @@ async function permanentlyDeleteTrash(body, actor) {
       if (userRefSnapshot.exists) transaction.delete(actor.db.collection("users").doc(trash.originalId));
       transaction.delete(trashRef);
     });
-    return jsonResponse(200, { deleted: true });
+    return;
   }
 
   if (!TRASHABLE_COLLECTIONS.has(trash.originalCollection)) throw new RequestError(400, "Jenis data ini tidak dapat dihapus permanen.");
@@ -777,7 +776,41 @@ async function permanentlyDeleteTrash(body, actor) {
   }
 
   await trashRef.delete();
+}
+
+async function permanentlyDeleteTrash(body, actor) {
+  const trashId = validateId(body.trashId, "ID kotak sampah");
+  await permanentlyDeleteTrashEntry(trashId, actor);
   return jsonResponse(200, { deleted: true });
+}
+
+export async function permanentlyDeleteTrashEntries(trashIds, actor) {
+  if (!Array.isArray(trashIds) || !trashIds.length || trashIds.length > 200) {
+    throw new RequestError(400, "Pilih 1–200 data untuk dihapus permanen.");
+  }
+  const uniqueIds = [...new Set(trashIds.map((id) => validateId(id, "ID kotak sampah")))];
+  let deleted = 0;
+  const failures = [];
+  for (let start = 0; start < uniqueIds.length; start += 8) {
+    const results = await Promise.all(uniqueIds.slice(start, start + 8).map(async (trashId) => {
+      try {
+        await permanentlyDeleteTrashEntry(trashId, actor);
+        return { deleted: true };
+      } catch (error) {
+        return { trashId, error: error.message || "Terjadi kesalahan saat menghapus data." };
+      }
+    }));
+    results.forEach((result) => {
+      if (result.deleted) deleted += 1;
+      else failures.push(result);
+    });
+  }
+  return { deleted, failures };
+}
+
+async function permanentlyDeleteTrashMany(body, actor) {
+  const result = await permanentlyDeleteTrashEntries(body.trashIds, actor);
+  return jsonResponse(result.failures.length ? 207 : 200, result);
 }
 
 async function readBody(request) {
@@ -813,6 +846,7 @@ export default async function adminHandler(request) {
       case "list-trash": return await listTrash(actor);
       case "restore-trash": return await restoreTrash(body, actor);
       case "permanently-delete-trash": return await permanentlyDeleteTrash(body, actor);
+      case "permanently-delete-trash-many": return await permanentlyDeleteTrashMany(body, actor);
       case "delete-subject": return await deleteSubject(body, actor);
       default: throw new RequestError(400, "Aksi administrator tidak dikenal.");
     }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import adminHandler, { findStudentRelatedRecords, moveRecordToTrash, validateOwnProfile, validateSchoolIdentity, validateStudentNis, validateSubject, validateUser } from "../functions/admin.mjs";
+import adminHandler, { findStudentRelatedRecords, moveRecordToTrash, permanentlyDeleteTrashEntries, validateOwnProfile, validateSchoolIdentity, validateStudentNis, validateSubject, validateUser } from "../functions/admin.mjs";
 
 test("admin handler rejects methods other than POST", async () => {
   const response = await adminHandler(new Request("http://localhost/.netlify/functions/admin"));
@@ -280,4 +280,36 @@ test("moves a student and all linked records to trash together", async () => {
   assert.deepEqual([...collections.get("sampah").values()].map((item) => item.originalCollection).sort(), [
     "absensi", "foto", "nilai", "siswa",
   ]);
+});
+
+test("permanently deletes selected trash records and reports per-item failures", async () => {
+  const trash = new Map([
+    ["trash-1", { originalCollection: "nilai", originalId: "grade-1", data: {} }],
+  ]);
+  const actor = {
+    uid: "admin-1",
+    db: {
+      collection: (name) => {
+        assert.equal(name, "sampah");
+        return {
+          doc: (id) => ({
+            get: async () => {
+              const record = trash.get(id);
+              return { exists: Boolean(record), data: () => record };
+            },
+            delete: async () => trash.delete(id),
+          }),
+        };
+      },
+    },
+  };
+
+  const result = await permanentlyDeleteTrashEntries(["trash-1", "missing"], actor);
+  assert.equal(result.deleted, 1);
+  assert.equal(trash.size, 0);
+  assert.deepEqual(result.failures, [{
+    trashId: "missing",
+    error: "Data kotak sampah tidak ditemukan.",
+  }]);
+  await assert.rejects(permanentlyDeleteTrashEntries([], actor), /Pilih 1–200 data/);
 });

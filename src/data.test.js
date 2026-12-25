@@ -332,7 +332,7 @@ test("only active and legacy students remain in the active roster", () => {
   assert.equal(isActiveStudent({ statusSiswa: "Lulus" }), false);
 });
 
-test("builds each student roster from that academic year's placements", () => {
+test("builds historical rosters from year placements, including now-inactive students", () => {
   const students = [
     { id: "old-student", nama: "Zahra", kelas: "II A" },
     { id: "new-student", nama: "Andi", kelas: "I A" },
@@ -348,13 +348,29 @@ test("builds each student roster from that academic year's placements", () => {
   assert.deepEqual(
     getStudentsForAcademicYear(students, enrollments, "2025/2026", "2026/2027")
       .map(({ id, kelas }) => [id, kelas]),
-    [["old-student", "I A"]],
+    [["old-student", "I A"], ["moved-student", "III A"]],
   );
   assert.deepEqual(
     getStudentsForAcademicYear(students, enrollments, "2026/2027", "2026/2027")
       .map(({ id, kelas }) => [id, kelas]),
     [["new-student", "I A"], ["old-student", "II A"]],
   );
+});
+
+test("adds students with selected-year records while keeping unrelated future students out", () => {
+  const students = [
+    { id: "historic", nama: "Alya", kelas: "VI A" },
+    { id: "future", nama: "Budi", kelas: "I A" },
+  ];
+
+  assert.deepEqual(getStudentsForAcademicYear(students, [], "2025/2026", "2026/2027"), []);
+  assert.deepEqual(getStudentsForAcademicYear(
+    students,
+    [],
+    "2025/2026",
+    "2026/2027",
+    [{ studentId: "historic", tahunPelajaran: "2025/2026", kelas: "VI B" }],
+  ).map(({ id, kelas }) => [id, kelas]), [["historic", "VI B"]]);
 });
 
 test("keeps unplaced legacy students only in the active academic year", () => {

@@ -27,7 +27,7 @@ import { parseAppRoute, routeForPage } from "./routes";
 import { getPortraitCropRect } from "./photo-crop";
 import { OPTIONAL_STUDENT_FIELD_GROUPS, STUDENT_TEMPLATE_FIELDS } from "./student-fields";
 import {
-  academicYearForDate, aggregateGradesByStudentSubject, attendanceSemesterForDate, average, buildEnrollmentBackfill, buildStudentReports, compareClassThenName, createStudentResolver, filterAttendanceByYear, filterByYear, getCalendarDays,
+  academicYearForDate, aggregateGradesByStudentSubject, attendanceSemesterForDate, average, buildStudentReports, compareClassThenName, createStudentResolver, filterAttendanceByYear, filterByYear, getCalendarDays,
   getClassesForYear, getStudentProfileValidationError, groupStudentSemesterPhotos, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isStudentInFinalGrade, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput, planStudentRollover, reconcileImportedStudentClasses,
   getActiveTeacherNames, getAvailableYears, getClassGradeLevels, getStudentPhotoRecords, getStudentRecordsToRename, getStudentsForAcademicYear, recordBelongsToStudent, resolveStudentForRecord, formatDateId, SCHOOL_EDUCATION_LEVELS, semesterDraftScore,
   semesterPrimaryRecord, semesterSubjectAverage, getStudentGradeHistory, excludeTransferredExitedAndAlumniPhotos,
@@ -665,14 +665,21 @@ function App() {
     ...subjectRecords.map((subject) => subject.nama),
     ...yearGrades.map((record) => String(record.mata_pelajaran || "").trim()),
   ].filter(Boolean))];
-  const yearEnrollments = displayData.penempatan_siswa.filter((item) => item.tahunPelajaran === year);
-  const yearStudents = getStudentsForAcademicYear(displayData.siswa, displayData.penempatan_siswa, year, activeYear);
-  const reportStudents = yearEnrollments.length
-    ? yearEnrollments.map((enrollment) => {
-      const student = displayData.siswa.find((item) => item.id === enrollment.studentId);
-      return student ? { ...student, kelas: enrollment.kelas, enrollmentStatus: enrollment.status } : null;
-    }).filter(Boolean)
-    : year === activeYear ? activeStudents : [];
+  const yearAttendance = filterAttendanceByYear(displayData.absensi, year, academicYears);
+  const yearEvents = displayData.riwayat_siswa
+    .filter((event) => event.tahunPelajaran === year)
+    .map((event) => ({ studentId: event.studentId, kelas: event.kelas }));
+  const yearAlumni = displayData.alumni
+    .filter((record) => record.tahunLulus === year && record.sourceStudentId)
+    .map((record) => ({
+      studentId: record.sourceStudentId,
+      kelas: record.kelasTerakhir || record.kelas || "",
+    }));
+  const yearEvidence = [...yearGrades, ...yearPhotos, ...yearAttendance, ...yearEvents, ...yearAlumni];
+  const yearStudents = getStudentsForAcademicYear(
+    displayData.siswa, displayData.penempatan_siswa, year, activeYear, yearEvidence,
+  );
+  const reportStudents = yearStudents;
   const loadError = Object.entries(dataErrors).map(([name, error]) => `${name}: ${error}`).join(" · ");
   const toastMessage = (message) => {
     setToast(message);
@@ -1405,71 +1412,6 @@ function App() {
       toastMessage(getError(error));
     } finally { setBusy(false); }
   };
-  const backfillEnrollments = async () => {
-    setBusy(true);
-    try {
-      if (!isAdmin) throw new Error("Hanya Admin yang dapat membangun riwayat penempatan.");
-      assertDataSynced();
-      const result = buildEnrollmentBackfill({
-        students: data.siswa,
-        grades: data.nilai,
-        photos: data.foto,
-        attendance: data.absensi,
-        alumni: data.alumni,
-        events: data.riwayat_siswa,
-        academicYears,
-        currentYear: activeYear,
-      });
-      const existingIds = new Set(data.penempatan_siswa.map((item) => item.id));
-      const missing = result.entries.filter((item) =>
-        !existingIds.has(placementDocumentId(item.tahunPelajaran, item.studentId)));
-      const placementByKey = new Map();
-      [...data.penempatan_siswa, ...result.entries].forEach((item) =>
-        placementByKey.set(`${item.studentId}\u0000${item.tahunPelajaran}`, item));
-      for (let start = 0; start < missing.length; start += 450) {
-        const batch = writeBatch(db);
-        missing.slice(start, start + 450).forEach((item) => {
-          batch.set(doc(db, "penempatan_siswa", placementDocumentId(item.tahunPelajaran, item.studentId)), {
-            ...item,
-            createdAt: serverTimestamp(),
-            createdBy: user.uid,
-          });
-        });
-        await batch.commit();
-      }
-      const resolveStudent = createStudentResolver(data.siswa);
-      const getRecordYear = (record) => record.tahunPelajaran
-        || String(record.semester || "").match(/\d{4}\/\d{4}/)?.[0]
-        || (record.tanggal ? academicYearForDate(record.tanggal, academicYears) : "");
-      let repairedRecords = 0;
-      for (const collectionName of ["nilai", "foto", "absensi"]) {
-        const recordsToRepair = data[collectionName].filter((record) => !String(record.kelas || "").trim()
-          && resolveStudent(record)
-          && placementByKey.has(`${resolveStudent(record).id}\u0000${getRecordYear(record)}`));
-        for (let start = 0; start < recordsToRepair.length; start += 450) {
-          const batch = writeBatch(db);
-          recordsToRepair.slice(start, start + 450).forEach((record) => {
-            const student = resolveStudent(record);
-            const placement = placementByKey.get(`${student.id}\u0000${getRecordYear(record)}`);
-            batch.update(doc(db, collectionName, record.id), {
-              kelas: placement.kelas,
-              updatedAt: serverTimestamp(),
-              updatedBy: user.uid,
-            });
-          });
-          await batch.commit();
-          repairedRecords += Math.min(450, recordsToRepair.length - start);
-        }
-      }
-      toastMessage(missing.length
-        ? `${missing.length} riwayat dibuat; ${repairedRecords} catatan akademik dilengkapi kelas.${result.conflicts ? ` ${result.conflicts} data dilewati karena kelas historis bertentangan.` : ""}`
-        : `${repairedRecords} catatan akademik dilengkapi kelas. Tidak ada riwayat penempatan baru.${result.conflicts ? ` ${result.conflicts} data dilewati karena kelas historis bertentangan.` : ""}`);
-      return true;
-    } catch (error) {
-      toastMessage(getError(error));
-      return false;
-    } finally { setBusy(false); }
-  };
   const logout = async () => {
     setLogoutBusy(true);
     try {
@@ -1555,6 +1497,34 @@ function App() {
   const moveUserToTrash = (uid) => runAdminMutation("delete-user", { uid }, "Pengguna dinonaktifkan dan dipindahkan ke kotak sampah.");
   const restoreTrashItem = (trashId) => runAdminMutation("restore-trash", { trashId }, "Data berhasil dipulihkan.");
   const permanentlyDeleteTrashItem = (trashId) => runAdminMutation("permanently-delete-trash", { trashId }, "Data dihapus permanen.");
+  const permanentlyDeleteTrashItems = async (trashIds) => {
+    setBusy(true);
+    let deleted = 0;
+    let failed = 0;
+    let firstFailure = "";
+    try {
+      for (let start = 0; start < trashIds.length; start += 200) {
+        const result = await adminRequest("permanently-delete-trash-many", {
+          trashIds: trashIds.slice(start, start + 200),
+        });
+        if (!Number.isInteger(result.deleted) || !Array.isArray(result.failures)) {
+          throw new Error("Respons penghapusan kotak sampah tidak valid.");
+        }
+        deleted += result.deleted;
+        failed += result.failures.length;
+        firstFailure = firstFailure || result.failures[0]?.error || "";
+      }
+      toastMessage(failed
+        ? `${deleted} data dihapus permanen; ${failed} data gagal dihapus.${firstFailure ? ` ${firstFailure}` : ""}`
+        : `${deleted} data dihapus permanen.`);
+      return { deleted, failed };
+    } catch (error) {
+      toastMessage(deleted
+        ? `${deleted} data sudah dihapus permanen; penghapusan berikutnya gagal: ${getError(error)}`
+        : getError(error));
+      return { deleted, failed: Math.max(failed, 1) };
+    } finally { setBusy(false); }
+  };
 
   const updateStudentAndLinkedRecords = async (id, values) => {
     const previousStudent = data.siswa.find((student) => student.id === id);
@@ -2460,10 +2430,10 @@ function App() {
       {tab === "alumni" && <AlumniPage alumni={displayData.alumni} busy={busy} isAdmin={isAdmin} onAdd={() => setModal({ type: "alumni", record: null })} onEdit={(record) => setModal({ type: "alumni", record })} onPreview={previewAlumni} onReactivate={(record) => setModal({ type: "confirm-reactivate-alumni", record })} onDelete={(record) => openDelete("alumni", record, record.nama)} onDeleteMany={(ids) => removeRecords("alumni", ids, "alumni")} />}
       {tab === "tahun" && <AcademicYearsPage years={availableYears} registeredYears={academicYears} activeYear={activeYear} onAdd={openAcademicYear} onEdit={(record) => setModal({ type: "academic-year", record })} onDelete={(record) => setModal({ type: "delete-academic-year", record })} isAdmin={isAdmin} busy={busy} />}
       {tab === "absensi" && <AttendancePage students={displayData.siswa} records={displayData.absensi} year={year} academicYears={academicYears} canAdd={year === activeYear} busy={busy} onAdd={() => openAttendance()} onPreview={previewAttendance} onEdit={openAttendance} onDelete={(record) => openDelete("absensi", record, `absensi ${record.siswa || "siswa"} tanggal ${record.tanggal || "—"}`)} onDeleteMany={(ids) => removeRecords("absensi", ids, "catatan absensi")} isAdmin={isAdmin} />}
-      {tab === "buku" && <BookPage students={activeStudents} selected={activeStudent} setSelectedId={setSelectedId} grades={yearGrades} photos={yearPhotos} year={year} schoolIdentity={schoolIdentity} onEdit={openStudent} />}
+      {tab === "buku" && <BookPage students={yearStudents} selected={yearStudents.find((item) => item.id === selectedId) || yearStudents[0] || null} setSelectedId={setSelectedId} grades={yearGrades} photos={yearPhotos} year={year} schoolIdentity={schoolIdentity} onEdit={openStudent} />}
       {tab === "nilai" && <GradesPage students={displayData.siswa} grades={yearGrades} year={year} busy={busy} onAdd={() => openGrade()} onSubjects={openSubjects} onPreview={previewGrade} onEdit={openGrade} onDelete={(record) => openDelete("nilai", record, `${record.mata_pelajaran} · ${resolveStudentForRecord(record, displayData.siswa)?.nama || record.siswa || "siswa"}`)} onDeleteMany={removeGrades} isAdmin={isAdmin} />}
       {tab === "foto" && <PhotosPage students={displayData.siswa} alumni={displayData.alumni} photos={yearPhotos} year={year} onManageStudents={() => setTab("siswa")} onDelete={(record) => openDelete("foto", record, `foto ${resolveStudentForRecord(record, displayData.siswa)?.nama || record.siswa || "siswa"}`)} isAdmin={isAdmin} />}
-      {tab === "laporan" && <ReportsPage students={reportStudents} subjects={yearSubjectNames} grades={yearGrades} year={year} isAdmin={isAdmin} busy={busy} onBackfillEnrollments={backfillEnrollments} onExport={async () => {
+      {tab === "laporan" && <ReportsPage students={reportStudents} subjects={yearSubjectNames} grades={yearGrades} year={year} onExport={async () => {
         const rows = [["No", "NIS", "Nama Siswa", "Kelas", "Cakupan Ujian", "Jumlah Mapel Dinilai", "Rata-rata Ujian Semester"]];
         buildStudentReports(reportStudents, yearGrades, yearSubjectNames).forEach((student, index) => rows.push([
           index + 1, student.nis || "", student.nama, student.kelas || "",
@@ -2489,6 +2459,7 @@ function App() {
         onLoadTrash={loadTrashItems}
         onRestoreTrash={restoreTrashItem}
         onPermanentlyDeleteTrash={permanentlyDeleteTrashItem}
+        onPermanentlyDeleteTrashItems={permanentlyDeleteTrashItems}
       />}
     </div></div></main>
     <Toast message={toast} />
@@ -3395,8 +3366,13 @@ function BookPage({ students, selected, setSelectedId, grades, photos, year, sch
   const [selectedDetail, setSelectedDetail] = useState(selected?.id || "");
   const list = students.filter((item) => `${item.nama} ${item.nis}`.toLowerCase().includes(query.toLowerCase()))
     .sort(compareClassThenName);
-  const record = students.find((item) => item.id === selectedDetail) || selected;
-  useEffect(() => { if (!selectedDetail && selected) setSelectedDetail(selected.id); }, [selected, selectedDetail]);
+  const record = students.find((item) => item.id === selectedDetail)
+    || students.find((item) => item.id === selected?.id)
+    || students[0]
+    || null;
+  useEffect(() => {
+    if (!students.some((item) => item.id === selectedDetail)) setSelectedDetail(record?.id || "");
+  }, [students, selectedDetail, record?.id]);
   const recordGrades = grades.filter((item) => recordBelongsToStudent(item, record, students));
   const recordPhotos = photos.filter((item) => recordBelongsToStudent(item, record, students));
   const { optionalGroups, printSections } = createStudentBookPrintSections(record);
@@ -3408,7 +3384,8 @@ function BookPage({ students, selected, setSelectedId, grades, photos, year, sch
         {printSections.map((section) => <section className="book-detail-section" key={section.title}><PanelHeading title={section.title} /><div className="detail-grid">{section.fields.map((field) => <Detail key={field.key || field.label} label={field.label} value={field.value} />)}</div></section>)}
       </article>
         <article className="panel"><PanelHeading title="Riwayat Nilai" /><div className="table-scroll"><table className="data-table"><thead><tr><th>Semester</th><th>Mata Pelajaran</th><th>Jenis</th><th>Nilai</th></tr></thead><tbody>{recordGrades.map((item) => <tr key={item.id}><td>{displaySemester(item.semester)}</td><td>{item.mata_pelajaran}</td><td>{item.jenis_nilai || "Ujian Semester"}</td><td><span className="score-pill">{formatNumber(item.nilai)}</span></td></tr>)}</tbody></table>{!recordGrades.length && <div className="empty-inline">Belum ada data nilai pada periode ini.</div>}</div></article>
-        <article className="panel"><PanelHeading title="Arsip Foto Semester" /><div className="archive-photo-grid">{recordPhotos.map((item) => <PhotoAnchor key={item.id} photo={item} className="archive-photo"><PhotoImage photo={item} alt={`Foto ${record.nama}`} /><b>{displaySemester(item.semester)}</b><small>{item.tahunPelajaran || "Tahun pelajaran"}</small></PhotoAnchor>)}</div>{!recordPhotos.length && <div className="empty-inline">Belum ada foto tersimpan untuk periode ini.</div>}</article></div> : <div className="panel empty-book"><EmptyState text="Tambahkan siswa untuk membuat buku induk." /></div>}
+        <article className="panel"><PanelHeading title="Arsip Foto Semester" /><div className="archive-photo-grid">{recordPhotos.map((item) => <PhotoAnchor key={item.id} photo={item} className="archive-photo"><PhotoImage photo={item} alt={`Foto ${record.nama}`} /><b>{displaySemester(item.semester)}</b><small>{item.tahunPelajaran || "Tahun pelajaran"}</small></PhotoAnchor>)}</div>{!recordPhotos.length && <div className="empty-inline">Belum ada foto tersimpan untuk periode ini.</div>}</article>
+      </div> : <div className="panel empty-book"><EmptyState text={`Belum ada data siswa untuk tahun pelajaran ${year}.`} /></div>}
     </div>
     {record && createPortal(<StudentBookPrintDocument record={record} year={year} schoolIdentity={schoolIdentity} sections={printSections} />, document.body)}
   </>;
@@ -3678,25 +3655,23 @@ function photoFileExtension(contentType) {
   return "jpg";
 }
 
-function ReportsPage({ students, subjects, grades, year, isAdmin, busy, onBackfillEnrollments, onExport }) {
-  const [backfillOpen, setBackfillOpen] = useState(false);
+function ReportsPage({ students, subjects, grades, year, onExport }) {
   const report = buildStudentReports(students, grades, subjects);
   const examGradeCount = grades.filter((grade) => String(grade.jenis_nilai || "Ujian Semester").trim() === "Ujian Semester").length;
   const schoolAverages = report.filter((item) => item.nilaiRata !== undefined).map((item) => item.nilaiRata);
   const schoolAverage = schoolAverages.length ? average(schoolAverages) : undefined;
   const reportTable = <table className="data-table full-table report-table"><thead><tr><th>No.</th><th>NIS</th><th>Nama Siswa</th><th>Kelas</th><th>Cakupan Ujian</th><th>Mapel Dinilai</th><th>Rata-rata Ujian Semester</th></tr></thead><tbody>{report.map((item, index) => <tr key={item.id}><td>{index + 1}</td><td>{item.nis || "—"}</td><td><b>{item.nama}</b></td><td>{item.kelas || "—"}</td><td>{item.jumlahNilai}/{item.jumlahNilaiDiharapkan}</td><td>{item.jumlahMapelDinilai}/{subjects.length}</td><td><span className="score-pill">{item.nilaiRata === undefined ? "—" : formatNumber(item.nilaiRata)}</span></td></tr>)}</tbody></table>;
-  return <><PageTitle eyebrow="REKAPITULASI" title="Laporan Akademik" description={`Ringkasan capaian siswa tahun pelajaran ${year}.`} action={<div className="page-actions">{isAdmin && <button className="button button-quiet" onClick={() => setBackfillOpen(true)}><RotateCcw size={15} /> Siapkan Riwayat</button>}<button className="button button-quiet" onClick={onExport}><ArrowDownToLine size={16} /> Ekspor Excel</button><button className="button button-primary" onClick={() => window.print()}><ArrowDownToLine size={16} /> Cetak / Simpan PDF</button></div>} />
-    {!students.length && <div className="inline-error" role="status">Riwayat daftar siswa untuk {year} belum tersedia. Jalankan “Siapkan Riwayat” sebagai Admin untuk membangun hanya data yang dapat diverifikasi.</div>}
+  return <><PageTitle eyebrow="REKAPITULASI" title="Laporan Akademik" description={`Ringkasan capaian siswa tahun pelajaran ${year}.`} action={<div className="page-actions"><button className="button button-quiet" onClick={onExport}><ArrowDownToLine size={16} /> Ekspor Excel</button><button className="button button-primary" onClick={() => window.print()}><ArrowDownToLine size={16} /> Cetak / Simpan PDF</button></div>} />
+    {!students.length && <div className="empty-inline" role="status">Belum ada data siswa untuk tahun pelajaran {year}.</div>}
     <div className="report-stats"><div className="panel report-stat"><span>Total siswa</span><b>{students.length}</b><small>Peserta didik terdaftar</small></div><div className="panel report-stat"><span>Rata-rata sekolah</span><b>{schoolAverage === undefined ? "—" : formatNumber(schoolAverage)}</b><small>Hanya nilai Ujian Semester</small></div><div className="panel report-stat"><span>Nilai ujian masuk</span><b>{examGradeCount}</b><small>Dari {students.length * subjects.length * 2} nilai yang diharapkan</small></div></div>
     <div className="panel page-panel print-panel"><PanelHeading title="Rekap Nilai Siswa" /><div className="table-scroll">{reportTable}</div></div>
     {createPortal(<div className="report-print-document"><h1>Laporan Akademik</h1><p>Tahun Pelajaran {year}</p><h2>Rekap Nilai Siswa</h2>{reportTable}</div>, document.body)}
-    {backfillOpen && <ConfirmModal title="Siapkan riwayat penempatan?" text="Riwayat dibuat dari kelas yang tercatat pada nilai, foto, absensi bertanggal dalam rentang tahun, alumni, dan roster aktif. Data dengan kelas yang bertentangan dilewati, tidak ditebak. Proses aman dijalankan ulang." onCancel={() => setBackfillOpen(false)} onConfirm={async () => { if (await onBackfillEnrollments()) setBackfillOpen(false); }} busy={busy} confirmLabel="Bangun Riwayat" />}
   </>;
 }
 
 function SettingsPage({
   isAdmin, classes, year, activeTab, onChangeTab, schoolIdentity, identityLoading, busy, onSaveSchool, onLoadUsers, onSaveUser, onDeleteUser,
-  onLoadTrash, onRestoreTrash, onPermanentlyDeleteTrash,
+  onLoadTrash, onRestoreTrash, onPermanentlyDeleteTrash, onPermanentlyDeleteTrashItems,
 }) {
   const tabs = [
     ["identity", "Identitas Sekolah", Building2],
@@ -3715,7 +3690,7 @@ function SettingsPage({
         ? <SettingsInlineSkeleton />
         : <SchoolIdentityForm identity={schoolIdentity} busy={busy} isAdmin={isAdmin} onSave={onSaveSchool} />)}
       {selectedTab === "users" && <UserManagementPanel classes={classes} year={year} busy={busy} onLoad={onLoadUsers} onSave={onSaveUser} onDelete={onDeleteUser} />}
-      {selectedTab === "trash" && <TrashManagementPanel busy={busy} onLoad={onLoadTrash} onRestore={onRestoreTrash} onPermanentlyDelete={onPermanentlyDeleteTrash} />}
+      {selectedTab === "trash" && <TrashManagementPanel busy={busy} onLoad={onLoadTrash} onRestore={onRestoreTrash} onPermanentlyDelete={onPermanentlyDeleteTrash} onPermanentlyDeleteMany={onPermanentlyDeleteTrashItems} />}
     </section>
   </>;
 }
@@ -3963,12 +3938,14 @@ function UserModal({ record, classes, year, currentUid, busy, onClose, onSave })
   </Modal>;
 }
 
-function TrashManagementPanel({ busy, onLoad, onRestore, onPermanentlyDelete }) {
+function TrashManagementPanel({ busy, onLoad, onRestore, onPermanentlyDelete, onPermanentlyDeleteMany }) {
   const [items, setItems] = useState([]);
+  const [selectedIds, setSelectedIds] = useState(new Set());
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [reloadVersion, setReloadVersion] = useState(0);
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [bulkDeleteTarget, setBulkDeleteTarget] = useState(null);
   const [restoreTarget, setRestoreTarget] = useState(null);
   useEffect(() => {
     let active = true;
@@ -3976,7 +3953,10 @@ function TrashManagementPanel({ busy, onLoad, onRestore, onPermanentlyDelete }) 
     setLoadError("");
     onLoad().then((rows) => {
       if (!Array.isArray(rows)) throw new Error("Respons kotak sampah tidak valid.");
-      if (active) setItems(rows);
+      if (active) {
+        setItems(rows);
+        setSelectedIds((current) => new Set([...current].filter((id) => rows.some((item) => item.id === id))));
+      }
     }).catch((error) => {
       if (active) setLoadError(getError(error));
     }).finally(() => {
@@ -3997,15 +3977,35 @@ function TrashManagementPanel({ busy, onLoad, onRestore, onPermanentlyDelete }) 
       setReloadVersion((version) => version + 1);
     }
   };
+  const permanentlyDeleteMany = async () => {
+    if (!bulkDeleteTarget?.ids.length) return;
+    await onPermanentlyDeleteMany(bulkDeleteTarget.ids);
+    setBulkDeleteTarget(null);
+    setSelectedIds(new Set());
+    setReloadVersion((version) => version + 1);
+  };
+  const allSelected = items.length > 0 && items.every((item) => selectedIds.has(item.id));
+  const someSelected = items.some((item) => selectedIds.has(item.id));
+  const toggleAll = (checked) => setSelectedIds(checked
+    ? new Set(items.map((item) => item.id))
+    : new Set());
   const itemTypeName = (type) => ({
     siswa: "Siswa", nilai: "Nilai", foto: "Foto", absensi: "Absensi", users: "Pengguna",
   }[type] || type);
   return <>
-    <div className="settings-panel-heading"><div><h3>Kotak Sampah</h3><p>Pulihkan data yang terhapus atau hapus permanen.</p></div><span className="trash-count">{items.length} data</span></div>
+    <div className="settings-panel-heading"><div><h3>Kotak Sampah</h3><p>Pulihkan data yang terhapus atau hapus permanen.</p></div><div className="settings-trash-actions"><span className="trash-count">{items.length} data</span>{selectedIds.size > 0 && <button className="button button-danger button-small" disabled={busy} onClick={() => setBulkDeleteTarget({ ids: [...selectedIds], all: false })}><Trash2 size={14} /> Hapus Terpilih ({selectedIds.size})</button>}<button className="button button-danger button-small" disabled={busy || !items.length} onClick={() => setBulkDeleteTarget({ ids: items.map((item) => item.id), all: true })}><Trash2 size={14} /> Hapus Semua</button></div></div>
     {loadError && <div className="inline-error">{loadError}<button onClick={() => setReloadVersion((version) => version + 1)}>Coba lagi</button></div>}
-    {loading ? <SettingsInlineSkeleton /> : <div className="table-scroll settings-table-scroll"><table className="data-table full-table"><thead><tr><th>No.</th><th>Data</th><th>Jenis</th><th>Dihapus</th><th>Aksi</th></tr></thead><tbody>{items.map((item, index) => <tr key={item.id}><td>{index + 1}</td><td><b>{item.itemName}</b></td><td>{itemTypeName(item.itemType)}</td><td>{item.deletedAt ? new Date(item.deletedAt).toLocaleString("id-ID") : "—"}</td><td><div className="row-actions"><button className="row-icon" title="Pulihkan data" disabled={busy} onClick={() => setRestoreTarget(item)}><RotateCcw size={15} /></button><button className="row-icon danger-icon" title="Hapus permanen" disabled={busy} onClick={() => setDeleteTarget(item)}><Trash2 size={15} /></button></div></td></tr>)}</tbody></table>{!items.length && <EmptyState text="Kotak sampah kosong." />}</div>}
+    {loading ? <SettingsInlineSkeleton /> : <div className="table-scroll settings-table-scroll"><table className="data-table full-table"><thead><tr><th className="selection-column"><input type="checkbox" aria-label="Pilih semua data di kotak sampah" checked={allSelected} ref={(element) => { if (element) element.indeterminate = someSelected && !allSelected; }} onChange={(event) => toggleAll(event.target.checked)} disabled={busy || !items.length} /></th><th>No.</th><th>Data</th><th>Jenis</th><th>Dihapus</th><th>Aksi</th></tr></thead><tbody>{items.map((item, index) => <tr key={item.id}>
+      <td className="selection-column"><input type="checkbox" aria-label={`Pilih ${item.itemName}`} checked={selectedIds.has(item.id)} onChange={(event) => setSelectedIds((current) => {
+        const next = new Set(current);
+        if (event.target.checked) next.add(item.id);
+        else next.delete(item.id);
+        return next;
+      })} disabled={busy} /></td><td>{index + 1}</td><td><b>{item.itemName}</b></td><td>{itemTypeName(item.itemType)}</td><td>{item.deletedAt ? new Date(item.deletedAt).toLocaleString("id-ID") : "—"}</td><td><div className="row-actions"><button className="row-icon" title="Pulihkan data" disabled={busy} onClick={() => setRestoreTarget(item)}><RotateCcw size={15} /></button><button className="row-icon danger-icon" title="Hapus permanen" disabled={busy} onClick={() => setDeleteTarget(item)}><Trash2 size={15} /></button></div></td>
+    </tr>)}</tbody></table>{!items.length && <EmptyState text="Kotak sampah kosong." />}</div>}
     {restoreTarget && <ConfirmModal title="Pulihkan data?" text={`Data ${restoreTarget.itemName} akan dikembalikan dari kotak sampah.`} onCancel={() => setRestoreTarget(null)} onConfirm={restore} busy={busy} confirmLabel="Pulihkan" confirmClass="button-primary" />}
-    {deleteTarget && <ConfirmModal title="Hapus permanen?" text={`Data ${deleteTarget.itemName} akan dihapus permanen dan tidak dapat dipulihkan.`} onCancel={() => setDeleteTarget(null)} onConfirm={permanentlyDelete} busy={busy} />}
+    {deleteTarget && <ConfirmModal title="Hapus permanen?" text={`Data ${deleteTarget.itemName} akan dihapus permanen dan tidak dapat dipulihkan.`} onCancel={() => setDeleteTarget(null)} onConfirm={permanentlyDelete} busy={busy} confirmLabel="Hapus Permanen" confirmClass="button-danger" />}
+    {bulkDeleteTarget && <ConfirmModal title={bulkDeleteTarget.all ? "Hapus semua data?" : "Hapus data terpilih?"} text={`${bulkDeleteTarget.ids.length} data akan dihapus permanen dan tidak dapat dipulihkan.`} onCancel={() => setBulkDeleteTarget(null)} onConfirm={permanentlyDeleteMany} busy={busy} confirmLabel={bulkDeleteTarget.all ? "Hapus Semua" : "Hapus Terpilih"} confirmClass="button-danger" />}
   </>;
 }
 

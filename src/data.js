@@ -130,14 +130,27 @@ export function isActiveStudent(student) {
   return !student.statusSiswa || student.statusSiswa === "Aktif";
 }
 
-export function getStudentsForAcademicYear(students, enrollments, year, activeYear) {
+export function getStudentsForAcademicYear(students, enrollments, year, activeYear, yearRecords = []) {
   const activeStudents = students.filter(isActiveStudent);
-  const studentsById = new Map(activeStudents.map((student) => [student.id, student]));
+  const studentsById = new Map(students.map((student) => [student.id, student]));
   const rosterById = new Map();
   enrollments.filter((item) => item.tahunPelajaran === year).forEach((enrollment) => {
     const student = studentsById.get(enrollment.studentId);
     if (student && !rosterById.has(student.id)) {
-      rosterById.set(student.id, { ...student, kelas: enrollment.kelas || student.kelas });
+      rosterById.set(student.id, {
+        ...student,
+        kelas: enrollment.kelas || (year === activeYear ? student.kelas : ""),
+      });
+    }
+  });
+  yearRecords.forEach((record) => {
+    const student = resolveStudentForRecord(record, students);
+    if (!student) return;
+    const existing = rosterById.get(student.id);
+    if (!existing) {
+      rosterById.set(student.id, { ...student, kelas: String(record.kelas || "") });
+    } else if (!existing.kelas && record.kelas) {
+      rosterById.set(student.id, { ...existing, kelas: String(record.kelas) });
     }
   });
   if (year === activeYear) {
