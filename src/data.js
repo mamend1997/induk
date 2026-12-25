@@ -17,6 +17,61 @@ export function getClassGradeLevels(educationLevel) {
   return SCHOOL_EDUCATION_LEVELS.find((item) => item.value === educationLevel)?.grades || [];
 }
 
+export function getClassesForYear(classes, academicYear) {
+  return classes.filter((item) => !item.tahunPelajaran || item.tahunPelajaran === academicYear);
+}
+
+export function isNextAcademicYear(currentYear, nextYear) {
+  const current = /^(\d{4})\/(\d{4})$/.exec(String(currentYear ?? ""));
+  const next = /^(\d{4})\/(\d{4})$/.exec(String(nextYear ?? ""));
+  return Boolean(current && next
+    && Number(current[2]) === Number(next[1])
+    && Number(next[2]) === Number(next[1]) + 1);
+}
+
+export function getNextClassName(classRecord, gradeLevels) {
+  const level = String(classRecord?.tingkat || "").trim();
+  const index = gradeLevels.indexOf(level);
+  if (index < 0 || index >= gradeLevels.length - 1) return "";
+  const name = String(classRecord?.nama || "").trim();
+  const prefix = name.startsWith(level) ? "" : name.startsWith(`Kelas ${level}`) ? "Kelas " : null;
+  if (prefix === null) return "";
+  const section = name.slice(prefix.length + level.length).trim();
+  return [prefix + gradeLevels[index + 1], section].filter(Boolean).join(" ");
+}
+
+export function planStudentRollover(students, classes, gradeLevels, { advanceStudents, graduateFinal }) {
+  if (!advanceStudents && !graduateFinal) return { promoted: [], graduates: [] };
+  if (!gradeLevels.length) throw new Error("Jenjang pendidikan sekolah belum menentukan tingkat kelas.");
+  const classesByName = new Map();
+  classes.forEach((item) => {
+    const key = String(item.nama || "").trim().toLocaleLowerCase();
+    if (!key || classesByName.has(key)) throw new Error("Data Kelas memiliki nama kelas kosong atau duplikat.");
+    classesByName.set(key, item);
+  });
+  const promoted = [];
+  const graduates = [];
+  students.forEach((student) => {
+    const className = String(student.kelas || "").trim();
+    const classRecord = classesByName.get(className.toLocaleLowerCase());
+    if (!classRecord) throw new Error(`Kelas siswa ${student.nama} (${className || "belum ditentukan"}) tidak ditemukan di Data Kelas.`);
+    const levelIndex = gradeLevels.indexOf(String(classRecord.tingkat || "").trim());
+    if (levelIndex < 0) throw new Error(`Tingkat kelas ${classRecord.tingkat || "kosong"} pada kelas ${classRecord.nama} tidak sesuai jenjang sekolah.`);
+    if (levelIndex === gradeLevels.length - 1 && graduateFinal) {
+      graduates.push(student);
+      return;
+    }
+    if (!advanceStudents || levelIndex === gradeLevels.length - 1) return;
+    const nextClassName = getNextClassName(classRecord, gradeLevels);
+    if (!nextClassName) throw new Error(`Nama kelas ${classRecord.nama} tidak dapat dinaikkan otomatis. Pastikan nama diawali tingkat kelas.`);
+    if (!classesByName.has(nextClassName.toLocaleLowerCase())) {
+      throw new Error(`Kelas tujuan ${nextClassName} belum tersedia di Data Kelas.`);
+    }
+    promoted.push({ student, nextClassName });
+  });
+  return { promoted, graduates };
+}
+
 export function isOperationalDataEmpty(data) {
   const collections = Object.values(data);
   return collections.length > 0 && collections.every((records) => Array.isArray(records) && records.length === 0);
@@ -34,6 +89,10 @@ export function average(values) {
 
 export function isStudentComplete(student) {
   return COMPLETE_STUDENT_FIELDS.every((key) => String(student[key] ?? "").trim().length > 0);
+}
+
+export function isActiveStudent(student) {
+  return !student.statusSiswa || student.statusSiswa === "Aktif";
 }
 
 export function sanitizeNumericInput(value, maxLength = 10) {

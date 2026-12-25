@@ -1,6 +1,7 @@
 export const APP_ROUTES = Object.freeze({
   dashboard: "/dashboard",
   siswa: "/data-siswa",
+  alumni: "/data-alumni",
   tahun: "/tahun-pelajaran",
   absensi: "/absensi",
   buku: "/buku-induk",

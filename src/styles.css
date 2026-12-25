@@ -199,6 +199,7 @@ a { color: inherit; }
 .legend-list { display: grid; gap: 8px; min-width: 110px; }
 .legend-row { display: grid; grid-template-columns: 6px 1fr auto; align-items: center; gap: 6px; color: #7d899a; font-size: max(var(--text-min), calc(8px * var(--text-scale))); }
 .legend-row i { width: 6px; height: 6px; border-radius: 2px; }
+.donut-tooltip { min-height: 18px; margin-top: 3px; color: #60728e; font-size: max(var(--text-min), calc(8px * var(--text-scale))); text-align: center; }
 .legend-row b { color: #43516a; font-size: max(var(--text-min), calc(8px * var(--text-scale))); }
 .semester-photos { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
 .semester-photo { overflow: hidden; border: 1px solid #edf0f5; border-radius: 8px; background: #f7f9fc; }

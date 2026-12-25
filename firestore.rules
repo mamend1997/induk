@@ -72,6 +72,27 @@ service cloud.firestore {
         && nonBlank(data.tanggal_lahir);
     }
 
+    function validStudentStatus(data) {
+      return !('statusSiswa' in data)
+        || data.statusSiswa == 'Aktif'
+        || (data.statusSiswa == 'Pindah'
+          && data.pindahTanggal is string
+          && data.pindahTanggal.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && nonBlank(data.sekolahTujuan)
+          && nonBlank(data.alasanPindah))
+        || (data.statusSiswa == 'Lulus'
+          && validAcademicYear(data.tahunLulus));
+    }
+
+    function validAlumni(data) {
+      return data.keys().hasAll(['nis', 'nama', 'kelasTerakhir', 'tahunLulus'])
+        && data.nis is string
+        && data.nis.matches('^[0-9]{1,10}$')
+        && nonBlank(data.nama)
+        && nonBlank(data.kelasTerakhir)
+        && validAcademicYear(data.tahunLulus);
+    }
+
     function hasSubjectReference(data) {
       return ('mataPelajaranId' in data)
         && data.mataPelajaranId is string
@@ -98,6 +119,7 @@ service cloud.firestore {
         && request.resource.data.nama_wali is string
         && request.resource.data.no_hp_wali is string
         && request.resource.data.status_data in ['Lengkap', 'Belum Lengkap']
+        && validStudentStatus(request.resource.data)
         && request.resource.data.status_data
           == (studentIsComplete(request.resource.data) ? 'Lengkap' : 'Belum Lengkap');
     }
@@ -170,6 +192,12 @@ service cloud.firestore {
       allow delete: if admin()
         && ('deleting' in resource.data)
         && resource.data.deleting == true;
+    }
+
+    match /alumni/{recordId} {
+      allow read: if activeStaff();
+      allow create, update: if activeStaff() && validAlumni(request.resource.data);
+      allow delete: if admin();
     }
 
     match /nilai/{recordId} {

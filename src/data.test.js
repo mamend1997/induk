@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  aggregateGradesByStudentSubject, average, buildStudentReports, createStudentResolver, filterByYear, formatDateId, getCalendarDays, isOperationalDataEmpty, isStudentComplete, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput,
-  getAvailableYears, getClassGradeLevels, recordBelongsToStudent, resolveStudentForRecord, semesterDraftScore, semesterPrimaryRecord,
+  aggregateGradesByStudentSubject, average, buildStudentReports, createStudentResolver, filterByYear, formatDateId, getCalendarDays, getClassesForYear, getNextClassName, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput,
+  getAvailableYears, getClassGradeLevels, planStudentRollover, recordBelongsToStudent, resolveStudentForRecord, semesterDraftScore, semesterPrimaryRecord,
   semesterSubjectAverage, sanitizeNumericInput,
 } from "./data.js";
 
@@ -15,6 +15,38 @@ test("maps school education levels to valid class grade options", () => {
   assert.deepEqual(getClassGradeLevels("SMK"), ["X", "XI", "XII"]);
   assert.deepEqual(getClassGradeLevels("PAUD"), ["Kelompok A", "Kelompok B"]);
   assert.deepEqual(getClassGradeLevels("unknown"), []);
+});
+
+test("plans class promotion by preserving the rombel and graduates only the final level", () => {
+  const classes = [
+    { nama: "I A", tingkat: "I" },
+    { nama: "II A", tingkat: "II" },
+    { nama: "III A", tingkat: "III" },
+  ];
+  const students = [{ id: "s1", nama: "Student 1", kelas: "I A" }, { id: "s2", nama: "Student 2", kelas: "III A" }];
+  const plan = planStudentRollover(students, classes, ["I", "II", "III"], {
+    advanceStudents: true, graduateFinal: true,
+  });
+
+  assert.equal(getNextClassName(classes[0], ["I", "II", "III"]), "II A");
+  assert.deepEqual(plan.promoted.map(({ student, nextClassName }) => [student.id, nextClassName]), [["s1", "II A"]]);
+  assert.deepEqual(plan.graduates.map((student) => student.id), ["s2"]);
+  assert.equal(isNextAcademicYear("2025/2026", "2026/2027"), true);
+  assert.equal(isNextAcademicYear("2025/2026", "2027/2028"), false);
+});
+
+test("includes legacy classes in the active year and rejects missing promotion targets", () => {
+  assert.deepEqual(getClassesForYear([
+    { id: "legacy", nama: "I A" },
+    { id: "current", nama: "II A", tahunPelajaran: "2026/2027" },
+    { id: "other", nama: "III A", tahunPelajaran: "2025/2026" },
+  ], "2026/2027").map((item) => item.id), ["legacy", "current"]);
+  assert.throws(() => planStudentRollover(
+    [{ id: "s1", nama: "Student 1", kelas: "I A" }],
+    [{ nama: "I A", tingkat: "I" }],
+    ["I", "II"],
+    { advanceStudents: true, graduateFinal: false },
+  ), /Kelas tujuan II A belum tersedia/);
 });
 
 test("resolves related records by stable student ID before copied names", () => {
@@ -71,6 +103,13 @@ test("counts student data as complete without requiring duplicate guardian field
   assert.equal(isStudentComplete({ ...student, tanggal_lahir: "  " }), false);
   assert.equal(isStudentComplete({ ...student, tempat_lahir: "" }), false);
   assert.equal(isStudentComplete({ ...student, nama_wali: "", no_hp_wali: "" }), true);
+});
+
+test("only active and legacy students remain in the active roster", () => {
+  assert.equal(isActiveStudent({ statusSiswa: "Aktif" }), true);
+  assert.equal(isActiveStudent({}), true);
+  assert.equal(isActiveStudent({ statusSiswa: "Pindah" }), false);
+  assert.equal(isActiveStudent({ statusSiswa: "Lulus" }), false);
 });
 
 test("formats ISO dates and Firestore Timestamp-compatible values safely", () => {
