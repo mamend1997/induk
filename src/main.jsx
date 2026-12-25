@@ -3571,7 +3571,7 @@ function StudentPreviewModal({ title = "Pratinjau data siswa", record, photos = 
         {sortedPhotos.length
           ? <div className="student-photo-gallery">{sortedPhotos.map((photo) => <PhotoAnchor className="student-photo-card" key={photo.id} photo={photo}>
             <PhotoImage photo={photo} alt={`Foto ${photo.semester || "semester"}`} />
-            <span>{photo.semester || "Foto semester"}</span>
+            <span>{photo.semester ? displaySemester(photo.semester) : "Foto semester"}</span>
             {photo.tahunPelajaran && <small>Tahun pelajaran {photo.tahunPelajaran}</small>}
           </PhotoAnchor>)}</div>
           : <p className="muted">Belum ada foto semester.</p>}
