@@ -27,7 +27,7 @@ import { parseAppRoute, routeForPage } from "./routes";
 import { getPortraitCropRect } from "./photo-crop";
 import { OPTIONAL_STUDENT_FIELD_GROUPS, STUDENT_TEMPLATE_FIELDS } from "./student-fields";
 import {
-  academicYearForDate, aggregateGradesByStudentSubject, attendanceSemesterForDate, average, buildStudentReports, compareClassThenName, createStudentResolver, filterAttendanceByYear, filterByYear, getCalendarDays,
+  academicYearForDate, aggregateGradesByStudentSubject, attendanceSemesterForDate, average, buildDailyAttendanceSummary, buildGradeCoverageSummary, buildStudentReports, compareClassThenName, createStudentResolver, filterAttendanceByYear, filterByYear, getCalendarDays,
   getClassesForYear, getStudentProfileValidationError, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isStudentInFinalGrade, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput, planStudentRollover, reconcileImportedStudentClasses,
   getActiveTeacherNames, getAvailableYears, getClassGradeLevels, getStudentPhotoRecords, getStudentRecordsToRename, getStudentsForAcademicYear, recordBelongsToStudent, resolveStudentForRecord, formatDateId, SCHOOL_EDUCATION_LEVELS, semesterDraftScore,
   semesterPrimaryRecord, semesterSubjectAverage, getStudentGradeHistory, excludeTransferredExitedAndAlumniPhotos,
@@ -105,6 +105,15 @@ const displaySemester = (semester) => semester?.replace(/\s*\(.+$/, "") || "Seme
 const formatNumber = (value) => Number(value || 0).toLocaleString("id-ID", { maximumFractionDigits: 1 });
 const formatScore = (value) => Number(value || 0).toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const getError = (error) => error?.message || "Terjadi kesalahan. Silakan coba lagi.";
+const toLocalIsoDate = (value) => {
+  if (value === null || value === undefined || value === "") return "";
+  const date = value && typeof value.toDate === "function"
+    ? value.toDate()
+    : value instanceof Date ? value : new Date(value);
+  if (!Number.isFinite(date.getTime())) return "";
+  const pad = (part) => String(part).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+};
 const getGradeSaveError = (error) => error?.code === "permission-denied"
   ? "Firestore menolak penyimpanan nilai. Publikasikan firestore.rules terbaru di Firebase, lalu pastikan akun staf berstatus aktif."
   : getError(error);
@@ -2425,7 +2434,7 @@ function App() {
       {loadError && <div className="inline-error">{loadError}<button onClick={() => setDataSyncAttempt((attempt) => attempt + 1)}>Coba lagi</button></div>}
       {schoolIdentityLoadError && <div className="inline-error">Identitas sekolah: {schoolIdentityLoadError}<button onClick={() => setSchoolIdentitySyncAttempt((attempt) => attempt + 1)}>Coba lagi</button></div>}
       {subjectLoadError && <div className="inline-error">Mata pelajaran: {subjectLoadError}<button onClick={() => setSubjectSyncAttempt((attempt) => attempt + 1)}>Coba lagi</button></div>}
-      {tab === "dashboard" && <Dashboard data={activeDisplayData} subjects={subjectRecords} year={year} classCount={classCount} student={activeStudent} teacherName={teacherName} schoolIdentity={schoolIdentity} setSelectedId={setSelectedId} onStudent={() => setTab("siswa")} onGrade={openGrade} onPhoto={openPhoto} onTab={setTab} onDelete={openDelete} isAdmin={isAdmin} />}
+      {tab === "dashboard" && <Dashboard data={activeDisplayData} subjects={subjectRecords} yearStudents={yearStudents} academicYears={academicYears} year={year} classCount={classCount} student={activeStudent} teacherName={teacherName} schoolIdentity={schoolIdentity} setSelectedId={setSelectedId} onStudent={() => setTab("siswa")} onGrade={openGrade} onPhoto={openPhoto} onTab={setTab} onDelete={openDelete} isAdmin={isAdmin} />}
       {tab === "siswa" && <StudentsPage students={yearStudents} transferRecords={transferredStudents} exitedRecords={exitedStudents} photos={yearPhotos} classes={classes} year={year} canMoveClass={year === activeYear} busy={busy} onPreviewImport={previewStudentImport} onImport={importStudents} onAcademicYears={() => setTab("tahun")} onClasses={openClasses} onAdd={() => openStudent()} onPreview={previewStudent} onEdit={openStudent} onDelete={(record) => openDelete("siswa", record, record.nama)} onDeleteTransfer={(record) => openDelete("siswa", record, record.nama)} onReactivateTransfer={(record) => setModal({ type: "confirm-reactivate-transfer", record })} onDeleteMany={removeStudents} onMoveClass={moveStudentsToClass} onTransfer={(record) => setModal({ type: "transfer", record })} onExit={(record) => setModal({ type: "student-exit", record })} onReactivateExit={(record) => setModal({ type: "confirm-reactivate-exit", record })} onDeleteExit={(record) => openDelete("siswa", record, record.nama)} onGraduate={openGraduateStudent} isAdmin={isAdmin} />}
       {tab === "alumni" && <AlumniPage alumni={displayData.alumni} busy={busy} isAdmin={isAdmin} onAdd={() => setModal({ type: "alumni", record: null })} onEdit={(record) => setModal({ type: "alumni", record })} onPreview={previewAlumni} onReactivate={(record) => setModal({ type: "confirm-reactivate-alumni", record })} onDelete={(record) => openDelete("alumni", record, record.nama)} onDeleteMany={(ids) => removeRecords("alumni", ids, "alumni")} />}
       {tab === "tahun" && <AcademicYearsPage years={availableYears} registeredYears={academicYears} activeYear={activeYear} onAdd={openAcademicYear} onEdit={(record) => setModal({ type: "academic-year", record })} onDelete={(record) => setModal({ type: "delete-academic-year", record })} isAdmin={isAdmin} busy={busy} />}
@@ -2489,7 +2498,7 @@ function App() {
   </div>;
 }
 
-function Dashboard({ data, subjects, year, classCount, student, teacherName, schoolIdentity, setSelectedId, onStudent, onGrade, onPhoto, onTab, isAdmin }) {
+function Dashboard({ data, subjects, yearStudents, academicYears, year, classCount, student, teacherName, schoolIdentity, setSelectedId, onStudent, onGrade, onPhoto, onTab, isAdmin }) {
   const [activeDonutIndex, setActiveDonutIndex] = useState(-1);
   const [profileSlideIndex, setProfileSlideIndex] = useState(() => {
     const selectedIndex = data.siswa.findIndex((item) => item.id === student?.id);
@@ -2531,6 +2540,38 @@ function Dashboard({ data, subjects, year, classCount, student, teacherName, sch
     term,
     photo: studentPhotos.find((photo) => photo.semester?.startsWith(term)) || null,
   }));
+  const gradeCoverage = buildGradeCoverageSummary(yearStudents, grades, subjectNames, terms);
+  const today = new Date();
+  const todayDate = toLocalIsoDate(today);
+  const attendanceToday = buildDailyAttendanceSummary(data.absensi, todayDate, data.siswa);
+  const yearEvents = data.riwayat_siswa.filter((event) => event.tahunPelajaran === year);
+  const yearConfig = academicYears.find((item) => item.tahun === year);
+  const isCreatedInSelectedYear = (createdAt) => {
+    const date = toLocalIsoDate(createdAt);
+    if (!date) return false;
+    if (yearConfig && isValidAcademicYearRange(yearConfig.tanggalMulai, yearConfig.tanggalAkhir)) {
+      return date >= yearConfig.tanggalMulai && date <= yearConfig.tanggalAkhir;
+    }
+    const [startYear, endYear] = year.split("/").map(Number);
+    const createdYear = Number(date.slice(0, 4));
+    const createdMonth = Number(date.slice(5, 7));
+    return createdMonth >= 7 ? createdYear === startYear : createdYear === endYear;
+  };
+  const graduatedStudentIds = new Set(yearEvents
+    .filter((event) => event.jenis === "Lulus")
+    .map((event) => event.studentId)
+    .filter(Boolean));
+  const unloggedGraduates = data.alumni.filter((alumni) => alumni.tahunLulus === year
+    && alumni.sourceStudentId && !graduatedStudentIds.has(alumni.sourceStudentId));
+  const movementRows = [
+    { label: "Baru dicatat", count: yearStudents.filter((item) => isCreatedInSelectedYear(item.createdAt)).length },
+    { label: "Pindah", count: yearEvents.filter((event) => event.jenis === "Pindah").length },
+    { label: "Keluar", count: yearEvents.filter((event) => event.jenis === "Keluar").length },
+    { label: "Lulus", count: yearEvents.filter((event) => event.jenis === "Lulus").length + unloggedGraduates.length },
+    { label: "Naik kelas", count: yearEvents.filter((event) => event.jenis === "Naik Kelas").length },
+    { label: "Aktif kembali", count: yearEvents.filter((event) => event.jenis === "Aktif Kembali").length },
+    { label: "Perubahan kelas", count: yearEvents.filter((event) => event.jenis === "Perubahan Kelas").length },
+  ];
   const semesterData = terms.map((semester) => {
     const records = selectedGrades.filter((item) => item.semester?.startsWith(semester));
     const scores = subjectNames.map((subject) => {
@@ -2664,7 +2705,44 @@ function Dashboard({ data, subjects, year, classCount, student, teacherName, sch
         {chartSubjects.some((item) => item.first !== null || item.second !== null) ? <div className="chart-area"><div className="chart-canvas"><Bar data={barData} options={barOptions} /></div><div className="chart-legend">{chartRange !== "Semester 2" && <span><i className="legend-blue" /> Semester 1</span>}{chartRange !== "Semester 1" && <span><i className="legend-green" /> Semester 2</span>}</div></div> : <EmptyState text="Grafik akan tampil setelah nilai dimasukkan." action="+ Input Nilai" onClick={onGrade} />}
       </article>
     </section>
+    <section className="dashboard-insights">
+      <article className="panel dashboard-insight-panel">
+        <PanelHeading icon={CalendarDays} title="Absensi Hari Ini" subtitle={formatDateId(todayDate, { month: "long" })} trailing={<button className="text-link" onClick={() => onTab("absensi")}>Buka Absensi <ArrowRight size={12} /></button>} />
+        <div className="dashboard-attendance-statuses">{["Hadir", "Izin", "Sakit", "Alpa"].map((status) => <div className={`dashboard-attendance-status ${status.toLocaleLowerCase("id-ID")}`} key={status}><span>{status}</span><b>{attendanceToday.counts[status]}</b></div>)}</div>
+        {attendanceToday.counts["Belum ditentukan"] > 0 && <p className="dashboard-insight-note">{attendanceToday.counts["Belum ditentukan"]} catatan memiliki status yang belum dikenali.</p>}
+        <div className="dashboard-insight-section-label">Ringkasan per kelas</div>
+        {attendanceToday.total
+          ? attendanceToday.classes.slice(0, 3).map((item) => <div className="dashboard-attendance-class" key={item.kelas}><b>{item.kelas}</b><span>Hadir {item.counts.Hadir} · Izin {item.counts.Izin} · Sakit {item.counts.Sakit} · Alpa {item.counts.Alpa}</span></div>)
+          : <p className="dashboard-insight-empty">Belum ada absensi tercatat hari ini.</p>}
+      </article>
+      <article className="panel dashboard-insight-panel">
+        <PanelHeading icon={ClipboardList} title="Kelengkapan Nilai" subtitle={`Tahun Pelajaran ${year}`} trailing={<button className="text-link" onClick={() => onTab("nilai")}>Kelola Nilai <ArrowRight size={12} /></button>} />
+        {yearStudents.length && subjectNames.length ? <div className="dashboard-coverage-groups">
+          <div>
+            <div className="dashboard-insight-section-label">Per mata pelajaran</div>
+            {gradeCoverage.subjects.slice(0, 4).map((item) => <DashboardCoverageRow key={item.subject} label={item.subject} filled={item.filled} expected={item.expected} percentage={item.percentage} />)}
+          </div>
+          <div>
+            <div className="dashboard-insight-section-label">Per kelas</div>
+            {gradeCoverage.classes.slice(0, 3).map((item) => <DashboardCoverageRow key={item.kelas} label={item.kelas} filled={item.filled} expected={item.expected} percentage={item.percentage} />)}
+          </div>
+        </div> : <p className="dashboard-insight-empty">{yearStudents.length ? "Belum ada mata pelajaran terdaftar." : "Belum ada siswa pada tahun pelajaran ini."}</p>}
+        {yearStudents.length > 0 && subjectNames.length > 0 && <p className="dashboard-insight-note">Terisi dibanding kebutuhan siswa × mapel × 2 semester.</p>}
+      </article>
+      <article className="panel dashboard-insight-panel">
+        <PanelHeading icon={ArrowLeftRight} title="Pergerakan Siswa" subtitle={`Tahun Pelajaran ${year}`} trailing={<button className="text-link" onClick={() => onTab("siswa")}>Data Siswa <ArrowRight size={12} /></button>} />
+        <div className="dashboard-movement-list">{movementRows.map((item) => <div className="dashboard-movement-row" key={item.label}><span>{item.label}</span><b>{item.count}</b></div>)}</div>
+        <p className="dashboard-insight-note">Siswa baru dihitung dari tanggal pencatatan; perubahan lain dari riwayat status.</p>
+      </article>
+    </section>
   </>;
+}
+
+function DashboardCoverageRow({ label, filled, expected, percentage }) {
+  return <div className="dashboard-coverage-row">
+    <div><b title={label}>{label}</b><span>{filled}/{expected}</span></div>
+    <div className="dashboard-progress" role="progressbar" aria-valuenow={percentage} aria-valuemin={0} aria-valuemax={100} aria-label={`Kelengkapan ${label} ${percentage}%`}><i style={{ width: `${percentage}%` }} /></div>
+  </div>;
 }
 
 function Kpi({ icon: Icon, label, value, hint, tone }) {

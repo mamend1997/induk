@@ -348,6 +348,88 @@ export function createStudentResolver(students) {
   };
 }
 
+export function buildDailyAttendanceSummary(records, date, students) {
+  const statuses = ["Hadir", "Izin", "Sakit", "Alpa", "Belum ditentukan"];
+  const counts = Object.fromEntries(statuses.map((status) => [status, 0]));
+  const resolveStudent = createStudentResolver(students);
+  const classes = new Map();
+  const selectedRecords = records.filter((record) => record.tanggal === date);
+
+  selectedRecords.forEach((record) => {
+    const status = statuses.includes(record.status) ? record.status : "Belum ditentukan";
+    const className = String(record.kelas || resolveStudent(record)?.kelas || "").trim() || "Kelas belum ditentukan";
+    counts[status] += 1;
+    if (!classes.has(className)) {
+      classes.set(className, {
+        kelas: className,
+        total: 0,
+        counts: Object.fromEntries(statuses.map((item) => [item, 0])),
+      });
+    }
+    const classSummary = classes.get(className);
+    classSummary.total += 1;
+    classSummary.counts[status] += 1;
+  });
+
+  return {
+    total: selectedRecords.length,
+    counts,
+    classes: [...classes.values()].sort((left, right) => (
+      right.counts.Alpa - left.counts.Alpa
+      || (right.counts.Izin + right.counts.Sakit) - (left.counts.Izin + left.counts.Sakit)
+      || left.kelas.localeCompare(right.kelas, "id")
+    )),
+  };
+}
+
+export function buildGradeCoverageSummary(students, grades, subjects, semesters = ["Semester 1", "Semester 2"]) {
+  const subjectNames = [...new Set(subjects.map((subject) => String(subject || "").trim()).filter(Boolean))];
+  const resolveStudent = createStudentResolver(students);
+  const filledBySubject = new Map(subjectNames.map((subject) => [subject, new Set()]));
+  const classCoverage = new Map();
+
+  students.forEach((student) => {
+    const className = String(student.kelas || "").trim() || "Kelas belum ditentukan";
+    if (!classCoverage.has(className)) {
+      classCoverage.set(className, { kelas: className, students: new Set(), filled: new Set() });
+    }
+    classCoverage.get(className).students.add(student.id);
+  });
+
+  grades.forEach((grade) => {
+    const student = resolveStudent(grade);
+    const subject = String(grade.mata_pelajaran || "").trim();
+    const semester = semesters.find((item) => String(grade.semester || "").startsWith(item));
+    if (!student || !subject || !semester || !filledBySubject.has(subject)) return;
+
+    filledBySubject.get(subject).add(`${student.id}\u0000${semester}`);
+    const className = String(student.kelas || "").trim() || "Kelas belum ditentukan";
+    classCoverage.get(className)?.filled.add(`${student.id}\u0000${subject}\u0000${semester}`);
+  });
+
+  const subjectsSummary = [...filledBySubject].map(([subject, filledRecords]) => {
+    const expected = students.length * semesters.length;
+    return {
+      subject,
+      filled: filledRecords.size,
+      expected,
+      percentage: expected ? Math.round(filledRecords.size / expected * 100) : 0,
+    };
+  }).sort((left, right) => left.percentage - right.percentage || left.subject.localeCompare(right.subject, "id"));
+
+  const classesSummary = [...classCoverage.values()].map(({ kelas, students: classStudents, filled }) => {
+    const expected = classStudents.size * subjectNames.length * semesters.length;
+    return {
+      kelas,
+      filled: filled.size,
+      expected,
+      percentage: expected ? Math.round(filled.size / expected * 100) : 0,
+    };
+  }).sort((left, right) => left.percentage - right.percentage || left.kelas.localeCompare(right.kelas, "id"));
+
+  return { subjects: subjectsSummary, classes: classesSummary };
+}
+
 export function aggregateGradesByStudentSubject(records, students) {
   const resolveStudent = createStudentResolver(students);
   const groups = new Map();

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { STUDENT_TEMPLATE_FIELDS } from "./student-fields.js";
 import {
-  academicYearForDate, aggregateGradesByStudentSubject, attendanceSemesterForDate, average, buildEnrollmentBackfill, buildStudentReports, compareClassThenName, createStudentResolver, filterAttendanceByYear, filterByYear, formatDateId, getCalendarDays, getClassesForYear, getNextClassName, getStudentProfileValidationError, getStudentPhotoRecords, groupStudentSemesterPhotos, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput,
+  academicYearForDate, aggregateGradesByStudentSubject, attendanceSemesterForDate, average, buildDailyAttendanceSummary, buildEnrollmentBackfill, buildGradeCoverageSummary, buildStudentReports, compareClassThenName, createStudentResolver, filterAttendanceByYear, filterByYear, formatDateId, getCalendarDays, getClassesForYear, getNextClassName, getStudentProfileValidationError, getStudentPhotoRecords, groupStudentSemesterPhotos, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput,
   getActiveTeacherNames, getAvailableYears, getClassGradeLevels, getStudentRecordsToRename, getStudentsForAcademicYear, isStudentInFinalGrade, planStudentRollover, recordBelongsToStudent, resolveStudentForRecord, semesterDraftScore, semesterPrimaryRecord,
   semesterSubjectAverage, sanitizeNumericInput, reconcileImportedStudentClasses, getStudentGradeHistory, excludeTransferredExitedAndAlumniPhotos,
 } from "./data.js";
@@ -515,6 +515,44 @@ test("builds student-subject aggregates in one pass and ignores ambiguous legacy
   assert.equal(resolver({ siswa: "B" }), null);
   assert.equal(aggregates.get("s1\u0000IPA"), 85);
   assert.equal(aggregates.has("s2\u0000IPA"), false);
+});
+
+test("summarizes attendance for the selected date by status and class", () => {
+  const students = [{ id: "s1", nama: "A", kelas: "I A" }];
+  const summary = buildDailyAttendanceSummary([
+    { studentId: "s1", tanggal: "2026-12-25", status: "Hadir" },
+    { studentId: "s2", siswa: "B", kelas: "II A", tanggal: "2026-12-25", status: "Alpa" },
+    { studentId: "s1", tanggal: "2026-12-24", status: "Izin" },
+  ], "2026-12-25", students);
+
+  assert.equal(summary.total, 2);
+  assert.equal(summary.counts.Hadir, 1);
+  assert.equal(summary.counts.Alpa, 1);
+  assert.deepEqual(summary.classes.map(({ kelas, total }) => [kelas, total]), [["II A", 1], ["I A", 1]]);
+});
+
+test("calculates grade coverage per subject and class with unique semester entries", () => {
+  const students = [
+    { id: "s1", nama: "A", kelas: "I A" },
+    { id: "s2", nama: "B", kelas: "I A" },
+    { id: "s3", nama: "C", kelas: "II A" },
+  ];
+  const grades = [
+    { studentId: "s1", mata_pelajaran: "Matematika", semester: "Semester 1 (2026/2027)", nilai: 80 },
+    { studentId: "s1", mata_pelajaran: "Matematika", semester: "Semester 1 (2026/2027)", jenis_nilai: "Tugas", nilai: 90 },
+    { studentId: "s2", mata_pelajaran: "Matematika", semester: "Semester 2 (2026/2027)", nilai: 85 },
+    { studentId: "s1", mata_pelajaran: "IPA", semester: "Semester 1 (2026/2027)", nilai: 70 },
+    { studentId: "unknown", mata_pelajaran: "IPA", semester: "Semester 1 (2026/2027)", nilai: 99 },
+  ];
+
+  const summary = buildGradeCoverageSummary(students, grades, ["Matematika", "IPA"]);
+  const math = summary.subjects.find((item) => item.subject === "Matematika");
+  const classOne = summary.classes.find((item) => item.kelas === "I A");
+  const classTwo = summary.classes.find((item) => item.kelas === "II A");
+
+  assert.deepEqual([math.filled, math.expected], [2, 6]);
+  assert.deepEqual([classOne.filled, classOne.expected], [3, 8]);
+  assert.deepEqual([classTwo.filled, classTwo.expected], [0, 4]);
 });
 
 test("builds per-student report summaries with missing grades left empty", () => {
