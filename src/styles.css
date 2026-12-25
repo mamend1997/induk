@@ -191,6 +191,8 @@ a { color: inherit; }
 .panel-heading h3 { margin: 0; color: #29374e; font: 700 12px "DM Sans", sans-serif; font-size: max(var(--text-min), calc(12px * var(--text-scale))); letter-spacing: -.2px; }
 .panel-heading > div > span { display: block; margin-top: 4px; color: #a0a9b8; font-size: max(var(--text-min), calc(9px * var(--text-scale))); }
 .small-select, .filter-select { min-width: 125px; }
+.subject-filter-select { min-width: 0; width: fit-content; }
+.subject-filter-select .custom-select-trigger { width: fit-content; max-width: 280px; white-space: nowrap; }
 .small-select .custom-select-trigger, .filter-select .custom-select-trigger { min-height: 31px; border-color: #e9edf4; color: #68778e; font-size: max(var(--text-min), calc(9px * var(--text-scale))); }
 .student-select { max-width: 115px; }
 .profile-identity { display: flex; align-items: center; gap: 10px; margin: 11px 0 13px; }
@@ -362,6 +364,12 @@ a { color: inherit; }
 .photo-card-checkbox { position: absolute; top: 8px; left: 8px; z-index: 3; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 7px; background: rgba(255,255,255,.92); box-shadow: 0 2px 8px rgba(20,38,74,.18); }
 .photo-card-checkbox input { width: 17px; height: 17px; }
 .photo-card-selected { outline: 2px solid #2863da; outline-offset: 2px; }
+.dashboard-photo-preview-button, .photo-card-preview-button { border: 0; padding: 0; background: transparent; cursor: zoom-in; }
+.dashboard-photo-preview-button { width: 100%; }
+.dashboard-photo-preview-button img { width: 100%; }
+.photo-preview-modal-body { min-height: 240px; display: grid; place-items: center; padding: 12px; background: #111827; }
+.photo-preview-modal-body img { max-width: 100%; max-height: 70vh; object-fit: contain; }
+.photo-preview-empty { color: #fff; }
 .photo-select-all { width: fit-content; display: flex; align-items: center; gap: 7px; margin: 10px 0 0; color: #53627a; font-size: 12px; }
 .photo-select-all input { width: 16px; height: 16px; }
 .photo-bulk-bar { position: fixed; left: 50%; bottom: 18px; z-index: 50; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 30px); }

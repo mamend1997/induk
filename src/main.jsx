@@ -242,7 +242,19 @@ function UserPhotoAvatar({ name, src, className = "" }) {
 }
 function PhotoAnchor({ photo, className = "", children, ...props }) {
   const { source } = usePhotoSource(photo);
-  return <a className={className} href={source || undefined} target="_blank" rel="noreferrer" onClick={(event) => { if (!source) event.preventDefault(); }} {...props}>{children}</a>;
+  return <a className={className} href={source || undefined} onClick={(event) => { if (!source) event.preventDefault(); }} {...props}>{children}</a>;
+}
+
+function PhotoPreviewModal({ photo, onClose }) {
+  const { source, failed, setFailed } = usePhotoSource(photo);
+  return <Modal title={`Pratinjau Foto${photo?.semester ? ` · ${displaySemester(photo.semester)}` : ""}`} onClose={onClose} wide>
+    <div className="photo-preview-modal-body">
+      {source && !failed
+        ? <img src={source} alt="Pratinjau foto" onError={() => setFailed(true)} />
+        : <div className="photo-preview-empty">{failed ? "Foto tidak dapat dimuat." : "Memuat foto..."}</div>}
+    </div>
+    <footer className="modal-foot"><button type="button" className="button button-primary" onClick={onClose}>Tutup</button></footer>
+  </Modal>;
 }
 
 function Toast({ message, type }) {
@@ -2587,14 +2599,14 @@ function App() {
       {loadError && <div className="inline-error">{loadError}<button onClick={() => setDataSyncAttempt((attempt) => attempt + 1)}>Coba lagi</button></div>}
       {schoolIdentityLoadError && <div className="inline-error">Identitas sekolah: {schoolIdentityLoadError}<button onClick={() => setSchoolIdentitySyncAttempt((attempt) => attempt + 1)}>Coba lagi</button></div>}
       {subjectLoadError && <div className="inline-error">Mata pelajaran: {subjectLoadError}<button onClick={() => setSubjectSyncAttempt((attempt) => attempt + 1)}>Coba lagi</button></div>}
-      {tab === "dashboard" && <Dashboard data={activeDisplayData} subjects={subjectRecords} yearStudents={yearStudents} academicYears={academicYears} year={year} classCount={classCount} student={activeStudent} teacherName={teacherName} schoolIdentity={schoolIdentity} setSelectedId={setSelectedId} onStudent={() => setTab("siswa")} onGrade={() => openGrade()} onPhoto={openPhoto} onTab={setTab} onDelete={openDelete} isAdmin={isAdmin} />}
+      {tab === "dashboard" && <Dashboard data={activeDisplayData} subjects={subjectRecords} yearStudents={yearStudents} academicYears={academicYears} year={year} classCount={classCount} student={activeStudent} teacherName={teacherName} schoolIdentity={schoolIdentity} setSelectedId={setSelectedId} onStudent={() => setTab("siswa")} onGrade={() => openGrade()} onPhoto={openPhoto} onPhotoPreview={(photo) => setModal({ type: "photo-preview", photo })} onTab={setTab} onDelete={openDelete} isAdmin={isAdmin} />}
       {tab === "siswa" && <StudentsPage students={yearStudents} transferRecords={transferredStudents} exitedRecords={exitedStudents} photos={yearPhotos} classes={classes} year={year} canMoveClass={year === activeYear} busy={busy} onPreviewImport={previewStudentImport} onImport={importStudents} onAcademicYears={() => setTab("tahun")} onClasses={openClasses} onAdd={() => openStudent()} onPreview={previewStudent} onEdit={openStudent} onDelete={(record) => openDelete("siswa", record, record.nama)} onDeleteTransfer={(record) => openDelete("siswa", record, record.nama)} onReactivateTransfer={(record) => setModal({ type: "confirm-reactivate-transfer", record })} onDeleteMany={removeStudents} onMoveClass={moveStudentsToClass} onTransfer={(record) => setModal({ type: "transfer", record })} onExit={(record) => setModal({ type: "student-exit", record })} onReactivateExit={(record) => setModal({ type: "confirm-reactivate-exit", record })} onDeleteExit={(record) => openDelete("siswa", record, record.nama)} onGraduate={openGraduateStudent} isAdmin={isAdmin} />}
       {tab === "alumni" && <AlumniPage alumni={displayData.alumni} busy={busy} isAdmin={isAdmin} onAdd={() => setModal({ type: "alumni", record: null })} onEdit={(record) => setModal({ type: "alumni", record })} onPreview={previewAlumni} onReactivate={(record) => setModal({ type: "confirm-reactivate-alumni", record })} onDelete={(record) => openDelete("alumni", record, record.nama)} onDeleteMany={(ids) => removeRecords("alumni", ids, "alumni")} />}
       {tab === "tahun" && <AcademicYearsPage years={availableYears} registeredYears={academicYears} activeYear={activeYear} onAdd={openAcademicYear} onEdit={(record) => setModal({ type: "academic-year", record })} onDelete={(record) => setModal({ type: "delete-academic-year", record })} isAdmin={isAdmin} busy={busy} />}
       {tab === "absensi" && <AttendancePage students={displayData.siswa} records={displayData.absensi} year={year} academicYears={academicYears} canAdd={year === activeYear} busy={busy} onAdd={() => openAttendance()} onPreview={previewAttendance} onEdit={openAttendance} onDelete={(record) => openDelete("absensi", record, `absensi ${record.siswa || "siswa"} tanggal ${record.tanggal || "—"}`)} onDeleteMany={(ids) => removeRecords("absensi", ids, "catatan absensi")} isAdmin={isAdmin} />}
       {tab === "buku" && <BookPage students={yearStudents} selected={yearStudents.find((item) => item.id === selectedId) || yearStudents[0] || null} setSelectedId={setSelectedId} grades={yearGrades} photos={yearPhotos} classes={yearClasses} homeroomUsers={homeroomUsers} year={year} schoolIdentity={schoolIdentity} onEdit={openStudent} />}
       {tab === "nilai" && <GradesPage students={displayData.siswa} grades={yearGrades} year={year} busy={busy} onAdd={() => openGrade()} onSubjects={openSubjects} onPreview={previewGrade} onEdit={openGrade} onDelete={(record) => openDelete("nilai", record, `${record.mata_pelajaran} · ${resolveStudentForRecord(record, displayData.siswa)?.nama || record.siswa || "siswa"}`)} onDeleteMany={removeGrades} isAdmin={isAdmin} />}
-      {tab === "foto" && <PhotosPage students={displayData.siswa} alumni={displayData.alumni} photos={yearPhotos} year={year} onManageStudents={() => setTab("siswa")} onDelete={(record) => openDelete("foto", record, `foto ${resolveStudentForRecord(record, displayData.siswa)?.nama || record.siswa || "siswa"}`)} onDeleteMany={(ids) => removeRecords("foto", ids, "foto")} isAdmin={isAdmin} />}
+      {tab === "foto" && <PhotosPage students={displayData.siswa} alumni={displayData.alumni} photos={yearPhotos} year={year} onManageStudents={() => setTab("siswa")} onDelete={(record) => openDelete("foto", record, `foto ${resolveStudentForRecord(record, displayData.siswa)?.nama || record.siswa || "siswa"}`)} onDeleteMany={(ids) => removeRecords("foto", ids, "foto")} onPhotoPreview={(photo) => setModal({ type: "photo-preview", photo })} isAdmin={isAdmin} />}
       {tab === "laporan" && <ReportsPage students={reportStudents} subjects={yearSubjectNames} grades={yearGrades} year={year} onExport={async () => {
         const rows = [["No", "NIS", "Nama Siswa", "Kelas", "Cakupan Ujian", "Jumlah Mapel Dinilai", "Rata-rata Ujian Semester"]];
         buildStudentReports(reportStudents, yearGrades, yearSubjectNames).forEach((student, index) => rows.push([
@@ -2636,6 +2648,7 @@ function App() {
     {profileEditOpen && <ProfileEditModal profile={profile} email={user.email || ""} busy={busy} onClose={() => setProfileEditOpen(false)} onSave={saveOwnProfile} />}
     {logoutConfirmOpen && <ConfirmModal title="Keluar dari akun?" text="Anda yakin ingin keluar? Anda dapat masuk kembali dengan akun ini kapan saja." onCancel={() => setLogoutConfirmOpen(false)} onConfirm={logout} busy={logoutBusy} confirmLabel="Keluar" />}
     {modal?.type === "student" && <StudentModal record={modal.record} photos={modal.record ? getStudentPhotoRecords(modal.record, yearPhotos, displayData.siswa) : []} year={year} classes={classes} isAdmin={isAdmin} focusPhoto={modal.focusPhoto} busy={busy} onClose={() => setModal(null)} onSave={(values, photos, removedPhotoIds, replacementPhotos) => saveRecord("siswa", modal.record?.id, values, photos, removedPhotoIds, replacementPhotos)} />}
+    {modal?.type === "photo-preview" && <PhotoPreviewModal photo={modal.photo} onClose={() => setModal(null)} />}
     {modal?.type === "student-preview" && <StudentPreviewModal title={modal.alumniPreview ? "Pratinjau data alumni" : "Pratinjau data siswa"} record={modal.record} photos={getStudentPhotoRecords(modal.record, displayData.foto, displayData.siswa)} grades={displayData.nilai} students={displayData.siswa} classes={yearClasses} homeroomUsers={homeroomUsers} events={data.riwayat_siswa.filter((item) => item.studentId === (modal.record.sourceStudentId || modal.record.id)).sort((left, right) => Number(right.createdAt?.seconds || 0) - Number(left.createdAt?.seconds || 0))} year={year} schoolIdentity={schoolIdentity} onClose={() => setModal(null)} />}
     {modal?.type === "alumni" && <AlumniModal key={modal.record?.id || "new-alumni"} record={modal.record} busy={busy} onClose={() => setModal(null)} onSave={(values) => saveRecord("alumni", modal.record?.id, values)} />}
     {modal?.type === "graduate" && <GraduateStudentModal student={modal.record} year={activeYear} busy={busy} onClose={() => setModal(null)} onSave={() => graduateStudent(modal.record)} />}
@@ -2659,7 +2672,7 @@ function App() {
   </div>;
 }
 
-function Dashboard({ data, subjects, yearStudents, academicYears, year, classCount, student, teacherName, schoolIdentity, setSelectedId, onStudent, onGrade, onPhoto, onTab, isAdmin }) {
+function Dashboard({ data, subjects, yearStudents, academicYears, year, classCount, student, teacherName, schoolIdentity, setSelectedId, onStudent, onGrade, onPhoto, onPhotoPreview, onTab, isAdmin }) {
   const [activeDonutIndex, setActiveDonutIndex] = useState(-1);
   const [profileSlideIndex, setProfileSlideIndex] = useState(() => {
     const selectedIndex = data.siswa.findIndex((item) => item.id === student?.id);
@@ -2860,9 +2873,9 @@ function Dashboard({ data, subjects, yearStudents, academicYears, year, classCou
             <div className="dashboard-semester-pair">{semesterPhotos.map(({ term, photo }) => <div className="semester-photo" key={term}>
               <div className="semester-label"><b>{term}</b></div>
               {photo
-                ? <PhotoImage photo={photo} alt={`${term} ${profileStudent.nama}`} />
+                ? <button type="button" className="dashboard-photo-preview-button" onClick={() => onPhotoPreview(photo)}><PhotoImage photo={photo} alt={`${term} ${profileStudent.nama}`} /></button>
                 : <div className="photo-placeholder" role="img" aria-label={`${term} belum diunggah`} />}
-              <div className="semester-caption">{photo && <PhotoAnchor photo={photo}>Lihat Foto</PhotoAnchor>}<button onClick={() => onPhoto(term, profileStudent.id)}>Kelola</button></div>
+              <div className="semester-caption">{photo && <button type="button" onClick={() => onPhotoPreview(photo)}>Lihat Foto</button>}<button onClick={() => onPhoto(term, profileStudent.id)}>Kelola</button></div>
             </div>)}</div>
           </div>
         </div> : <EmptyState text="Belum ada foto semester yang dapat ditampilkan." />}
@@ -3855,7 +3868,7 @@ function GradesPage({ students, grades, year, busy, onAdd, onSubjects, onPreview
       {filtersOpen && <div id="grade-filter-fields" className="student-filter-fields">
         <Field label="Kelas"><CustomSelect className="filter-select" value={classFilter} onChange={(event) => setClassFilter(event.target.value)} ariaLabel="Filter kelas nilai" options={["Semua kelas", ...classOptions]} /></Field>
         <Field label="Semester"><CustomSelect className="filter-select" value={semester} onChange={(event) => setSemester(event.target.value)} ariaLabel="Filter semester nilai" options={["Semua semester", "Semester 1", "Semester 2"]} /></Field>
-        <Field label="Mata pelajaran"><CustomSelect className="filter-select" value={subjectFilter} onChange={(event) => setSubjectFilter(event.target.value)} ariaLabel="Filter mata pelajaran nilai" options={["Semua mata pelajaran", ...subjectOptions]} /></Field>
+        <Field label="Mata pelajaran"><CustomSelect className="filter-select subject-filter-select" value={subjectFilter} onChange={(event) => setSubjectFilter(event.target.value)} ariaLabel="Filter mata pelajaran nilai" options={["Semua mata pelajaran", ...subjectOptions]} /></Field>
         {activeFilters > 0 && <button type="button" className="button button-quiet button-small clear-student-filters" onClick={() => { setClassFilter("Semua kelas"); setSemester("Semua semester"); setSubjectFilter("Semua mata pelajaran"); }}>Reset filter</button>}
       </div>}
       <div className="table-scroll"><table className="data-table full-table"><thead><tr>{isAdmin && <th className="selection-column"><input type="checkbox" aria-label="Pilih semua nilai di halaman ini" checked={allFilteredSelected} ref={(element) => { if (element) element.indeterminate = someFilteredSelected && !allFilteredSelected; }} onChange={(event) => toggleAllFiltered(event.target.checked)} disabled={!pagination.items.length || busy} /></th>}<th>Nama Siswa</th><th>Kelas</th><th>Mata Pelajaran</th><th>Nilai</th><th>Semester</th><th>Aksi</th></tr></thead><tbody>{pagination.items.map((item) => {
@@ -3889,7 +3902,7 @@ function GradePrintDocument({ records, students, resolveStudent, year }) {
   </article>;
 }
 
-function PhotosPage({ students, alumni, photos, year, onManageStudents, onDelete, onDeleteMany, isAdmin }) {
+function PhotosPage({ students, alumni, photos, year, onManageStudents, onDelete, onDeleteMany, onPhotoPreview, isAdmin }) {
   const [query, setQuery] = useState("");
   const [classFilter, setClassFilter] = useState("Semua kelas");
   const [semesterFilter, setSemesterFilter] = useState("Semua semester");
@@ -3994,7 +4007,7 @@ function PhotosPage({ students, alumni, photos, year, onManageStudents, onDelete
           else next.delete(item.id);
           return next;
         })} /></label>
-        <PhotoAnchor photo={item} className="photo-card-image"><PhotoImage photo={item} alt={`Foto ${recordStudentName(item, students)}`} fallback={<Album size={27} />} /></PhotoAnchor><div className="photo-card-copy"><div><b>{recordStudentName(item, students)} <span className="photo-class-name">· {getPhotoClass(item) || "—"}</span></b><span>{displaySemester(item.semester)} · {item.tahunPelajaran || "—"}</span></div><div className="row-actions"><PhotoAnchor photo={item} className="row-icon" title="Lihat foto"><ArrowDownToLine size={15} /></PhotoAnchor>{isAdmin && <button className="row-icon danger-icon" onClick={() => onDelete(item)} title="Hapus"><Trash2 size={15} /></button>}</div></div></article>)}</div> : <EmptyState text="Belum ada foto untuk tahun pelajaran ini." action="+ Buka Data Siswa" onClick={onManageStudents} />}
+        <button type="button" className="photo-card-image photo-card-preview-button" onClick={() => onPhotoPreview(item)}><PhotoImage photo={item} alt={`Foto ${recordStudentName(item, students)}`} fallback={<Album size={27} />} /></button><div className="photo-card-copy"><div><b>{recordStudentName(item, students)} <span className="photo-class-name">· {getPhotoClass(item) || "—"}</span></b><span>{displaySemester(item.semester)} · {item.tahunPelajaran || "—"}</span></div><div className="row-actions"><button type="button" className="row-icon" title="Lihat foto" onClick={() => onPhotoPreview(item)}><Eye size={15} /></button>{isAdmin && <button className="row-icon danger-icon" onClick={() => onDelete(item)} title="Hapus"><Trash2 size={15} /></button>}</div></div></article>)}</div> : <EmptyState text="Belum ada foto untuk tahun pelajaran ini." action="+ Buka Data Siswa" onClick={onManageStudents} />}
       <Pagination total={filtered.length} itemLabel="foto" page={pagination.page} pageCount={pagination.pageCount} pageSize={pagination.pageSize} startIndex={pagination.startIndex} onPageChange={pagination.setPage} />
     </div>
     {filtered.length > 0 && <label className="photo-select-all"><input type="checkbox" checked={allFilteredSelected} ref={(element) => { if (element) element.indeterminate = someFilteredSelected && !allFilteredSelected; }} onChange={(event) => toggleAllFiltered(event.target.checked)} /> Pilih semua</label>}
