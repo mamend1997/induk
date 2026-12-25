@@ -1827,7 +1827,7 @@ function App() {
     {profileEditOpen && <ProfileEditModal profile={profile} email={user.email || ""} busy={busy} onClose={() => setProfileEditOpen(false)} onSave={saveOwnProfile} />}
     {logoutConfirmOpen && <ConfirmModal title="Keluar dari akun?" text="Anda yakin ingin keluar? Anda dapat masuk kembali dengan akun ini kapan saja." onCancel={() => setLogoutConfirmOpen(false)} onConfirm={logout} busy={logoutBusy} confirmLabel="Keluar" />}
     {modal?.type === "student" && <StudentModal record={modal.record} classes={classes} focusPhoto={modal.focusPhoto} busy={busy} onClose={() => setModal(null)} onSave={(values, photos) => saveRecord("siswa", modal.record?.id, values, photos)} />}
-    {modal?.type === "student-preview" && <StudentPreviewModal record={modal.record} onClose={() => setModal(null)} />}
+    {modal?.type === "student-preview" && <StudentPreviewModal record={modal.record} year={year} schoolIdentity={schoolIdentity} onClose={() => setModal(null)} />}
     {modal?.type === "alumni" && <AlumniModal key={modal.record?.id || "new-alumni"} record={modal.record} busy={busy} onClose={() => setModal(null)} onSave={(values) => saveRecord("alumni", modal.record?.id, values)} />}
     {modal?.type === "graduate" && <GraduateStudentModal student={modal.record} year={year} busy={busy} onClose={() => setModal(null)} onSave={() => graduateStudent(modal.record)} />}
     {modal?.type === "transfer" && <TransferStudentModal student={modal.record} busy={busy} onClose={() => setModal(null)} onSave={(values) => saveStudentTransfer(modal.record, values)} />}
@@ -2393,6 +2393,22 @@ function BookPage({ students, selected, setSelectedId, grades, photos, year, sch
   useEffect(() => { if (!selectedDetail && selected) setSelectedDetail(selected.id); }, [selected, selectedDetail]);
   const recordGrades = grades.filter((item) => recordBelongsToStudent(item, record, students));
   const recordPhotos = photos.filter((item) => recordBelongsToStudent(item, record, students));
+  const { optionalGroups, printSections } = createStudentBookPrintSections(record);
+  return <>
+    <PageTitle eyebrow="ARSIP AKADEMIK" title="Buku Induk Siswa" description="Ringkasan riwayat identitas, nilai, dan dokumentasi siswa."
+      action={record && <button type="button" className="button button-primary" onClick={() => window.print()}><Printer size={16} /> Cetak / Simpan PDF</button>} />
+    <div className="book-layout"><aside className="panel student-list-panel"><div className="search-field"><Search size={15} /><input placeholder="Cari siswa..." value={query} onChange={(event) => setQuery(event.target.value)} /></div><div className="student-list">{list.map((item) => <button key={item.id} className={`student-list-item ${record?.id === item.id ? "selected" : ""}`} onClick={() => { setSelectedDetail(item.id); setSelectedId(item.id); }}><div className="avatar">{item.nama?.slice(0, 1)}</div><span><b>{item.nama}</b><small>NIS {item.nis || "—"} · {item.kelas}</small></span><ChevronRight size={15} /></button>)}</div></aside>
+      {record ? <div className="book-record"><article className="panel book-profile"><div className="book-profile-head"><div className="profile-photo">{record.fotoProfil ? <img src={record.fotoProfil} alt="" /> : <UserRound size={31} />}</div><div><h2>{record.nama}</h2><span className="muted">NIS {record.nis || "—"} · Kelas {record.kelas || "—"}</span></div><button className="button button-quiet button-small edit-book" onClick={() => onEdit(record)}><Pencil size={14} /> Edit Profil</button></div>
+        {printSections.map((section) => <section className="book-detail-section" key={section.title}><PanelHeading title={section.title} /><div className="detail-grid">{section.fields.map((field) => <Detail key={field.key || field.label} label={field.label} value={field.value} />)}</div></section>)}
+      </article>
+        <article className="panel"><PanelHeading title="Riwayat Nilai" /><div className="table-scroll"><table className="data-table"><thead><tr><th>Semester</th><th>Mata Pelajaran</th><th>Jenis</th><th>Nilai</th></tr></thead><tbody>{recordGrades.map((item) => <tr key={item.id}><td>{displaySemester(item.semester)}</td><td>{item.mata_pelajaran}</td><td>{item.jenis_nilai || "Ujian Semester"}</td><td><span className="score-pill">{formatNumber(item.nilai)}</span></td></tr>)}</tbody></table>{!recordGrades.length && <div className="empty-inline">Belum ada data nilai pada periode ini.</div>}</div></article>
+        <article className="panel"><PanelHeading title="Arsip Foto Semester" /><div className="archive-photo-grid">{recordPhotos.map((item) => <PhotoAnchor key={item.id} photo={item} className="archive-photo"><PhotoImage photo={item} alt={`Foto ${record.nama}`} /><b>{displaySemester(item.semester)}</b><small>{item.tahunPelajaran || "Tahun pelajaran"}</small></PhotoAnchor>)}</div>{!recordPhotos.length && <div className="empty-inline">Belum ada foto tersimpan untuk periode ini.</div>}</article></div> : <div className="panel empty-book"><EmptyState text="Tambahkan siswa untuk membuat buku induk." /></div>}
+    </div>
+    {record && createPortal(<StudentBookPrintDocument record={record} year={year} schoolIdentity={schoolIdentity} sections={printSections} />, document.body)}
+  </>;
+}
+
+function createStudentBookPrintSections(record) {
   const optionalGroups = OPTIONAL_STUDENT_FIELD_GROUPS.map((group) => ({
     ...group,
     fields: group.fields.map((field) => ({
@@ -2419,32 +2435,25 @@ function BookPage({ students, selected, setSelectedId, grades, photos, year, sch
       fields: group.fields,
     })),
   ] : [];
-  return <>
-    <PageTitle eyebrow="ARSIP AKADEMIK" title="Buku Induk Siswa" description="Ringkasan riwayat identitas, nilai, dan dokumentasi siswa."
-      action={record && <button type="button" className="button button-primary" onClick={() => window.print()}><Printer size={16} /> Cetak / Simpan PDF</button>} />
-    <div className="book-layout"><aside className="panel student-list-panel"><div className="search-field"><Search size={15} /><input placeholder="Cari siswa..." value={query} onChange={(event) => setQuery(event.target.value)} /></div><div className="student-list">{list.map((item) => <button key={item.id} className={`student-list-item ${record?.id === item.id ? "selected" : ""}`} onClick={() => { setSelectedDetail(item.id); setSelectedId(item.id); }}><div className="avatar">{item.nama?.slice(0, 1)}</div><span><b>{item.nama}</b><small>NIS {item.nis || "—"} · {item.kelas}</small></span><ChevronRight size={15} /></button>)}</div></aside>
-      {record ? <div className="book-record"><article className="panel book-profile"><div className="book-profile-head"><div className="profile-photo">{record.fotoProfil ? <img src={record.fotoProfil} alt="" /> : <UserRound size={31} />}</div><div><h2>{record.nama}</h2><span className="muted">NIS {record.nis || "—"} · Kelas {record.kelas || "—"}</span></div><button className="button button-quiet button-small edit-book" onClick={() => onEdit(record)}><Pencil size={14} /> Edit Profil</button></div>
-        {printSections.map((section) => <section className="book-detail-section" key={section.title}><PanelHeading title={section.title} /><div className="detail-grid">{section.fields.map((field) => <Detail key={field.key || field.label} label={field.label} value={field.value} />)}</div></section>)}
-      </article>
-        <article className="panel"><PanelHeading title="Riwayat Nilai" /><div className="table-scroll"><table className="data-table"><thead><tr><th>Semester</th><th>Mata Pelajaran</th><th>Jenis</th><th>Nilai</th></tr></thead><tbody>{recordGrades.map((item) => <tr key={item.id}><td>{displaySemester(item.semester)}</td><td>{item.mata_pelajaran}</td><td>{item.jenis_nilai || "Ujian Semester"}</td><td><span className="score-pill">{formatNumber(item.nilai)}</span></td></tr>)}</tbody></table>{!recordGrades.length && <div className="empty-inline">Belum ada data nilai pada periode ini.</div>}</div></article>
-        <article className="panel"><PanelHeading title="Arsip Foto Semester" /><div className="archive-photo-grid">{recordPhotos.map((item) => <PhotoAnchor key={item.id} photo={item} className="archive-photo"><PhotoImage photo={item} alt={`Foto ${record.nama}`} /><b>{displaySemester(item.semester)}</b><small>{item.tahunPelajaran || "Tahun pelajaran"}</small></PhotoAnchor>)}</div>{!recordPhotos.length && <div className="empty-inline">Belum ada foto tersimpan untuk periode ini.</div>}</article></div> : <div className="panel empty-book"><EmptyState text="Tambahkan siswa untuk membuat buku induk." /></div>}
+  return { optionalGroups, printSections };
+}
+
+function StudentBookPrintDocument({ record, year, schoolIdentity, sections }) {
+  return <article className="book-print-document">
+    <h1 className="book-print-title">DATA LEMBAR BUKU INDUK SISWA</h1>
+    <div className="book-print-heading-fields">
+      <BookPrintField label="Nama Lengkap Siswa" value={record.nama} />
+      <BookPrintField label="Nomor Induk Siswa (NIS / NISN)" value={`${record.nis || ""} / ${record.nisn || ""}`} />
+      <BookPrintField label="Nama / Jenis Sekolah" value={`${schoolIdentity.namaSekolah || ""} (${schoolIdentity.jenjangPendidikan || ""})`} />
+      <BookPrintField label="Kelas / Rombel" value={record.kelas} />
+      <BookPrintField label="Alamat Sekolah" value={schoolIdentity.alamat} />
+      <BookPrintField label="Tahun Pelajaran" value={year} />
     </div>
-    {record && createPortal(<article className="book-print-document">
-      <h1 className="book-print-title">DATA LEMBAR BUKU INDUK SISWA</h1>
-      <div className="book-print-heading-fields">
-        <BookPrintField label="Nama Lengkap Siswa" value={record.nama} />
-        <BookPrintField label="Nomor Induk Siswa (NIS / NISN)" value={`${record.nis || ""} / ${record.nisn || ""}`} />
-        <BookPrintField label="Nama / Jenis Sekolah" value={`${schoolIdentity.namaSekolah || ""} (${schoolIdentity.jenjangPendidikan || ""})`} />
-        <BookPrintField label="Kelas / Rombel" value={record.kelas} />
-        <BookPrintField label="Alamat Sekolah" value={schoolIdentity.alamat} />
-        <BookPrintField label="Tahun Pelajaran" value={year} />
-      </div>
-      {printSections.map((section) => <section className="book-print-section" key={section.title}>
-        <h2>{section.title}</h2>
-        <div>{section.fields.map((field) => <BookPrintField key={field.key || field.label} label={field.label} value={field.value} />)}</div>
-      </section>)}
-    </article>, document.body)}
-  </>;
+    {sections.map((section) => <section className="book-print-section" key={section.title}>
+      <h2>{section.title}</h2>
+      <div>{section.fields.map((field) => <BookPrintField key={field.key || field.label} label={field.label} value={field.value} />)}</div>
+    </section>)}
+  </article>;
 }
 
 function GradesPage({ students, grades, year, busy, onAdd, onSubjects, onPreview, onEdit, onDelete, onDeleteMany, isAdmin }) {
@@ -2864,7 +2873,8 @@ async function prepareSmallImageData(file) {
   });
 }
 
-function StudentPreviewModal({ record, onClose }) {
+function StudentPreviewModal({ record, year, schoolIdentity, onClose }) {
+  const { printSections } = createStudentBookPrintSections(record);
   return <Modal title="Pratinjau data siswa" onClose={onClose} wide>
     <div className="modal-body">
       <div className="detail-grid">
@@ -2882,7 +2892,8 @@ function StudentPreviewModal({ record, onClose }) {
         ))}
       </div>
     </div>
-    <footer className="modal-foot"><button type="button" className="button button-primary" onClick={onClose}>Tutup</button></footer>
+    <footer className="modal-foot"><button type="button" className="button button-quiet" onClick={onClose}>Tutup</button><button type="button" className="button button-primary" onClick={() => window.print()}><Printer size={16} /> Cetak / Simpan PDF</button></footer>
+    {createPortal(<StudentBookPrintDocument record={record} year={year} schoolIdentity={schoolIdentity} sections={printSections} />, document.body)}
   </Modal>;
 }
 
