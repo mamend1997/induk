@@ -4322,8 +4322,8 @@ function ReportsPage({ students, allStudents, subjects, grades, attendance, even
     <div className="report-tabs" role="tablist">
       {tabs.map(([key, label]) => <button type="button" role="tab" aria-selected={activeTab === key} className={activeTab === key ? "active" : ""} onClick={() => { setActiveTab(key); resetTabFilters(); }}>{label}</button>)}
     </div>
-    {activeTab !== "summary" && <div className="panel report-filter-panel">
-      <div className="search-field"><Search size={16} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={activeTab === "movements" ? "Cari siswa atau peristiwa..." : "Cari laporan..."} /></div>
+    {activeTab !== "summary" && <div className={`panel report-filter-panel report-filter-${activeTab}`}>
+      <Field label="Pencarian"><div className="search-field"><Search size={16} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={activeTab === "movements" ? "Cari siswa atau peristiwa..." : "Cari laporan..."} /></div></Field>
       {activeTab !== "attendance" && <Field label="Kelas"><CustomSelect className="filter-select" value={classFilter} onChange={(event) => setClassFilter(event.target.value)} ariaLabel="Filter kelas laporan" options={["Semua kelas", ...classOptions]} /></Field>}
       {activeTab === "students" && <Field label="Status profil"><CustomSelect className="filter-select" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} ariaLabel="Filter status profil" options={["Semua status", "Lengkap", "Belum Lengkap"]} /></Field>}
       {activeTab === "grades" && <>

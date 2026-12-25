@@ -390,7 +390,22 @@ a { color: inherit; }
 .report-tabs { display: flex; gap: 6px; margin: 14px 0; overflow-x: auto; border-bottom: 1px solid #e4eaf3; }
 .report-tabs button { flex: 0 0 auto; padding: 9px 13px; border: 0; border-bottom: 3px solid transparent; color: #64748b; background: transparent; font-weight: 700; }
 .report-tabs button.active { border-bottom-color: #2563eb; color: #2563eb; }
-.report-filter-panel { display: grid; grid-template-columns: minmax(180px,1.2fr) repeat(3,minmax(150px,1fr)) auto; align-items: end; gap: 10px; margin-bottom: 12px; padding: 12px; }
+.report-filter-panel { display: grid; align-items: end; gap: 10px; margin-bottom: 12px; padding: 12px; overflow-x: auto; }
+.report-filter-panel.report-filter-students,
+.report-filter-panel.report-filter-movements { grid-template-columns: repeat(4,minmax(150px,1fr)); }
+.report-filter-panel.report-filter-grades { grid-template-columns: repeat(5,minmax(150px,1fr)); }
+.report-filter-panel.report-filter-attendance { grid-template-columns: repeat(6,minmax(150px,1fr)); }
+.report-filter-panel > .field-wrap { width: 100%; min-width: 0; height: 58px; }
+.report-filter-panel > .field-wrap > .field-label { min-height: 18px; }
+.report-filter-panel .search-field,
+.report-filter-panel .field,
+.report-filter-panel .custom-select-trigger,
+.report-filter-panel .date-picker-trigger,
+.report-filter-panel > .button { height: 38px; min-height: 38px; }
+.report-filter-panel > .button { align-self: end; margin-bottom: 0; }
+.report-filter-panel .search-field { width: 100%; }
+.report-filter-panel .custom-select,
+.report-filter-panel .date-picker { width: 100%; }
 .report-summary-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 10px; padding: 12px; }
 .report-summary-grid div { display: flex; justify-content: space-between; gap: 8px; padding: 10px; border-radius: 8px; background: #f5f7fb; }
 .report-movement-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 12px 0; }
