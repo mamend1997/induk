@@ -2483,13 +2483,13 @@ function Dashboard({ data, subjects, year, classCount, student, teacherName, sch
         align: "top",
         clamp: true,
         color: "#15294b",
-        font: { family: "DM Sans", size: 10, weight: "700" },
+        font: { family: "DM Sans", size: 12, weight: "700" },
         formatter: (value) => value === null || value === undefined ? "" : formatNumber(value),
       },
     },
     scales: {
-      x: { grid: { display: false }, border: { display: false }, ticks: { color: "#33435c", font: { family: "DM Sans", size: 9 }, maxRotation: 0, minRotation: 0 } },
-      y: { min: 0, max: 100, ticks: { stepSize: 25, color: "#6d7b91", padding: 3, font: { family: "DM Sans", size: 9 } }, grid: { color: "#e8edf4" }, border: { display: false } },
+      x: { grid: { display: false }, border: { display: false }, ticks: { color: "#33435c", font: { family: "DM Sans", size: 12 }, maxRotation: 0, minRotation: 0 } },
+      y: { min: 0, max: 100, ticks: { stepSize: 25, color: "#6d7b91", padding: 3, font: { family: "DM Sans", size: 12 } }, grid: { color: "#e8edf4" }, border: { display: false } },
     },
   };
   return <>
