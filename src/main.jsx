@@ -2579,7 +2579,10 @@ function App() {
     alumniPreview: true,
     record: { ...record, kelas: record.kelasTerakhir || record.kelas || "" },
   });
-  const openGrade = (grade = null) => { if (!preventDemoMutation()) setModal({ type: "grade", record: grade }); };
+  const openGrade = (grade = null, student = null) => {
+    if (preventDemoMutation()) return;
+    setModal({ type: "grade", record: grade, presetStudent: grade ? null : student });
+  };
   const previewGrade = (record) => setModal({ type: "grade-preview", record });
   const openAttendance = (record = null) => {
     if (preventDemoMutation()) return;
@@ -2645,7 +2648,7 @@ function App() {
       {loadError && <div className="inline-error">{loadError}<button onClick={() => setDataSyncAttempt((attempt) => attempt + 1)}>Coba lagi</button></div>}
       {schoolIdentityLoadError && <div className="inline-error">Identitas sekolah: {schoolIdentityLoadError}<button onClick={() => setSchoolIdentitySyncAttempt((attempt) => attempt + 1)}>Coba lagi</button></div>}
       {subjectLoadError && <div className="inline-error">Mata pelajaran: {subjectLoadError}<button onClick={() => setSubjectSyncAttempt((attempt) => attempt + 1)}>Coba lagi</button></div>}
-      {tab === "dashboard" && <Dashboard data={activeDisplayData} subjects={subjectRecords} yearStudents={yearStudents} academicYears={academicYears} year={year} classCount={classCount} student={activeStudent} teacherName={teacherName} schoolIdentity={schoolIdentity} setSelectedId={setSelectedId} onStudent={() => setTab("siswa")} onGrade={() => openGrade()} onPhoto={openPhoto} onPhotoPreview={(photo) => setModal({ type: "photo-preview", photo })} onTab={setTab} onDelete={openDelete} isAdmin={isAdmin} />}
+      {tab === "dashboard" && <Dashboard data={activeDisplayData} subjects={subjectRecords} yearStudents={yearStudents} academicYears={academicYears} year={year} classCount={classCount} student={activeStudent} teacherName={teacherName} schoolIdentity={schoolIdentity} setSelectedId={setSelectedId} onStudent={() => setTab("siswa")} onGrade={(dashboardStudent) => openGrade(null, dashboardStudent)} onPhoto={openPhoto} onPhotoPreview={(photo) => setModal({ type: "photo-preview", photo })} onTab={setTab} onDelete={openDelete} isAdmin={isAdmin} />}
       {tab === "siswa" && <StudentsPage students={yearStudents} transferRecords={transferredStudents} exitedRecords={exitedStudents} photos={yearPhotos} classes={classes} year={year} canMoveClass={year === activeYear} busy={busy} onPreviewImport={previewStudentImport} onImport={importStudents} onAcademicYears={() => setTab("tahun")} onClasses={openClasses} onAdd={() => openStudent()} onPreview={previewStudent} onEdit={openStudent} onDelete={(record) => openDelete("siswa", record, record.nama)} onDeleteTransfer={(record) => openDelete("siswa", record, record.nama)} onReactivateTransfer={(record) => setModal({ type: "confirm-reactivate-transfer", record })} onDeleteMany={removeStudents} onMoveClass={moveStudentsToClass} onTransfer={(record) => setModal({ type: "transfer", record })} onExit={(record) => setModal({ type: "student-exit", record })} onReactivateExit={(record) => setModal({ type: "confirm-reactivate-exit", record })} onDeleteExit={(record) => openDelete("siswa", record, record.nama)} onGraduate={openGraduateStudent} isAdmin={isAdmin} />}
       {tab === "alumni" && <AlumniPage alumni={displayData.alumni} busy={busy} isAdmin={isAdmin} onAdd={() => setModal({ type: "alumni", record: null })} onEdit={(record) => setModal({ type: "alumni", record })} onPreview={previewAlumni} onReactivate={(record) => setModal({ type: "confirm-reactivate-alumni", record })} onDelete={(record) => openDelete("alumni", record, record.nama)} onDeleteMany={(ids) => removeRecords("alumni", ids, "alumni")} />}
       {tab === "tahun" && <AcademicYearsPage years={availableYears} registeredYears={academicYears} activeYear={activeYear} onAdd={openAcademicYear} onEdit={(record) => setModal({ type: "academic-year", record })} onDelete={(record) => setModal({ type: "delete-academic-year", record })} isAdmin={isAdmin} busy={busy} />}
@@ -2707,7 +2710,7 @@ function App() {
     {modal?.type === "academic-year" && <AcademicYearModal key={modal.record?.id || "new"} record={modal.record} years={academicYears} activeYear={activeYear} busy={busy} onClose={() => setModal(null)} onSave={(values, options) => modal.record ? updateAcademicYear(modal.record, values) : addAcademicYear(values, options)} />}
     {modal?.type === "attendance" && <AttendanceModal record={modal.record} students={displayData.siswa} classes={yearClasses} busy={busy} onClose={() => setModal(null)} onSave={(values) => saveRecord("absensi", modal.record?.id, values)} onBulkSave={saveAttendanceBulk} />}
     {modal?.type === "attendance-preview" && <AttendancePreviewModal record={modal.record} students={displayData.siswa} onClose={() => setModal(null)} />}
-    {modal?.type === "grade" && <GradeModal record={modal.record} students={displayData.siswa} subjects={subjectRecords} classes={yearClasses} year={year} busy={busy} onClose={() => setModal(null)} onSave={(values) => saveRecord("nilai", modal.record?.id, values)} onBulkSave={saveSemester} />}
+    {modal?.type === "grade" && <GradeModal record={modal.record} presetStudent={modal.presetStudent} students={displayData.siswa} subjects={subjectRecords} classes={yearClasses} year={year} busy={busy} onClose={() => setModal(null)} onSave={(values) => saveRecord("nilai", modal.record?.id, values)} onBulkSave={saveSemester} />}
     {modal?.type === "grade-preview" && <GradePreviewModal record={modal.record} students={displayData.siswa} onClose={() => setModal(null)} />}
     {modal?.type === "semester" && <SemesterModal student={modal.student} subjects={subjectsForStudent(modal.student)} semester={modal.semester} rows={modal.rows} busy={busy} onClose={() => setModal(null)} onSave={saveSemester} />}
     {modal?.type === "semester-view" && <SemesterViewModal student={modal.student} subjects={subjectsForStudent(modal.student)} semester={modal.semester} rows={modal.rows} onClose={() => setModal(null)} />}
@@ -2912,7 +2915,7 @@ function Dashboard({ data, subjects, yearStudents, academicYears, year, classCou
         {subjectAverages.length ? <>
           <div className="donut-wrap"><div className="donut"><Doughnut data={doughnutData} options={doughnutOptions} /><div className="donut-hole"><b>{formatScore(overall)}</b><span className="excellent-label">Rata-rata nilai</span></div></div><div className="legend-list">{subjectAverages.map((item) => <div className="legend-row" key={item.subject}><i style={{ background: subjectColor(item.subject) }} /><span title={item.subject}>{subjectDisplayName(item.subject)}</span><b>{formatScore(item.value)}</b></div>)}</div></div>
           <div className="donut-tooltip" role="status" aria-live="polite">{subjectAverages[activeDonutIndex] ? `${subjectDisplayName(subjectAverages[activeDonutIndex].subject)}: ${formatScore(subjectAverages[activeDonutIndex].value)}` : "Arahkan atau sentuh bagian grafik untuk melihat nilai mata pelajaran."}</div>
-        </> : <EmptyState text="Nilai untuk tahun pelajaran ini belum tersedia." action="+ Input Nilai" onClick={onGrade} />}
+        </> : <EmptyState text="Nilai untuk tahun pelajaran ini belum tersedia." action="+ Input Nilai" onClick={() => onGrade(profileStudent)} />}
         </div>
       </article>
       <article className="panel photo-panel">
@@ -2938,7 +2941,7 @@ function Dashboard({ data, subjects, yearStudents, academicYears, year, classCou
       </article>
       <article className="panel performance-panel">
         <PanelHeading icon={BarChart3} title="Grafik Prestasi" trailing={<CustomSelect className="small-select chart-range-select" value={chartRange} onChange={(event) => setChartRange(event.target.value)} ariaLabel="Filter semester" options={["2 Semester Terakhir", "Semester 1", "Semester 2"]} />} />
-        <div className="dashboard-fade-content" key={profileStudent?.id || "empty"}>{chartSubjects.some((item) => item.first !== null || item.second !== null) ? <div className="chart-area"><div className="chart-canvas"><Bar data={barData} options={barOptions} /></div><div className="chart-legend">{chartRange !== "Semester 2" && <span><i className="legend-blue" /> Semester 1</span>}{chartRange !== "Semester 1" && <span><i className="legend-green" /> Semester 2</span>}</div></div> : <EmptyState text="Grafik akan tampil setelah nilai dimasukkan." action="+ Input Nilai" onClick={onGrade} />}</div>
+        <div className="dashboard-fade-content" key={profileStudent?.id || "empty"}>{chartSubjects.some((item) => item.first !== null || item.second !== null) ? <div className="chart-area"><div className="chart-canvas"><Bar data={barData} options={barOptions} /></div><div className="chart-legend">{chartRange !== "Semester 2" && <span><i className="legend-blue" /> Semester 1</span>}{chartRange !== "Semester 1" && <span><i className="legend-green" /> Semester 2</span>}</div></div> : <EmptyState text="Grafik akan tampil setelah nilai dimasukkan." action="+ Input Nilai" onClick={() => onGrade(profileStudent)} />}</div>
       </article>
     </section>
     <section className="dashboard-insights">
@@ -5707,11 +5710,11 @@ function SemesterViewModal({ student, subjects, semester, rows, onClose }) {
   </Modal>;
 }
 
-function GradeModal({ record, students, subjects, classes, year, busy, onClose, onSave, onBulkSave }) {
+function GradeModal({ record, presetStudent, students, subjects, classes, year, busy, onClose, onSave, onBulkSave }) {
   const linkedStudent = record ? resolveStudentForRecord(record, students) : null;
   const selectableStudents = students.filter(isActiveStudent);
   if (linkedStudent && !isActiveStudent(linkedStudent)) selectableStudents.unshift(linkedStudent);
-  const initialStudent = linkedStudent || null;
+  const initialStudent = linkedStudent || presetStudent || null;
   const [form, setForm] = useState({
     kelas: initialStudent?.kelas || record?.kelas || "",
     studentId: initialStudent?.id || "",
@@ -5773,8 +5776,8 @@ function GradeModal({ record, students, subjects, classes, year, busy, onClose, 
   return <Modal title={record ? "Edit nilai semester" : "Input nilai semester"} onClose={onClose} wide>
     <form onSubmit={submit}>
       <div className="modal-body form-grid">
-        <Field label="Kelas" required><CustomSelect className="field" value={form.kelas} onChange={changeClass} required ariaLabel="Pilih kelas" placeholder="Pilih kelas" disabled={!classNames.length} options={[{ value: "", label: "Pilih kelas", disabled: true }, ...classNames]} /></Field>
-        <Field label="Cari nama siswa" required><CustomSelect className="field" value={form.studentId} onChange={changeStudent} required ariaLabel="Cari nama siswa" placeholder={form.kelas ? "Cari nama siswa" : "Pilih kelas terlebih dahulu"} disabled={!studentsInClass.length} searchable options={[{ value: "", label: "Cari nama siswa", disabled: true }, ...studentsInClass.map((student) => ({ value: student.id, label: `${student.nama} · ${student.kelas}${isActiveStudent(student) ? "" : " · Arsip"}` }))]} /></Field>
+        <Field label="Kelas" required><CustomSelect className="field" value={form.kelas} onChange={changeClass} required ariaLabel="Pilih kelas" placeholder="Pilih kelas" disabled={!classNames.length || Boolean(presetStudent)} options={[{ value: "", label: "Pilih kelas", disabled: true }, ...classNames]} /></Field>
+        <Field label="Cari nama siswa" required><CustomSelect className="field" value={form.studentId} onChange={changeStudent} required ariaLabel="Cari nama siswa" placeholder={form.kelas ? "Cari nama siswa" : "Pilih kelas terlebih dahulu"} disabled={!studentsInClass.length || Boolean(presetStudent)} searchable options={[{ value: "", label: "Cari nama siswa", disabled: true }, ...studentsInClass.map((student) => ({ value: student.id, label: `${student.nama} · ${student.kelas}${isActiveStudent(student) ? "" : " · Arsip"}` }))]} /></Field>
         <Field label="Semester" required><CustomSelect className="field" value={form.semester} onChange={(event) => { change("semester")(event); setScores({}); }} required ariaLabel="Semester" placeholder="Pilih semester" options={[{ value: "", label: "Pilih semester", disabled: true }, "Semester 1", "Semester 2"]} /></Field>
         {record ? <>
           <Field label="Nama mapel" required><CustomSelect className="field" value={form.mata_pelajaran} onChange={changeSubject} required ariaLabel="Nama mapel" placeholder="Pilih mapel" options={[{ value: "", label: "Pilih mapel", disabled: true }, ...editSubjects.map((subject) => ({ value: subject.nama, label: `${subject.nama}${classSubjects.some((item) => item.nama === subject.nama) ? "" : " · riwayat"}` }))]} /></Field>
