@@ -268,6 +268,7 @@ test("class homeroom options include active Guru accounts with normalized role t
 
 test("formats ISO dates and Firestore Timestamp-compatible values safely", () => {
   assert.equal(formatDateId("2014-08-12"), "12-08-2014");
+  assert.equal(formatDateId("2014-12-12", { month: "long" }), "12 Desember 2014");
   assert.equal(formatDateId({ toDate: () => new Date(2014, 7, 12) }), "12-08-2014");
   assert.equal(formatDateId("date tidak dikenal"), "date tidak dikenal");
   assert.equal(isValidIsoDate("2014-08-12"), true);

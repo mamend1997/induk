@@ -153,7 +153,7 @@ export function getCalendarDays(year, month) {
   return [...Array(firstWeekday).fill(null), ...Array.from({ length: daysInMonth }, (_, index) => index + 1)];
 }
 
-export function formatDateId(value) {
+export function formatDateId(value, { month = "2-digit" } = {}) {
   if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && !isValidIsoDate(value)) return value;
   if (!value) return "—";
   const date = value instanceof Date
@@ -164,7 +164,7 @@ export function formatDateId(value) {
         ? new Date(`${value}T00:00:00`)
         : null;
   if (!date || Number.isNaN(date.getTime())) return typeof value === "string" ? value : "—";
-  return new Intl.DateTimeFormat("id-ID", { day: "2-digit", month: "2-digit", year: "numeric" }).format(date).replaceAll("/", "-");
+  return new Intl.DateTimeFormat("id-ID", { day: "2-digit", month, year: "numeric" }).format(date).replaceAll("/", "-");
 }
 
 export function isValidIsoDate(value) {

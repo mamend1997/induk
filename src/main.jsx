@@ -2340,7 +2340,7 @@ function App() {
       {loadError && <div className="inline-error">{loadError}<button onClick={() => setDataSyncAttempt((attempt) => attempt + 1)}>Coba lagi</button></div>}
       {schoolIdentityLoadError && <div className="inline-error">Identitas sekolah: {schoolIdentityLoadError}<button onClick={() => setSchoolIdentitySyncAttempt((attempt) => attempt + 1)}>Coba lagi</button></div>}
       {subjectLoadError && <div className="inline-error">Mata pelajaran: {subjectLoadError}<button onClick={() => setSubjectSyncAttempt((attempt) => attempt + 1)}>Coba lagi</button></div>}
-      {tab === "dashboard" && <Dashboard data={activeDisplayData} subjects={subjectRecords} year={year} classCount={classCount} student={activeStudent} teacherName={teacherName} schoolIdentity={schoolIdentity} setSelectedId={setSelectedId} onStudent={() => setTab("siswa")} onGrade={openGrade} onSemester={openSemesterEditor} onViewSemester={openSemesterView} onDeleteSemester={openSemesterDelete} onPhoto={openPhoto} onTab={setTab} onDelete={openDelete} isAdmin={isAdmin} />}
+      {tab === "dashboard" && <Dashboard data={activeDisplayData} subjects={subjectRecords} year={year} classCount={classCount} student={activeStudent} teacherName={teacherName} schoolIdentity={schoolIdentity} setSelectedId={setSelectedId} onStudent={() => setTab("siswa")} onGrade={openGrade} onViewSemester={openSemesterView} onDeleteSemester={openSemesterDelete} onPhoto={openPhoto} onTab={setTab} onDelete={openDelete} isAdmin={isAdmin} />}
       {tab === "siswa" && <StudentsPage students={activeStudents} transferRecords={transferredStudents} exitedRecords={exitedStudents} photos={yearPhotos} busy={busy} onImport={importStudents} onAcademicYears={() => setTab("tahun")} onClasses={openClasses} onAdd={() => openStudent()} onPreview={previewStudent} onEdit={openStudent} onDelete={(record) => openDelete("siswa", record, record.nama)} onDeleteTransfer={(record) => openDelete("siswa", record, record.nama)} onReactivateTransfer={(record) => setModal({ type: "confirm-reactivate-transfer", record })} onDeleteMany={removeStudents} onTransfer={(record) => setModal({ type: "transfer", record })} onExit={(record) => setModal({ type: "student-exit", record })} onReactivateExit={(record) => setModal({ type: "confirm-reactivate-exit", record })} onDeleteExit={(record) => openDelete("siswa", record, record.nama)} onGraduate={openGraduateStudent} isAdmin={isAdmin} />}
       {tab === "alumni" && <AlumniPage alumni={displayData.alumni} busy={busy} isAdmin={isAdmin} onAdd={() => setModal({ type: "alumni", record: null })} onEdit={(record) => setModal({ type: "alumni", record })} onPreview={previewAlumni} onReactivate={(record) => setModal({ type: "confirm-reactivate-alumni", record })} onDelete={(record) => openDelete("alumni", record, record.nama)} />}
       {tab === "tahun" && <AcademicYearsPage years={availableYears} registeredYears={academicYears} activeYear={activeYear} onAdd={openAcademicYear} onEdit={(record) => setModal({ type: "academic-year", record })} onDelete={(record) => setModal({ type: "delete-academic-year", record })} isAdmin={isAdmin} busy={busy} />}
@@ -2403,7 +2403,7 @@ function App() {
   </div>;
 }
 
-function Dashboard({ data, subjects, year, classCount, student, teacherName, schoolIdentity, setSelectedId, onStudent, onGrade, onSemester, onViewSemester, onDeleteSemester, onPhoto, onTab, isAdmin }) {
+function Dashboard({ data, subjects, year, classCount, student, teacherName, schoolIdentity, setSelectedId, onStudent, onGrade, onViewSemester, onDeleteSemester, onPhoto, onTab, isAdmin }) {
   const [activeDonutIndex, setActiveDonutIndex] = useState(-1);
   const grades = filterByYear(data.nilai, year);
   const subjectNames = [...new Set([
@@ -2523,7 +2523,7 @@ function Dashboard({ data, subjects, year, classCount, student, teacherName, sch
     <section className="dashboard-middle">
       <article className="panel profile-panel">
         <PanelHeading icon={UserRound} title="Profil Siswa" trailing={<button className="text-link" onClick={() => { if (student) setSelectedId(student.id); onTab("buku"); }}>Lihat Detail <ArrowRight size={13} /></button>} />
-        {student ? <div className="profile-summary"><PhotoImage photo={studentPhotos.find((photo) => photo.storagePath || isExternalPhotoUrl(photo.url)) || { url: student.fotoProfil }} className="student-portrait" alt={`Foto ${student.nama}`} fallback={<div className="student-portrait portrait-placeholder" aria-label="Foto siswa belum tersedia"><UserRound size={30} /></div>} /><div className="profile-info"><h3>{student.nama}</h3><Detail label="NIS" value={student.nis} /><Detail label="Kelas" value={student.kelas} /><Detail label="Jenis Kelamin" value={student.jenis_kelamin} /><Detail label="Tempat Lahir" value={student.tempat_lahir} /><Detail label="Tanggal Lahir" value={formatDateId(student.tanggal_lahir)} /></div></div> : <EmptyState text="Tambahkan siswa untuk melihat profil." action="+ Tambah Siswa" onClick={onStudent} />}
+        {student ? <div className="profile-summary"><PhotoImage photo={studentPhotos.find((photo) => photo.storagePath || isExternalPhotoUrl(photo.url)) || { url: student.fotoProfil }} className="student-portrait" alt={`Foto ${student.nama}`} fallback={<div className="student-portrait portrait-placeholder" aria-label="Foto siswa belum tersedia"><UserRound size={30} /></div>} /><div className="profile-info"><h3>{student.nama}</h3><Detail label="NIS" value={student.nis} /><Detail label="Kelas" value={student.kelas} /><Detail label="Jenis Kelamin" value={student.jenis_kelamin} /><Detail label="Tempat Lahir" value={student.tempat_lahir} /><Detail label="Tanggal Lahir" value={formatDateId(student.tanggal_lahir, { month: "long" })} /></div></div> : <EmptyState text="Tambahkan siswa untuk melihat profil." action="+ Tambah Siswa" onClick={onStudent} />}
       </article>
       <article className="panel grade-summary-panel">
         <PanelHeading icon={BarChart3} title="Rekap Nilai Rata-Rata" />
@@ -2537,7 +2537,7 @@ function Dashboard({ data, subjects, year, classCount, student, teacherName, sch
         <div className="semester-photos">{terms.map((term) => {
           const item = studentPhotos.find((photo) => photo.semester?.startsWith(term));
           const hasPhoto = Boolean(item?.storagePath || isExternalPhotoUrl(item?.url));
-          return <div className={`semester-photo ${hasPhoto ? "has-photo" : ""}`} key={term}><div className="semester-label"><b>{term}</b><span>({year})</span></div>{hasPhoto ? <PhotoImage photo={item} alt={`${term} ${student?.nama || "siswa"}`} /> : <button className="photo-placeholder" onClick={() => onPhoto(term)}><Upload size={19} /><span>Unggah foto</span></button>}<div className="semester-caption">{hasPhoto ? <PhotoAnchor photo={item}>Lihat Foto</PhotoAnchor> : <button onClick={() => onPhoto(term)}>Lihat Foto</button>}{hasPhoto && <CheckCircle2 size={16} className="photo-check" />}</div></div>;
+          return <div className={`semester-photo ${hasPhoto ? "has-photo" : ""}`} key={term}><div className="semester-label"><b>{term}</b></div>{hasPhoto ? <PhotoImage photo={item} alt={`${term} ${student?.nama || "siswa"}`} /> : <button className="photo-placeholder" onClick={() => onPhoto(term)}><Upload size={19} /><span>Unggah foto</span></button>}<div className="semester-caption">{hasPhoto ? <PhotoAnchor photo={item}>Lihat Foto</PhotoAnchor> : <button onClick={() => onPhoto(term)}>Lihat Foto</button>}{hasPhoto && <CheckCircle2 size={16} className="photo-check" />}</div></div>;
         })}</div>
       </article>
     </section>
@@ -2545,7 +2545,6 @@ function Dashboard({ data, subjects, year, classCount, student, teacherName, sch
       <article className="panel semester-table-panel">
         <PanelHeading icon={ClipboardList} title="Data Nilai per Semester" trailing={<button className="text-link" onClick={() => onTab("nilai")}>Kelola Nilai <ArrowRight size={13} /></button>} />
         <div className="table-scroll"><table className="data-table semester-data-table"><thead><tr><th>Semester</th>{subjectNames.map((subject) => <th key={subject}>{subject}</th>)}<th>Rata-Rata</th><th>Aksi</th></tr></thead><tbody>{semesterData.map((item) => <tr key={item.semester}><td className="term-cell">{item.semester}<small>({year})</small></td>{item.scores.map((score, index) => <td key={subjectNames[index]}>{score === undefined ? "—" : formatScore(score)}</td>)}<td><span className="score-pill">{item.average === undefined ? "—" : formatScore(item.average)}</span></td><td><div className="row-actions"><button className="row-icon" title="Lihat nilai semester" onClick={() => onViewSemester(item.semester, item.records)}><Eye size={13} /></button><button className="row-icon" title="Edit nilai semester" onClick={() => onSemester(item.semester, item.records)}><Pencil size={13} /></button><button className="row-icon danger-icon" title="Hapus nilai semester" disabled={!isAdmin || !item.records.length} onClick={() => isAdmin && item.records.length && onDeleteSemester(item.semester, item.records)}><Trash2 size={13} /></button></div></td></tr>)}</tbody></table></div>
-        <button className="button button-primary add-semester-button" disabled={!student || semesterData.every((entry) => entry.records.length > 0)} onClick={() => { const next = semesterData.find((entry) => !entry.records.length)?.semester; if (next) onSemester(next, []); }}><Plus size={15} /> {semesterData.every((entry) => entry.records.length > 0) ? "Kedua semester sudah tersedia" : "Tambah Semester"}</button>
       </article>
       <article className="panel performance-panel">
         <PanelHeading icon={BarChart3} title="Grafik Prestasi" trailing={<CustomSelect className="small-select chart-range-select" value={chartRange} onChange={(event) => setChartRange(event.target.value)} ariaLabel="Filter semester" options={["2 Semester Terakhir", "Semester 1", "Semester 2"]} />} />
@@ -3708,7 +3707,7 @@ function StudentModal({ record, photos, year, classes, isAdmin, focusPhoto, busy
       </Field>)}</div>
     </section>)}
     <section className="student-photo-section span-two" ref={photoSection}>
-      <div className="student-photo-heading"><h3>Foto Semester</h3><small>Maksimal 250 KB per foto setelah kompresi.</small></div>
+      <div className="student-photo-heading"><h3>Foto Semester</h3></div>
       <div className="student-photo-fields">
         {["Semester 1", "Semester 2"].map((semester) => {
           const savedPhoto = savedPhotoBySemester[semester];

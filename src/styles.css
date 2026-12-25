@@ -427,6 +427,8 @@ a { color: inherit; }
 .student-photo-card > span:not(.photo-state) { font-size: var(--font-control); font-weight: 600; }
 .student-photo-card small { color: #8390a3; font-size: var(--font-meta); }
 .student-preview-photos .muted { margin: 0; }
+.student-event-history .student-photo-heading h3,
+.student-event-history > p { font-size: var(--font-control); line-height: 1.5; }
 .password-field { position: relative; width: 100%; }
 .password-field .field { display: block; padding-right: 43px; }
 .password-field .password-toggle { position: absolute; z-index: 1; top: 50%; right: 6px; width: 32px; height: 32px; display: grid; place-items: center; transform: translateY(-50%); border: 0; border-radius: 7px; color: #75839a; background: transparent; }
@@ -630,6 +632,7 @@ a { color: inherit; }
   @page { size: A4 portrait; margin: 14mm; }
   #root { display: none !important; }
   body { margin: 0; background: white !important; }
+  .modal-backdrop { display: none !important; }
   .book-print-document { display: block !important; width: 100%; color: #111; font-family: Arial, sans-serif; }
   .report-print-document { display: block !important; width: 100%; color: #111; font-family: Arial, sans-serif; }
   .report-print-document h1 { margin: 0 0 5px; font-size: 18pt; text-align: center; }
@@ -763,7 +766,6 @@ body { font-variant-numeric: tabular-nums; }
 .semester-photo { position: relative; min-width: 0; padding: 5px; border-color: #e3eaf4; border-radius: 8px; background: #fbfcff; }
 .semester-label { display: flex; flex-direction: column; align-items: center; min-height: 24px; color: #213450; font-size: max(var(--text-min), calc(7px * var(--text-scale))); line-height: 1.2; text-align: center; }
 .semester-label b { font-size: max(var(--text-min), calc(7px * var(--text-scale))); }
-.semester-label span { font-size: max(var(--text-min), calc(7px * var(--text-scale))); }
 .semester-photo > img { height: 65px; border-radius: 5px; }
 .semester-caption { position: relative; justify-content: center; padding: 4px 0 0; }
 .semester-caption a, .semester-caption button { justify-content: center; min-height: 21px; width: 100%; border: 1px solid #d9e3f0; border-radius: 6px; color: #263a59; background: #f3f6fb; font-size: max(var(--text-min), calc(7px * var(--text-scale))); font-weight: 700; }
@@ -788,7 +790,6 @@ body { font-variant-numeric: tabular-nums; }
 .semester-data-table .row-actions { gap: 0; }
 .semester-data-table .row-icon { width: 15px; height: 19px; padding: 0; }
 .semester-data-table .row-icon svg { width: 12px; height: 12px; }
-.add-semester-button { min-height: 27px; margin-top: 9px; padding: 0 11px; border-radius: 7px; font-size: max(var(--text-min), calc(8px * var(--text-scale))); }
 .chart-range-select { min-width: 105px; padding: 0; font-size: max(var(--text-min), calc(7px * var(--text-scale))); }
 .chart-area { height: 123px; margin: 1px 0 0 21px; padding: 0 3px; }
 .chart-canvas { height: 101px; }
