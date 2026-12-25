@@ -75,7 +75,8 @@ function readBearerToken(request) {
 }
 
 async function requireActiveStaff(request) {
-  const { db, projectId } = getAdminServices();
+  const services = getAdminServices();
+  const { db, projectId } = services;
   let identity;
   try { identity = await verifyFirebaseIdToken(readBearerToken(request), projectId); }
   catch (error) {
@@ -126,6 +127,16 @@ function validateOwnedObjectKey(uid, { studentId, year, objectKey }) {
   return objectKey;
 }
 
+function isStudentPhotoObjectKey(objectKey, studentId, year) {
+  const [folder, ownerId, storedStudentId, storedYear, filename, ...extra] = String(objectKey || "").split("/");
+  return folder === "fotos"
+    && Boolean(ownerId)
+    && storedStudentId === studentId
+    && storedYear === year.replace("/", "-")
+    && extra.length === 0
+    && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.jpg$/i.test(filename || "");
+}
+
 async function getStudent(db, studentId) {
   const snapshot = await db.collection("siswa").doc(studentId).get();
   const data = snapshot.data();
@@ -162,6 +173,10 @@ async function handleFinishUpload(body, actor) {
   const objectKey = validateOwnedObjectKey(actor.uid, { ...metadata, objectKey: body.objectKey });
   const student = await getStudent(actor.db, metadata.studentId);
   assertStudentClassAccess(actor, student);
+  const replacePhotoId = typeof body.replacePhotoId === "string" ? body.replacePhotoId : "";
+  if (body.replacePhotoId !== undefined && !/^[a-f0-9]{64}$/i.test(replacePhotoId)) {
+    throw new RequestError(400, "ID foto pengganti tidak valid.");
+  }
   const { bucket, client } = getR2Resources();
 
   let object;
@@ -178,7 +193,7 @@ async function handleFinishUpload(body, actor) {
   }
 
   const photoId = createHash("sha256").update(objectKey).digest("hex");
-  const photoRef = actor.db.collection("foto").doc(photoId);
+  const photoRef = actor.db.collection("foto").doc(replacePhotoId || photoId);
   const photoData = {
     studentId: metadata.studentId,
     siswa: student.nama || "",
@@ -188,17 +203,35 @@ async function handleFinishUpload(body, actor) {
     storageProvider: "r2",
     semester: `${metadata.semester} (${metadata.year})`,
     tahunPelajaran: metadata.year,
-    createdAt: FieldValue.serverTimestamp(),
-    createdBy: actor.uid,
   };
+  let previousPhoto;
   try {
     await actor.db.runTransaction(async (transaction) => {
       const current = await transaction.get(photoRef);
-      if (current.exists) {
+      if (replacePhotoId) {
+        const currentPhoto = current.data();
+        if (!current.exists
+          || currentPhoto.storageProvider !== "r2"
+          || currentPhoto.studentId !== metadata.studentId
+          || currentPhoto.tahunPelajaran !== metadata.year
+          || !String(currentPhoto.semester || "").startsWith(metadata.semester)) {
+          throw new RequestError(409, "Foto yang akan diganti tidak lagi cocok dengan siswa, semester, atau tahun pelajaran ini.");
+        }
+        previousPhoto = currentPhoto;
+        transaction.update(photoRef, {
+          ...photoData,
+          updatedAt: FieldValue.serverTimestamp(),
+          updatedBy: actor.uid,
+        });
+      } else if (current.exists) {
         if (current.data().storagePath !== objectKey) throw new RequestError(409, "ID foto sudah digunakan.");
-        return;
+      } else {
+        transaction.create(photoRef, {
+          ...photoData,
+          createdAt: FieldValue.serverTimestamp(),
+          createdBy: actor.uid,
+        });
       }
-      transaction.create(photoRef, photoData);
     });
   } catch (error) {
     const current = await photoRef.get();
@@ -211,7 +244,22 @@ async function handleFinishUpload(body, actor) {
       throw error;
     }
   }
-  return jsonResponse(200, { photoId });
+
+  let cleanupPending = false;
+  if (previousPhoto?.storagePath && previousPhoto.storagePath !== objectKey) {
+    if (previousPhoto.storageProvider === "r2"
+      && isStudentPhotoObjectKey(previousPhoto.storagePath, metadata.studentId, metadata.year)) {
+      try {
+        await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: previousPhoto.storagePath }));
+      } catch (error) {
+        console.error("Could not clean up replaced student photo", error);
+        cleanupPending = true;
+      }
+    } else {
+      cleanupPending = true;
+    }
+  }
+  return jsonResponse(200, { photoId: photoRef.id, cleanupPending });
 }
 
 async function handleCleanupUpload(body, actor) {

@@ -355,6 +355,17 @@ export function recordBelongsToStudent(record, student, students) {
   return Boolean(student && resolveStudentForRecord(record, students)?.id === student.id);
 }
 
+export function getStudentPhotoRecords(record, photos, students) {
+  const sourceId = record?.sourceStudentId || record?.id || "";
+  const matchingNis = record?.nis ? students.filter((student) => student.nis === record.nis) : [];
+  const linkedStudent = students.find((student) => student.id === sourceId)
+    || (matchingNis.length === 1 ? matchingNis[0] : null);
+  const studentId = linkedStudent?.id || sourceId;
+  return photos.filter((photo) => photo.studentId === studentId
+    || (!photo.studentId && linkedStudent
+      && resolveStudentForRecord(photo, students)?.id === linkedStudent.id));
+}
+
 export function getStudentRecordsToRename(records, student, students, nextName) {
   if (!student || nextName === student.nama) return [];
   const legacyNameIsUnique = students.filter((item) => item.nama === student.nama).length === 1;

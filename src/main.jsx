@@ -27,7 +27,7 @@ import { OPTIONAL_STUDENT_FIELD_GROUPS, STUDENT_TEMPLATE_FIELDS } from "./studen
 import {
   academicYearForDate, aggregateGradesByStudentSubject, average, buildEnrollmentBackfill, buildStudentReports, createStudentResolver, filterAttendanceByYear, filterByYear, getCalendarDays,
   getClassesForYear, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isStudentInFinalGrade, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput, planStudentRollover, sanitizeNumericInput,
-  getActiveTeacherNames, getAvailableYears, getClassGradeLevels, getStudentRecordsToRename, recordBelongsToStudent, resolveStudentForRecord, formatDateId, SCHOOL_EDUCATION_LEVELS, semesterDraftScore,
+  getActiveTeacherNames, getAvailableYears, getClassGradeLevels, getStudentPhotoRecords, getStudentRecordsToRename, recordBelongsToStudent, resolveStudentForRecord, formatDateId, SCHOOL_EDUCATION_LEVELS, semesterDraftScore,
   semesterPrimaryRecord, semesterSubjectAverage,
 } from "./data";
 import "./styles.css";
@@ -1616,17 +1616,23 @@ function App() {
     }
   };
 
-  const saveStudentPhoto = async (studentId, photo) => {
+  const saveStudentPhoto = async (studentId, photo, replacement) => {
     const blob = await compressImage(photo.file);
     if (blob.size > 250 * 1024) throw new Error("Hasil kompresi foto melebihi batas maksimal 250 KB.");
-    await uploadPhotoToR2(blob, { studentId, year, semester: photo.semester });
+    return uploadPhotoToR2(blob, {
+      studentId,
+      year,
+      semester: photo.semester,
+      ...(replacement?.id ? { replacePhotoId: replacement.id } : {}),
+    });
   };
 
-  const saveRecord = async (name, id, values, photoDrafts = {}) => {
+  const saveRecord = async (name, id, values, photoDrafts = {}, photoRemoveIds = [], photoReplacements = {}) => {
     if (isDemoMode && !((name === "siswa" || name === "alumni") && !id) && preventDemoMutation()) return;
     setBusy(true);
     let saveStage = "";
     let photoIncluded = false;
+    let photoCleanupPending = false;
     let photoLabels = [];
     try {
       assertDataSynced();
@@ -1683,9 +1689,12 @@ function App() {
           studentId = studentRef.id;
         }
         const uploadedPhotos = [];
+        const replacedPhotoIds = new Set();
         for (const photo of photosToSave) {
           try {
-            await saveStudentPhoto(studentId, photo);
+            const result = await saveStudentPhoto(studentId, photo, photoReplacements[photo.semester]);
+            if (result.photoId) replacedPhotoIds.add(result.photoId);
+            photoCleanupPending = photoCleanupPending || result.cleanupPending === true;
             uploadedPhotos.push(photo.semester);
           } catch (error) {
             setModal(null);
@@ -1695,6 +1704,14 @@ function App() {
             toastMessage(`Data siswa tersimpan. ${uploadedMessage}${getError(error)}`);
             return;
           }
+        }
+        const photoIdsToRemove = [...new Set(photoRemoveIds)].filter((photoId) => !replacedPhotoIds.has(photoId));
+        if (photoIdsToRemove.length) {
+          saveStage = "penghapusan foto semester lama";
+          await adminRequest("trash-records", { collectionName: "foto", recordIds: photoIdsToRemove });
+        }
+        if (photoCleanupPending) {
+          toastMessage("Data siswa tersimpan, tetapi berkas foto lama belum dapat dibersihkan.");
         }
       } else if (name === "nilai") {
         if (!Number.isFinite(Number(values.nilai)) || !isValidScoreInput(values.nilai, 1)) {
@@ -1782,9 +1799,12 @@ function App() {
         else await addDoc(collection(db, name), { ...payload, createdAt: serverTimestamp(), createdBy: user.uid });
       }
       setModal(null);
-      toastMessage(photoIncluded
+      const successMessage = photoIncluded
         ? `Data siswa dan foto ${photoLabels.join(" dan ")} berhasil disimpan.`
-        : id ? "Perubahan berhasil disimpan." : "Data berhasil ditambahkan.");
+        : id ? "Perubahan berhasil disimpan." : "Data berhasil ditambahkan.";
+      toastMessage(photoCleanupPending
+        ? `${successMessage} Berkas foto lama masih perlu dibersihkan.`
+        : successMessage);
     } catch (error) {
       const errorMessage = getError(error);
       const isPermissionError = String(error?.code || "").includes("permission-denied")
@@ -2359,8 +2379,8 @@ function App() {
     <Toast message={toast} />
     {profileEditOpen && <ProfileEditModal profile={profile} email={user.email || ""} busy={busy} onClose={() => setProfileEditOpen(false)} onSave={saveOwnProfile} />}
     {logoutConfirmOpen && <ConfirmModal title="Keluar dari akun?" text="Anda yakin ingin keluar? Anda dapat masuk kembali dengan akun ini kapan saja." onCancel={() => setLogoutConfirmOpen(false)} onConfirm={logout} busy={logoutBusy} confirmLabel="Keluar" />}
-    {modal?.type === "student" && <StudentModal record={modal.record} classes={classes} isAdmin={isAdmin} focusPhoto={modal.focusPhoto} busy={busy} onClose={() => setModal(null)} onSave={(values, photos) => saveRecord("siswa", modal.record?.id, values, photos)} />}
-    {modal?.type === "student-preview" && <StudentPreviewModal title={modal.alumniPreview ? "Pratinjau data alumni" : "Pratinjau data siswa"} record={modal.record} events={data.riwayat_siswa.filter((item) => item.studentId === (modal.record.sourceStudentId || modal.record.id)).sort((left, right) => Number(right.createdAt?.seconds || 0) - Number(left.createdAt?.seconds || 0))} year={year} schoolIdentity={schoolIdentity} onClose={() => setModal(null)} />}
+    {modal?.type === "student" && <StudentModal record={modal.record} photos={modal.record ? getStudentPhotoRecords(modal.record, yearPhotos, displayData.siswa) : []} year={year} classes={classes} isAdmin={isAdmin} focusPhoto={modal.focusPhoto} busy={busy} onClose={() => setModal(null)} onSave={(values, photos, removedPhotoIds, replacementPhotos) => saveRecord("siswa", modal.record?.id, values, photos, removedPhotoIds, replacementPhotos)} />}
+    {modal?.type === "student-preview" && <StudentPreviewModal title={modal.alumniPreview ? "Pratinjau data alumni" : "Pratinjau data siswa"} record={modal.record} photos={getStudentPhotoRecords(modal.record, displayData.foto, displayData.siswa)} events={data.riwayat_siswa.filter((item) => item.studentId === (modal.record.sourceStudentId || modal.record.id)).sort((left, right) => Number(right.createdAt?.seconds || 0) - Number(left.createdAt?.seconds || 0))} year={year} schoolIdentity={schoolIdentity} onClose={() => setModal(null)} />}
     {modal?.type === "alumni" && <AlumniModal key={modal.record?.id || "new-alumni"} record={modal.record} busy={busy} onClose={() => setModal(null)} onSave={(values) => saveRecord("alumni", modal.record?.id, values)} />}
     {modal?.type === "graduate" && <GraduateStudentModal student={modal.record} year={activeYear} busy={busy} onClose={() => setModal(null)} onSave={() => graduateStudent(modal.record)} />}
     {modal?.type === "transfer" && <TransferStudentModal student={modal.record} busy={busy} onClose={() => setModal(null)} onSave={(values) => saveStudentTransfer(modal.record, values)} />}
@@ -3524,10 +3544,25 @@ async function prepareSmallImageData(file) {
   });
 }
 
-function StudentPreviewModal({ title = "Pratinjau data siswa", record, events, year, schoolIdentity, onClose }) {
+function StudentPreviewModal({ title = "Pratinjau data siswa", record, photos = [], events, year, schoolIdentity, onClose }) {
   const { printSections } = createStudentBookPrintSections(record);
+  const sortedPhotos = [...photos].sort((left, right) => {
+    const leftTime = Number(left.updatedAt?.seconds || left.createdAt?.seconds || 0);
+    const rightTime = Number(right.updatedAt?.seconds || right.createdAt?.seconds || 0);
+    return rightTime - leftTime;
+  });
   return <Modal title={title} onClose={onClose} wide>
     <div className="modal-body">
+      <section className="student-extra-section student-preview-photos">
+        <div className="student-photo-heading"><h3>Foto Semester</h3></div>
+        {sortedPhotos.length
+          ? <div className="student-photo-gallery">{sortedPhotos.map((photo) => <PhotoAnchor className="student-photo-card" key={photo.id} photo={photo}>
+            <PhotoImage photo={photo} alt={`Foto ${photo.semester || "semester"}`} />
+            <span>{photo.semester || "Foto semester"}</span>
+            {photo.tahunPelajaran && <small>Tahun pelajaran {photo.tahunPelajaran}</small>}
+          </PhotoAnchor>)}</div>
+          : <p className="muted">Belum ada foto semester.</p>}
+      </section>
       <div className="detail-grid">
         <Detail label="NIS" value={record.nis} />
         <Detail label="Nama lengkap" value={record.nama} />
@@ -3587,7 +3622,7 @@ function GradePreviewModal({ record, students, onClose }) {
   </Modal>;
 }
 
-function StudentModal({ record, classes, isAdmin, focusPhoto, busy, onClose, onSave }) {
+function StudentModal({ record, photos, year, classes, isAdmin, focusPhoto, busy, onClose, onSave }) {
   const [form, setForm] = useState({
     nis: record?.nis || "", nama: record?.nama || "", kelas: record?.kelas || "",
     jenis_kelamin: record?.jenis_kelamin || "", tempat_lahir: record?.tempat_lahir || "",
@@ -3599,6 +3634,7 @@ function StudentModal({ record, classes, isAdmin, focusPhoto, busy, onClose, onS
   });
   const [photoFiles, setPhotoFiles] = useState({ "Semester 1": null, "Semester 2": null });
   const [photoPreviews, setPhotoPreviews] = useState({});
+  const [removedPhotoIds, setRemovedPhotoIds] = useState([]);
   const [photoError, setPhotoError] = useState("");
   const photoFileInputs = useRef({});
   const photoPreviewUrls = useRef({});
@@ -3606,6 +3642,18 @@ function StudentModal({ record, classes, isAdmin, focusPhoto, busy, onClose, onS
   const change = (key) => (event) => setForm({ ...form, [key]: event.target.value });
   const changeDigits = (key) => (event) => setForm({ ...form, [key]: sanitizeNumericInput(event.target.value) });
   const classNames = [...new Set([...classes.map((item) => item.nama), form.kelas].filter(Boolean))];
+  const removedIds = new Set(removedPhotoIds);
+  const photoToReplaceBySemester = Object.fromEntries(["Semester 1", "Semester 2"].map((semester) => [
+    semester,
+    photos.find((photo) => photo.semester?.startsWith(semester)
+      && photo.studentId === record?.id
+      && photo.storageProvider === "r2"
+      && /^[a-f0-9]{64}$/i.test(photo.id)) || null,
+  ]));
+  const savedPhotoBySemester = Object.fromEntries(["Semester 1", "Semester 2"].map((semester) => [
+    semester,
+    photos.find((photo) => photo.semester?.startsWith(semester) && !removedIds.has(photo.id)) || null,
+  ]));
   useEffect(() => () => { Object.values(photoPreviewUrls.current).forEach((url) => URL.revokeObjectURL(url)); }, []);
   useEffect(() => {
     if (!focusPhoto) return;
@@ -3620,6 +3668,10 @@ function StudentModal({ record, classes, isAdmin, focusPhoto, busy, onClose, onS
     setPhotoFiles((current) => ({ ...current, [semester]: null }));
     setPhotoPreviews((current) => ({ ...current, [semester]: "" }));
     if (photoFileInputs.current[semester]) photoFileInputs.current[semester].value = "";
+  };
+  const removeSavedPhoto = (semester) => {
+    const savedPhoto = savedPhotoBySemester[semester];
+    if (savedPhoto) setRemovedPhotoIds((current) => [...new Set([...current, savedPhoto.id])]);
   };
   const handlePhotoFile = (semester) => (event) => {
     const selected = event.target.files?.[0];
@@ -3639,7 +3691,7 @@ function StudentModal({ record, classes, isAdmin, focusPhoto, busy, onClose, onS
   };
   const submit = (event) => {
     event.preventDefault();
-    onSave(form, photoFiles);
+    onSave(form, photoFiles, removedPhotoIds, photoToReplaceBySemester);
   };
   return <Modal title={record ? "Edit data siswa" : "Tambah siswa baru"} onClose={onClose} wide><form onSubmit={submit}><div className="modal-body form-grid">
     <Field label="NIS" required><input className="field" type="text" inputMode="numeric" autoComplete="off" maxLength={10} pattern="[0-9]{1,10}" value={form.nis} onChange={changeDigits("nis")} required /></Field><Field label="Nama lengkap" required><input className="field" value={form.nama} onChange={change("nama")} required /></Field>
@@ -3658,9 +3710,31 @@ function StudentModal({ record, classes, isAdmin, focusPhoto, busy, onClose, onS
     <section className="student-photo-section span-two" ref={photoSection}>
       <div className="student-photo-heading"><h3>Foto Semester</h3><small>Maksimal 250 KB per foto setelah kompresi.</small></div>
       <div className="student-photo-fields">
-        {["Semester 1", "Semester 2"].map((semester) => <Field key={semester} label={`Unggah foto ${semester}`}><input ref={(element) => { photoFileInputs.current[semester] = element; }} className="field file-field" type="file" accept="image/*" onChange={handlePhotoFile(semester)} /></Field>)}
+        {["Semester 1", "Semester 2"].map((semester) => {
+          const savedPhoto = savedPhotoBySemester[semester];
+          const selectedFile = photoFiles[semester];
+          return <div className="student-semester-upload" key={semester}>
+            <Field label={`Unggah foto ${semester}`}>
+              <input ref={(element) => { photoFileInputs.current[semester] = element; }} className="field file-field" type="file" accept="image/*" onChange={handlePhotoFile(semester)} />
+            </Field>
+            {(photoPreviews[semester] || savedPhoto) && <div className="upload-preview student-photo-preview">
+              {photoPreviews[semester]
+                ? <img src={photoPreviews[semester]} alt={`Pratinjau foto ${semester}`} />
+                : <PhotoImage photo={savedPhoto} alt={`Foto tersimpan ${semester}`} />}
+              <span>{selectedFile?.name || `${semester} · ${savedPhoto?.tahunPelajaran || year}`}</span>
+              <div className="student-photo-preview-actions">
+                <button type="button" className="button button-quiet button-small" disabled={busy} onClick={() => photoFileInputs.current[semester]?.click()}>Ganti Foto</button>
+                {selectedFile
+                  ? <button type="button" className="button button-quiet button-small" disabled={busy} onClick={() => clearPhoto(semester)}>Hapus Pilihan</button>
+                  : savedPhoto && isAdmin
+                    ? <button type="button" className="button button-quiet button-small danger-text" disabled={busy} onClick={() => removeSavedPhoto(semester)}>Hapus Foto</button>
+                    : null}
+              </div>
+            </div>}
+            {photoToReplaceBySemester[semester] && selectedFile && <small>Foto tersimpan akan diganti saat data disimpan.</small>}
+          </div>;
+        })}
       </div>
-      {["Semester 1", "Semester 2"].filter((semester) => photoPreviews[semester]).map((semester) => <div className="upload-preview" key={semester}><img src={photoPreviews[semester]} alt={`Pratinjau foto ${semester}`} /><span>{semester} · {photoFiles[semester]?.name}</span><button type="button" className="icon-btn" aria-label={`Hapus pilihan foto ${semester}`} onClick={() => clearPhoto(semester)}><X size={15} /></button></div>)}
       {photoError && <div className="form-error">{photoError}</div>}
     </section>
   </div><footer className="modal-foot"><button type="button" className="button button-quiet" onClick={onClose}>Batal</button><button className="button button-primary" disabled={busy}>{busy ? "Menyimpan..." : "Simpan Data"}</button></footer></form></Modal>;

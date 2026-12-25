@@ -415,6 +415,18 @@ a { color: inherit; }
 .student-photo-heading h3 { margin: 0; color: #354762; font: 700 12px Manrope,sans-serif; font-size: max(var(--text-min), calc(12px * var(--text-scale))); }
 .student-photo-heading span { color: #8390a3; font-size: max(var(--text-min), calc(9px * var(--text-scale))); }
 .student-photo-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+.student-semester-upload { display: grid; align-content: start; gap: 8px; min-width: 0; }
+.student-photo-preview { flex-wrap: wrap; min-width: 0; font-size: var(--font-control); }
+.student-photo-preview > img, .student-photo-preview > .photo-state { flex: 0 0 56px; width: 56px; height: 56px; border-radius: 6px; object-fit: cover; }
+.student-photo-preview > span:not(.photo-state) { flex: 1 1 120px; min-width: 0; overflow-wrap: anywhere; }
+.student-photo-preview-actions { display: flex; flex: 1 1 100%; justify-content: flex-end; flex-wrap: wrap; gap: 6px; }
+.student-photo-preview-actions .button { min-height: 32px; }
+.student-photo-gallery { display: grid; grid-template-columns: repeat(auto-fill,minmax(160px,1fr)); gap: 12px; }
+.student-photo-card { display: grid; align-content: start; gap: 6px; min-width: 0; padding: 8px; border: 1px solid #e8edf5; border-radius: 9px; color: #354762; background: #fff; text-decoration: none; }
+.student-photo-card img, .student-photo-card .photo-state { width: 100%; aspect-ratio: 4 / 3; border-radius: 6px; object-fit: cover; }
+.student-photo-card > span:not(.photo-state) { font-size: var(--font-control); font-weight: 600; }
+.student-photo-card small { color: #8390a3; font-size: var(--font-meta); }
+.student-preview-photos .muted { margin: 0; }
 .password-field { position: relative; width: 100%; }
 .password-field .field { display: block; padding-right: 43px; }
 .password-field .password-toggle { position: absolute; z-index: 1; top: 50%; right: 6px; width: 32px; height: 32px; display: grid; place-items: center; transform: translateY(-50%); border: 0; border-radius: 7px; color: #75839a; background: transparent; }

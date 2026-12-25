@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   academicYearForDate, aggregateGradesByStudentSubject, average, buildEnrollmentBackfill, buildStudentReports, createStudentResolver, filterAttendanceByYear, filterByYear, formatDateId, getCalendarDays, getClassesForYear, getNextClassName, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput,
-  getActiveTeacherNames, getAvailableYears, getClassGradeLevels, getStudentRecordsToRename, isStudentInFinalGrade, planStudentRollover, recordBelongsToStudent, resolveStudentForRecord, semesterDraftScore, semesterPrimaryRecord,
+  getActiveTeacherNames, getAvailableYears, getClassGradeLevels, getStudentPhotoRecords, getStudentRecordsToRename, isStudentInFinalGrade, planStudentRollover, recordBelongsToStudent, resolveStudentForRecord, semesterDraftScore, semesterPrimaryRecord,
   semesterSubjectAverage, sanitizeNumericInput,
 } from "./data.js";
 
@@ -76,6 +76,32 @@ test("uses a legacy copied name only when it identifies one student", () => {
 
   assert.equal(resolveStudentForRecord({ siswa: "Legacy Name" }, students), student);
   assert.equal(resolveStudentForRecord({ siswa: "Legacy Name" }, [...students, { id: "s2", nama: "Legacy Name" }]), null);
+});
+
+test("resolves saved photos for students and alumni by source student ID", () => {
+  const student = { id: "s1", nis: "001", nama: "Student Name" };
+  const photos = [
+    { id: "current", studentId: "s1" },
+    { id: "legacy", siswa: "Student Name" },
+    { id: "other", studentId: "s2" },
+  ];
+
+  assert.deepEqual(getStudentPhotoRecords(student, photos, [student]).map(({ id }) => id), ["current", "legacy"]);
+  assert.deepEqual(
+    getStudentPhotoRecords({ id: "a1", sourceStudentId: "s1", nis: "001", nama: "Student Name" }, photos, [student])
+      .map(({ id }) => id),
+    ["current", "legacy"],
+  );
+});
+
+test("does not resolve alumni photos through an ambiguous NIS", () => {
+  const students = [
+    { id: "s1", nis: "001", nama: "Student One" },
+    { id: "s2", nis: "001", nama: "Student Two" },
+  ];
+  const photos = [{ id: "p1", studentId: "s1" }, { id: "p2", studentId: "s2" }];
+
+  assert.deepEqual(getStudentPhotoRecords({ id: "a1", nis: "001" }, photos, students), []);
 });
 
 test("only updates linked records when a student name actually changes", () => {
