@@ -282,6 +282,42 @@ function Modal({ title, onClose, children, wide = false }) {
   );
 }
 
+function MonthPicker({ value, onChange, ariaLabel = "Pilih bulan" }) {
+  const [open, setOpen] = useState(false);
+  const [viewYear, setViewYear] = useState(value ? Number(value.slice(0, 4)) : new Date().getFullYear());
+  const rootRef = useRef(null);
+  const triggerRef = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const closeOutside = (event) => {
+      if (!rootRef.current?.contains(event.target)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    return () => document.removeEventListener("pointerdown", closeOutside);
+  }, [open]);
+  const selectedMonth = value ? Number(value.slice(5, 7)) - 1 : -1;
+  const label = value ? `${MONTH_NAMES[selectedMonth]} ${value.slice(0, 4)}` : "Pilih bulan";
+  return <div ref={rootRef} className="month-picker">
+    <button ref={triggerRef} type="button" className="field month-picker-trigger" aria-label={ariaLabel} aria-expanded={open} onClick={() => setOpen((current) => !current)}>
+      <span>{label}</span><CalendarDays size={16} />
+    </button>
+    {open && <div className="month-picker-menu" role="dialog" aria-label={ariaLabel}>
+      <div className="month-picker-heading">
+        <button type="button" className="date-nav-button" aria-label="Tahun sebelumnya" onClick={() => setViewYear((year) => year - 1)}><ChevronLeft size={16} /></button>
+        <b>{viewYear}</b>
+        <button type="button" className="date-nav-button" aria-label="Tahun berikutnya" onClick={() => setViewYear((year) => year + 1)}><ChevronRight size={16} /></button>
+      </div>
+      <div className="month-picker-grid">
+        {MONTH_NAMES.map((month, index) => <button type="button" key={month} className={value === `${viewYear}-${String(index + 1).padStart(2, "0")}` ? "selected" : ""} onClick={() => {
+          onChange({ target: { value: `${viewYear}-${String(index + 1).padStart(2, "0")}` } });
+          setOpen(false);
+          triggerRef.current?.focus();
+        }}>{month.slice(0, 3)}</button>)}
+      </div>
+    </div>}
+  </div>;
+}
+
 function CustomSelect({ value, onChange, options, placeholder = "Pilih...", className = "", menuClassName = "", ariaLabel, required = false, disabled = false, searchable = false }) {
   const listboxId = useId();
   const rootRef = useRef(null);
@@ -422,7 +458,7 @@ function CustomSelect({ value, onChange, options, placeholder = "Pilih...", clas
   </div>;
 }
 
-function DatePicker({ value, onChange, required = false, ariaLabel = "Pilih tanggal" }) {
+function DatePicker({ value, onChange, required = false, disabled = false, ariaLabel = "Pilih tanggal" }) {
   const menuId = useId();
   const rootRef = useRef(null);
   const triggerRef = useRef(null);
@@ -501,7 +537,7 @@ function DatePicker({ value, onChange, required = false, ariaLabel = "Pilih tang
   };
 
   return <div ref={rootRef} className="date-picker">
-    <button ref={triggerRef} type="button" className="field date-picker-trigger" aria-label={ariaLabel} aria-haspopup="dialog" aria-expanded={open} aria-controls={menuId} aria-required={required} onClick={() => open ? setOpen(false) : showPicker()}>
+    <button ref={triggerRef} type="button" className="field date-picker-trigger" aria-label={ariaLabel} aria-haspopup="dialog" aria-expanded={open} aria-controls={menuId} aria-required={required} disabled={disabled} onClick={() => open ? setOpen(false) : showPicker()}>
       <span>{value ? formatDateId(value) : "Pilih tanggal"}</span><CalendarDays size={16} aria-hidden="true" />
     </button>
     <input className="custom-select-validation" type="text" value={value} onChange={() => {}} pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" required={required} tabIndex={-1} aria-hidden="true" onInvalid={(event) => { event.preventDefault(); showPicker(); triggerRef.current?.focus(); }} />
@@ -1942,26 +1978,8 @@ function App() {
     setBusy(true);
     try {
       assertDataSynced();
-      for (const row of rows) {
-        if (!isValidIsoDate(row.tanggal)) throw new Error("Tanggal absensi tidak valid.");
-        if (data.absensi.some((item) => item.tanggal === row.tanggal
-          && recordBelongsToStudent(item, { id: row.studentId }, data.siswa))) {
-          throw new Error(`Absensi ${row.siswa} pada tanggal tersebut sudah tercatat.`);
-        }
-      }
-      for (let start = 0; start < rows.length; start += 450) {
-        const batch = writeBatch(db);
-        rows.slice(start, start + 450).forEach((row) => {
-          batch.set(doc(collection(db, "absensi")), {
-            ...row,
-            tahunPelajaran: year,
-            createdAt: serverTimestamp(),
-            createdBy: user.uid,
-            updatedAt: serverTimestamp(),
-          });
-        });
-        await batch.commit();
-      }
+      const result = await adminRequest("save-attendance-bulk", { rows, year });
+      if (result.saved !== rows.length) throw new Error("Jumlah absensi hasil penyimpanan tidak sesuai.");
       setModal(null);
       toastSuccess(`${rows.length} absensi berhasil disimpan.`, { activityType: "create", resourceType: "attendance", count: rows.length });
     } catch (error) {
@@ -3643,7 +3661,7 @@ function AttendancePage({ students, records, year, academicYears, canAdd, busy, 
           <Field label="Semester"><CustomSelect className="filter-select" value={semesterFilter} onChange={(event) => setSemesterFilter(event.target.value)} ariaLabel="Filter semester absensi" options={["Semua semester", "Semester 1", "Semester 2"]} /></Field>
           <Field label="Status kehadiran"><CustomSelect className="filter-select" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} ariaLabel="Filter status kehadiran" options={["Semua status", "Hadir", "Izin", "Sakit", "Alpa"]} /></Field>
           <Field label="Tanggal"><DatePicker ariaLabel="Filter tanggal absensi" value={dateFilter} onChange={(event) => setDateFilter(event.target.value)} /></Field>
-          <Field label="Bulan"><input className="field" type="month" value={monthFilter} onChange={(event) => setMonthFilter(event.target.value)} /></Field>
+          <Field label="Bulan"><MonthPicker value={monthFilter} onChange={(event) => setMonthFilter(event.target.value)} ariaLabel="Filter bulan absensi" /></Field>
           <Field label="Rentang mulai"><DatePicker ariaLabel="Tanggal mulai rentang absensi" value={rangeStart} onChange={(event) => setRangeStart(event.target.value)} /></Field>
           <Field label="Rentang akhir"><DatePicker ariaLabel="Tanggal akhir rentang absensi" value={rangeEnd} onChange={(event) => setRangeEnd(event.target.value)} /></Field>
           {activeFilters > 0 && <button type="button" className="button button-quiet button-small clear-student-filters" onClick={() => { setClassFilter("Semua kelas"); setSemesterFilter("Semua semester"); setStatusFilter("Semua status"); setDateFilter(""); setMonthFilter(""); setRangeStart(""); setRangeEnd(""); }}>Reset filter</button>}
@@ -5355,6 +5373,9 @@ function AttendanceModal({ record, students, classes = [], busy, onClose, onSave
   const linkedStudent = record ? resolveStudentForRecord(record, students) : null;
   const [kelas, setKelas] = useState(record?.kelas || linkedStudent?.kelas || "");
   const [tanggal, setTanggal] = useState(record?.tanggal || today);
+  const [rangeMode, setRangeMode] = useState(false);
+  const [rangeStart, setRangeStart] = useState("");
+  const [rangeEnd, setRangeEnd] = useState("");
   const [statuses, setStatuses] = useState({});
   const [status, setStatus] = useState(record?.status || "Hadir");
   const classOptions = [...new Set([
@@ -5383,20 +5404,39 @@ function AttendanceModal({ record, students, classes = [], busy, onClose, onSave
   }
   const submit = (event) => {
     event.preventDefault();
-    if (!kelas || !tanggal || !studentsInClass.length) return;
-    onBulkSave?.(studentsInClass.map((student) => ({
+    if (!kelas || !studentsInClass.length) return;
+    const dates = rangeMode
+      ? (() => {
+        if (!rangeStart || !rangeEnd || rangeEnd < rangeStart) return [];
+        const result = [];
+        const cursor = new Date(`${rangeStart}T00:00:00`);
+        const end = new Date(`${rangeEnd}T00:00:00`);
+        while (cursor <= end) {
+          result.push(`${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, "0")}-${String(cursor.getDate()).padStart(2, "0")}`);
+          cursor.setDate(cursor.getDate() + 1);
+        }
+        return result;
+      })()
+      : tanggal ? [tanggal] : [];
+    if (!dates.length) return;
+    onBulkSave?.(dates.flatMap((date) => studentsInClass.map((student) => ({
       studentId: student.id,
       siswa: student.nama,
       kelas,
-      tanggal,
+      tanggal: date,
       status: statuses[student.id] || "Hadir",
-    })));
+    }))));
   };
   return <Modal title="Catat absensi" onClose={onClose} wide>
     <form onSubmit={submit}>
       <div className="modal-body form-grid">
         <Field label="Kelas" required><CustomSelect className="field" value={kelas} onChange={(event) => setKelas(event.target.value)} required ariaLabel="Kelas absensi" placeholder="Pilih kelas" options={[{ value: "", label: "Pilih kelas", disabled: true }, ...classOptions]} /></Field>
-        <Field label="Tanggal" required><DatePicker ariaLabel="Tanggal absensi" value={tanggal} onChange={(event) => setTanggal(event.target.value)} required /></Field>
+        <Field label="Tanggal" required><DatePicker ariaLabel="Tanggal absensi" value={tanggal} onChange={(event) => setTanggal(event.target.value)} required={!rangeMode} disabled={rangeMode} /></Field>
+        <div className="span-two attendance-range-toggle"><button type="button" className={`button ${rangeMode ? "button-primary" : "button-quiet"} button-small`} onClick={() => setRangeMode((current) => !current)}><CalendarDays size={15} /> Rentang tanggal</button></div>
+        {rangeMode && <>
+          <Field label="Tanggal mulai" required><DatePicker ariaLabel="Tanggal mulai rentang absensi" value={rangeStart} onChange={(event) => setRangeStart(event.target.value)} required /></Field>
+          <Field label="Tanggal akhir" required><DatePicker ariaLabel="Tanggal akhir rentang absensi" value={rangeEnd} onChange={(event) => setRangeEnd(event.target.value)} required /></Field>
+        </>}
         {kelas && <div className="attendance-roster span-two">
           <div className="attendance-roster-heading"><b>Daftar siswa · {kelas}</b><span>{studentsInClass.length} siswa</span></div>
           {studentsInClass.map((student) => <div className="attendance-roster-row" key={student.id}>
@@ -5406,7 +5446,7 @@ function AttendanceModal({ record, students, classes = [], busy, onClose, onSave
           {!studentsInClass.length && <p className="muted">Tidak ada siswa aktif pada kelas ini.</p>}
         </div>}
       </div>
-      <footer className="modal-foot"><button type="button" className="button button-quiet" onClick={onClose}>Batal</button><button className="button button-primary" disabled={busy || !kelas || !tanggal || !studentsInClass.length}>{busy ? "Menyimpan..." : "Simpan Absensi"}</button></footer>
+      <footer className="modal-foot"><button type="button" className="button button-quiet" onClick={onClose}>Batal</button><button className="button button-primary" disabled={busy || !kelas || (!rangeMode ? !tanggal : (!rangeStart || !rangeEnd || rangeEnd < rangeStart)) || !studentsInClass.length}>{busy ? "Menyimpan..." : "Simpan Absensi"}</button></footer>
     </form>
   </Modal>;
 }

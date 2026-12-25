@@ -353,6 +353,14 @@ a { color: inherit; }
 .attendance-roster-heading { display: flex; justify-content: space-between; gap: 12px; color: #354762; }
 .attendance-roster-heading span { color: #7d899a; }
 .attendance-roster-row { display: grid; grid-template-columns: minmax(0,1fr) minmax(180px,.55fr); gap: 10px; padding: 8px; border: 1px solid #edf0f5; border-radius: 8px; background: #fafbfe; }
+.attendance-range-toggle { display: flex; }
+.month-picker { position: relative; }
+.month-picker-trigger { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.month-picker-menu { position: absolute; z-index: 70; top: calc(100% + 5px); left: 0; width: 260px; padding: 10px; border: 1px solid #dfe6f0; border-radius: 9px; background: #fff; box-shadow: 0 10px 28px rgba(28,43,70,.18); }
+.month-picker-heading { display: grid; grid-template-columns: 30px 1fr 30px; align-items: center; text-align: center; }
+.month-picker-grid { display: grid; grid-template-columns: repeat(3,1fr); gap: 5px; margin-top: 8px; }
+.month-picker-grid button { min-height: 34px; border: 0; border-radius: 6px; color: #53627a; background: #f5f7fb; }
+.month-picker-grid button.selected { color: #fff; background: #2863da; }
 .attendance-print-table { width: 100%; min-width: 0; }
 .attendance-print-document h1 { margin: 0 0 8px; text-align: center; }
 .attendance-print-document p { margin: 4px 0; }

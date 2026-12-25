@@ -590,6 +590,55 @@ async function listHomeroomUsers(actor) {
   return jsonResponse(200, { users });
 }
 
+async function saveAttendanceBulk(body, actor) {
+  if (!Array.isArray(body.rows) || !body.rows.length || body.rows.length > 1000) {
+    throw new RequestError(400, "Pilih 1 sampai 1000 catatan absensi.");
+  }
+  if (typeof body.year !== "string" || !/^\d{4}\/\d{4}$/.test(body.year)) {
+    throw new RequestError(400, "Tahun pelajaran tidak valid.");
+  }
+  const attendanceSnapshot = await actor.db.collection("absensi").get();
+  const existing = new Set(attendanceSnapshot.docs.map((item) => {
+    const data = item.data();
+    return `${data.studentId || ""}\u0000${data.tanggal || ""}`;
+  }));
+  const writes = [];
+  for (const row of body.rows) {
+    const studentId = typeof row.studentId === "string" ? row.studentId.trim() : "";
+    const tanggal = typeof row.tanggal === "string" ? row.tanggal : "";
+    const kelas = typeof row.kelas === "string" ? row.kelas.trim() : "";
+    const siswa = typeof row.siswa === "string" ? row.siswa.trim() : "";
+    const status = typeof row.status === "string" ? row.status : "";
+    if (!studentId || !/^\d{4}-\d{2}-\d{2}$/.test(tanggal)
+      || !kelas || !siswa || !["Hadir", "Izin", "Sakit", "Alpa"].includes(status)) {
+      throw new RequestError(400, "Data absensi tidak lengkap atau tidak valid.");
+    }
+    const studentSnapshot = await actor.db.collection("siswa").doc(studentId).get();
+    const student = studentSnapshot.data();
+    if (!studentSnapshot.exists || student?.nama !== siswa || student?.kelas !== kelas) {
+      throw new RequestError(400, "Siswa dan kelas absensi tidak cocok.");
+    }
+    const key = `${studentId}\u0000${tanggal}`;
+    if (existing.has(key)) throw new RequestError(409, `Absensi ${siswa} pada ${tanggal} sudah tercatat.`);
+    existing.add(key);
+    writes.push(createDocumentSetWrite(actor.db.collection("absensi").doc(randomUUID()), {
+      studentId,
+      siswa,
+      kelas,
+      tanggal,
+      status,
+      tahunPelajaran: body.year,
+      createdAt: FieldValue.serverTimestamp(),
+      createdBy: actor.uid,
+      updatedAt: FieldValue.serverTimestamp(),
+    }));
+  }
+  for (let start = 0; start < writes.length; start += 450) {
+    await actor.db.commit(writes.slice(start, start + 450));
+  }
+  return jsonResponse(201, { saved: writes.length });
+}
+
 async function ensureAnotherActiveAdmin(actor, uid) {
   const profiles = await actor.db.collection("users").get();
   if (!profiles.docs.some((item) => item.id !== uid
@@ -1168,10 +1217,11 @@ export default async function adminHandler(request) {
 
   try {
     const body = await readBody(request);
-    if (["list-subjects", "save-subject", "get-school-identity", "update-own-profile", "check-student-nis", "record-activity", "list-homeroom-users"].includes(body?.action)) {
+    if (["list-subjects", "save-subject", "get-school-identity", "update-own-profile", "check-student-nis", "record-activity", "list-homeroom-users", "save-attendance-bulk"].includes(body?.action)) {
       const actor = await requireStaff(request);
       if (body.action === "list-subjects") return await listSubjects(actor);
       if (body.action === "list-homeroom-users") return await listHomeroomUsers(actor);
+      if (body.action === "save-attendance-bulk") return await saveAttendanceBulk(body, actor);
       if (body.action === "get-school-identity") return await getSchoolIdentity(actor);
       if (body.action === "update-own-profile") return await updateOwnProfile(body, actor);
       if (body.action === "check-student-nis") return await checkStudentNis(body, actor);
