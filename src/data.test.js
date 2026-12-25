@@ -5,7 +5,7 @@ import { STUDENT_TEMPLATE_FIELDS } from "./student-fields.js";
 import {
   academicYearForDate, aggregateGradesByStudentSubject, attendanceSemesterForDate, average, buildDailyAttendanceSummary, buildEnrollmentBackfill, buildGradeCoverageSummary, buildStudentReports, compareClassThenName, createStudentResolver, filterAttendanceByYear, filterByYear, formatDateId, getCalendarDays, getClassesForYear, getDashboardSubjectLabel, getNextClassName, getStudentProfileValidationError, getStudentPhotoRecords, getSubjectsForClassLevel, groupStudentSemesterPhotos, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput,
   getActiveTeacherNames, getAvailableYears, getClassGradeLevels, getStudentRecordsToRename, getStudentsForAcademicYear, isStudentInFinalGrade, parseScoreInput, planStudentRollover, recordBelongsToStudent, resolveStudentForRecord, semesterDraftScore, semesterPrimaryRecord,
-  semesterSubjectAverage, sanitizeNumericInput, reconcileImportedStudentClasses, getStudentGradeHistory, excludeTransferredExitedAndAlumniPhotos,
+  semesterSubjectAverage, sanitizeNumericInput, reconcileImportedStudentClasses, getStudentGradeHistory, getStudentSemesterExamGrades, excludeTransferredExitedAndAlumniPhotos,
 } from "./data.js";
 
 test("Firestore student completeness checks every profile template field", () => {
@@ -48,6 +48,21 @@ test("groups full grade history across years without merging ambiguous names", (
     ["2025/2026", "Semester 1", ["current"]],
     ["2024/2025", "Semester 2", ["old"]],
   ]);
+});
+
+test("selects only populated semester-one exam grades for the requested student and year", () => {
+  const student = { id: "s1", nama: "Siswa Satu" };
+  const grades = [
+    { id: "math", studentId: "s1", mata_pelajaran: "Matematika", jenis_nilai: "Ujian Semester", nilai: 87.5, semester: "Semester 1 (2026/2027)", tahunPelajaran: "2026/2027" },
+    { id: "legacy", studentId: "s1", mata_pelajaran: "Bahasa Indonesia", nilai: 90, semester: "Semester 1 (2026/2027)", tahunPelajaran: "2026/2027" },
+    { id: "task", studentId: "s1", mata_pelajaran: "IPA", jenis_nilai: "Tugas", nilai: 95, semester: "Semester 1 (2026/2027)", tahunPelajaran: "2026/2027" },
+    { id: "empty", studentId: "s1", mata_pelajaran: "IPS", jenis_nilai: "Ujian Semester", nilai: "", semester: "Semester 1 (2026/2027)", tahunPelajaran: "2026/2027" },
+    { id: "semester-two", studentId: "s1", mata_pelajaran: "PPKn", jenis_nilai: "Ujian Semester", nilai: 84, semester: "Semester 2 (2026/2027)", tahunPelajaran: "2026/2027" },
+    { id: "old-year", studentId: "s1", mata_pelajaran: "Seni", jenis_nilai: "Ujian Semester", nilai: 91, semester: "Semester 1 (2025/2026)", tahunPelajaran: "2025/2026" },
+    { id: "other-student", studentId: "s2", mata_pelajaran: "Olahraga", jenis_nilai: "Ujian Semester", nilai: 99, semester: "Semester 1 (2026/2027)", tahunPelajaran: "2026/2027" },
+  ];
+
+  assert.deepEqual(getStudentSemesterExamGrades(student, grades, [student, { id: "s2", nama: "Siswa Dua" }], "2026/2027").map(({ id }) => id), ["legacy", "math"]);
 });
 
 test("maps school education levels to valid class grade options", () => {

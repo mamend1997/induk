@@ -609,6 +609,15 @@ export function getStudentGradeHistory(record, grades, students) {
     }));
 }
 
+export function getStudentSemesterExamGrades(record, grades, students, year, semester = "Semester 1") {
+  const historyGroup = getStudentGradeHistory(record, grades, students)
+    .find((group) => group.tahunPelajaran === year && group.semester === semester);
+  return (historyGroup?.records || []).filter((grade) => (
+    (!grade.jenis_nilai || String(grade.jenis_nilai).trim().toLocaleLowerCase("id-ID") === "ujian semester")
+    && Boolean(String(grade.mata_pelajaran || "").trim())
+  ));
+}
+
 export function getStudentPhotoRecords(record, photos, students) {
   const sourceId = record?.sourceStudentId || record?.id || "";
   const matchingNis = record?.nis ? students.filter((student) => student.nis === record.nis) : [];

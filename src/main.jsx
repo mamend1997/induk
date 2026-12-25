@@ -30,7 +30,7 @@ import {
   academicYearForDate, aggregateGradesByStudentSubject, attendanceSemesterForDate, average, buildDailyAttendanceSummary, buildGradeCoverageSummary, buildStudentReports, compareClassThenName, createStudentResolver, filterAttendanceByYear, filterByYear, getCalendarDays,
   getClassesForYear, getDashboardSubjectLabel, getStudentProfileValidationError, getSubjectsForClassLevel, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isStudentInFinalGrade, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput, parseScoreInput, planStudentRollover, reconcileImportedStudentClasses,
   getActiveTeacherNames, getAvailableYears, getClassGradeLevels, getStudentPhotoRecords, getStudentRecordsToRename, getStudentsForAcademicYear, recordBelongsToStudent, resolveStudentForRecord, formatDateId, SCHOOL_EDUCATION_LEVELS, semesterDraftScore,
-  semesterPrimaryRecord, semesterSubjectAverage, getStudentGradeHistory, excludeTransferredExitedAndAlumniPhotos,
+  semesterPrimaryRecord, semesterSubjectAverage, getStudentGradeHistory, getStudentSemesterExamGrades, excludeTransferredExitedAndAlumniPhotos,
 } from "./data";
 import "./styles.css";
 
@@ -2450,7 +2450,7 @@ function App() {
       {tab === "alumni" && <AlumniPage alumni={displayData.alumni} busy={busy} isAdmin={isAdmin} onAdd={() => setModal({ type: "alumni", record: null })} onEdit={(record) => setModal({ type: "alumni", record })} onPreview={previewAlumni} onReactivate={(record) => setModal({ type: "confirm-reactivate-alumni", record })} onDelete={(record) => openDelete("alumni", record, record.nama)} onDeleteMany={(ids) => removeRecords("alumni", ids, "alumni")} />}
       {tab === "tahun" && <AcademicYearsPage years={availableYears} registeredYears={academicYears} activeYear={activeYear} onAdd={openAcademicYear} onEdit={(record) => setModal({ type: "academic-year", record })} onDelete={(record) => setModal({ type: "delete-academic-year", record })} isAdmin={isAdmin} busy={busy} />}
       {tab === "absensi" && <AttendancePage students={displayData.siswa} records={displayData.absensi} year={year} academicYears={academicYears} canAdd={year === activeYear} busy={busy} onAdd={() => openAttendance()} onPreview={previewAttendance} onEdit={openAttendance} onDelete={(record) => openDelete("absensi", record, `absensi ${record.siswa || "siswa"} tanggal ${record.tanggal || "—"}`)} onDeleteMany={(ids) => removeRecords("absensi", ids, "catatan absensi")} isAdmin={isAdmin} />}
-      {tab === "buku" && <BookPage students={yearStudents} selected={yearStudents.find((item) => item.id === selectedId) || yearStudents[0] || null} setSelectedId={setSelectedId} grades={yearGrades} photos={yearPhotos} year={year} schoolIdentity={schoolIdentity} onEdit={openStudent} />}
+      {tab === "buku" && <BookPage students={yearStudents} selected={yearStudents.find((item) => item.id === selectedId) || yearStudents[0] || null} setSelectedId={setSelectedId} grades={yearGrades} photos={yearPhotos} classes={yearClasses} year={year} schoolIdentity={schoolIdentity} onEdit={openStudent} />}
       {tab === "nilai" && <GradesPage students={displayData.siswa} grades={yearGrades} year={year} busy={busy} onAdd={() => openGrade()} onSubjects={openSubjects} onPreview={previewGrade} onEdit={openGrade} onDelete={(record) => openDelete("nilai", record, `${record.mata_pelajaran} · ${resolveStudentForRecord(record, displayData.siswa)?.nama || record.siswa || "siswa"}`)} onDeleteMany={removeGrades} isAdmin={isAdmin} />}
       {tab === "foto" && <PhotosPage students={displayData.siswa} alumni={displayData.alumni} photos={yearPhotos} year={year} onManageStudents={() => setTab("siswa")} onDelete={(record) => openDelete("foto", record, `foto ${resolveStudentForRecord(record, displayData.siswa)?.nama || record.siswa || "siswa"}`)} isAdmin={isAdmin} />}
       {tab === "laporan" && <ReportsPage students={reportStudents} subjects={yearSubjectNames} grades={yearGrades} year={year} onExport={async () => {
@@ -2486,7 +2486,7 @@ function App() {
     {profileEditOpen && <ProfileEditModal profile={profile} email={user.email || ""} busy={busy} onClose={() => setProfileEditOpen(false)} onSave={saveOwnProfile} />}
     {logoutConfirmOpen && <ConfirmModal title="Keluar dari akun?" text="Anda yakin ingin keluar? Anda dapat masuk kembali dengan akun ini kapan saja." onCancel={() => setLogoutConfirmOpen(false)} onConfirm={logout} busy={logoutBusy} confirmLabel="Keluar" />}
     {modal?.type === "student" && <StudentModal record={modal.record} photos={modal.record ? getStudentPhotoRecords(modal.record, yearPhotos, displayData.siswa) : []} year={year} classes={classes} isAdmin={isAdmin} focusPhoto={modal.focusPhoto} busy={busy} onClose={() => setModal(null)} onSave={(values, photos, removedPhotoIds, replacementPhotos) => saveRecord("siswa", modal.record?.id, values, photos, removedPhotoIds, replacementPhotos)} />}
-    {modal?.type === "student-preview" && <StudentPreviewModal title={modal.alumniPreview ? "Pratinjau data alumni" : "Pratinjau data siswa"} record={modal.record} photos={getStudentPhotoRecords(modal.record, displayData.foto, displayData.siswa)} grades={displayData.nilai} students={displayData.siswa} events={data.riwayat_siswa.filter((item) => item.studentId === (modal.record.sourceStudentId || modal.record.id)).sort((left, right) => Number(right.createdAt?.seconds || 0) - Number(left.createdAt?.seconds || 0))} year={year} schoolIdentity={schoolIdentity} onClose={() => setModal(null)} />}
+    {modal?.type === "student-preview" && <StudentPreviewModal title={modal.alumniPreview ? "Pratinjau data alumni" : "Pratinjau data siswa"} record={modal.record} photos={getStudentPhotoRecords(modal.record, displayData.foto, displayData.siswa)} grades={displayData.nilai} students={displayData.siswa} classes={yearClasses} events={data.riwayat_siswa.filter((item) => item.studentId === (modal.record.sourceStudentId || modal.record.id)).sort((left, right) => Number(right.createdAt?.seconds || 0) - Number(left.createdAt?.seconds || 0))} year={year} schoolIdentity={schoolIdentity} onClose={() => setModal(null)} />}
     {modal?.type === "alumni" && <AlumniModal key={modal.record?.id || "new-alumni"} record={modal.record} busy={busy} onClose={() => setModal(null)} onSave={(values) => saveRecord("alumni", modal.record?.id, values)} />}
     {modal?.type === "graduate" && <GraduateStudentModal student={modal.record} year={activeYear} busy={busy} onClose={() => setModal(null)} onSave={() => graduateStudent(modal.record)} />}
     {modal?.type === "transfer" && <TransferStudentModal student={modal.record} busy={busy} onClose={() => setModal(null)} onSave={(values) => saveStudentTransfer(modal.record, values)} />}
@@ -2598,6 +2598,13 @@ function Dashboard({ data, subjects, yearStudents, academicYears, year, classCou
     const calculated = availableScores.length ? average(availableScores) : undefined;
     return { semester, records, scores, average: calculated };
   });
+  const subjectHeadingMetrics = subjectNames.map((subject) => {
+    const label = subjectDisplayName(subject);
+    const width = Math.min(180, Math.max(66, Math.ceil(label.length * 6.4 + 16)));
+    const fontSize = Math.max(8, Math.min(11, (width - 12) / Math.max(label.length * .56, 1)));
+    return { subject, label, width, fontSize };
+  });
+  const semesterTableMinWidth = 86 + 88 + subjectHeadingMetrics.reduce((total, item) => total + item.width, 0);
   const chartSubjects = subjectNames.map((subject) => ({
     subject,
     first: semesterSubjectAverage(selectedGrades, subject, "Semester 1"),
@@ -2714,7 +2721,7 @@ function Dashboard({ data, subjects, yearStudents, academicYears, year, classCou
     <section className="dashboard-lower">
       <article className="panel semester-table-panel">
         <PanelHeading icon={ClipboardList} title="Data Nilai per Semester" trailing={<button className="text-link" onClick={() => onTab("nilai")}>Kelola Nilai <ArrowRight size={13} /></button>} />
-        <div className="table-scroll"><table className="data-table semester-data-table" style={{ minWidth: `${Math.max(530, 146 + subjectNames.length * 64)}px` }}><thead><tr><th>Semester</th>{subjectNames.map((subject) => <th className="subject-heading" key={subject} title={subject} aria-label={subject}><span className="subject-heading-label">{subjectDisplayName(subject)}</span></th>)}<th>Rata-Rata</th></tr></thead><tbody>{semesterData.map((item) => <tr key={item.semester}><td className="term-cell">{item.semester}<small>({year})</small></td>{item.scores.map((score, index) => <td key={subjectNames[index]}>{score === undefined ? "—" : formatScore(score)}</td>)}<td><span className="score-pill">{item.average === undefined ? "—" : formatScore(item.average)}</span></td></tr>)}</tbody></table></div>
+        <div className="table-scroll semester-data-scroll" role="region" aria-label="Tabel nilai per semester" tabIndex="0"><table className="data-table semester-data-table" style={{ minWidth: `${semesterTableMinWidth}px` }}><thead><tr><th style={{ width: 86 }}>Semester</th>{subjectHeadingMetrics.map(({ subject, label, width, fontSize }) => <th className="subject-heading" key={subject} title={subject} aria-label={subject} style={{ width }}><span className="subject-heading-label" style={{ fontSize: `${fontSize.toFixed(1)}px` }}>{label}</span></th>)}<th style={{ width: 88 }}>Rata-Rata</th></tr></thead><tbody>{semesterData.map((item) => <tr key={item.semester}><td className="term-cell">{item.semester}</td>{item.scores.map((score, index) => <td key={subjectNames[index]}>{score === undefined ? "—" : formatScore(score)}</td>)}<td><span className="score-pill">{item.average === undefined ? "—" : formatScore(item.average)}</span></td></tr>)}</tbody></table></div>
       </article>
       <article className="panel performance-panel">
         <PanelHeading icon={BarChart3} title="Grafik Prestasi" trailing={<CustomSelect className="small-select chart-range-select" value={chartRange} onChange={(event) => setChartRange(event.target.value)} ariaLabel="Filter semester" options={["2 Semester Terakhir", "Semester 1", "Semester 2"]} />} />
@@ -3480,7 +3487,7 @@ function AttendancePrintDocument({ records, students, year, filters }) {
   </article>;
 }
 
-function BookPage({ students, selected, setSelectedId, grades, photos, year, schoolIdentity, onEdit }) {
+function BookPage({ students, selected, setSelectedId, grades, photos, classes, year, schoolIdentity, onEdit }) {
   const [query, setQuery] = useState("");
   const [selectedDetail, setSelectedDetail] = useState(selected?.id || "");
   const list = students.filter((item) => `${item.nama} ${item.nis}`.toLowerCase().includes(query.toLowerCase()))
@@ -3506,7 +3513,7 @@ function BookPage({ students, selected, setSelectedId, grades, photos, year, sch
         <article className="panel"><PanelHeading title="Arsip Foto Semester" /><div className="archive-photo-grid">{recordPhotos.map((item) => <PhotoAnchor key={item.id} photo={item} className="archive-photo"><PhotoImage photo={item} alt={`Foto ${record.nama}`} /><b>{displaySemester(item.semester)}</b><small>{item.tahunPelajaran || "Tahun pelajaran"}</small></PhotoAnchor>)}</div>{!recordPhotos.length && <div className="empty-inline">Belum ada foto tersimpan untuk periode ini.</div>}</article>
       </div> : <div className="panel empty-book"><EmptyState text={`Belum ada data siswa untuk tahun pelajaran ${year}.`} /></div>}
     </div>
-    {record && createPortal(<StudentBookPrintDocument record={record} year={year} schoolIdentity={schoolIdentity} sections={printSections} />, document.body)}
+    {record && createPortal(<StudentBookPrintDocument record={record} year={year} schoolIdentity={schoolIdentity} sections={printSections} grades={recordGrades} students={students} classes={classes} />, document.body)}
   </>;
 }
 
@@ -3540,7 +3547,12 @@ function createStudentBookPrintSections(record) {
   return { optionalGroups, printSections };
 }
 
-function StudentBookPrintDocument({ record, year, schoolIdentity, sections }) {
+function StudentBookPrintDocument({ record, year, schoolIdentity, sections, grades = [], students = [], classes = [] }) {
+  const examGrades = getStudentSemesterExamGrades(record, grades, students, year);
+  const totalScore = examGrades.reduce((total, grade) => total + Number(grade.nilai), 0);
+  const averageScore = examGrades.length ? totalScore / examGrades.length : 0;
+  const normalizedClassName = String(record.kelas || "").trim().toLocaleLowerCase("id-ID");
+  const homeroomTeacher = classes.find((item) => String(item.nama || "").trim().toLocaleLowerCase("id-ID") === normalizedClassName)?.waliKelas || "";
   return <article className="book-print-document">
     <h1 className="book-print-title">DATA LEMBAR BUKU INDUK SISWA</h1>
     <div className="book-print-heading-fields">
@@ -3555,6 +3567,24 @@ function StudentBookPrintDocument({ record, year, schoolIdentity, sections }) {
       <h2>{section.title}</h2>
       <div>{section.fields.map((field) => <BookPrintField key={field.key || field.label} label={field.label} value={field.value} />)}</div>
     </section>)}
+    {examGrades.length > 0 && <section className="book-print-exam-section">
+      <h2>Nilai Ujian Tahun Pelajaran {year}</h2>
+      <h3>Semester 1</h3>
+      <table className="book-print-exam-table">
+        <thead><tr><th>No</th><th>Nama Mapel</th><th>Nilai</th></tr></thead>
+        <tbody>{examGrades.map((grade, index) => <tr key={grade.id || `${grade.mata_pelajaran}-${index}`}>
+          <td>{index + 1}</td><td>{String(grade.mata_pelajaran || "").trim()}</td><td>{formatScore(grade.nilai)}</td>
+        </tr>)}</tbody>
+        <tfoot>
+          <tr><th colSpan="2">Total Nilai</th><th>{formatScore(totalScore)}</th></tr>
+          <tr><th colSpan="2">Nilai Rata-Rata</th><th>{formatScore(averageScore)}</th></tr>
+        </tfoot>
+      </table>
+      <div className="book-print-signatures">
+        <div><span>Wali Kelas</span><b>{homeroomTeacher}</b></div>
+        <div><span>Kepala Sekolah</span><b>{schoolIdentity.namaKepalaSekolah || ""}</b></div>
+      </div>
+    </section>}
   </article>;
 }
 
@@ -4167,7 +4197,7 @@ async function prepareSmallImageData(file) {
   });
 }
 
-function StudentPreviewModal({ title = "Pratinjau data siswa", record, photos = [], grades = [], students = [], events, year, schoolIdentity, onClose }) {
+function StudentPreviewModal({ title = "Pratinjau data siswa", record, photos = [], grades = [], students = [], classes = [], events, year, schoolIdentity, onClose }) {
   const { printSections } = createStudentBookPrintSections(record);
   const gradeHistory = getStudentGradeHistory(record, grades, students);
   const [gradeHistoryOpen, setGradeHistoryOpen] = useState(false);
@@ -4241,7 +4271,7 @@ function StudentPreviewModal({ title = "Pratinjau data siswa", record, photos = 
       </section>
     </div>
     <footer className="modal-foot"><button type="button" className="button button-quiet" onClick={onClose}>Tutup</button><button type="button" className="button button-primary" onClick={() => window.print()}><Printer size={16} /> Cetak / Simpan PDF</button></footer>
-    {createPortal(<StudentBookPrintDocument record={record} year={year} schoolIdentity={schoolIdentity} sections={printSections} />, document.body)}
+    {createPortal(<StudentBookPrintDocument record={record} year={year} schoolIdentity={schoolIdentity} sections={printSections} grades={grades} students={students} classes={classes} />, document.body)}
   </Modal>;
 }
 

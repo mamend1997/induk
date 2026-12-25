@@ -357,6 +357,16 @@ a { color: inherit; }
 .book-print-field > div { min-height: 18px; overflow-wrap: anywhere; border-bottom: 1px solid #222; white-space: pre-wrap; }
 .book-print-section { margin-top: 16px; color: #111; }
 .book-print-section h2 { margin: 0 0 4px; font-size: 11pt; break-after: avoid; }
+.book-print-exam-section { margin-top: 16px; color: #111; break-inside: avoid; }
+.book-print-exam-section h2 { margin: 0 0 4px; font-size: 11pt; }
+.book-print-exam-section h3 { margin: 0 0 7px; font-size: 10pt; }
+.book-print-exam-table { width: 100%; border-collapse: collapse; }
+.book-print-exam-table th, .book-print-exam-table td { padding: 5px 7px; border: 1px solid #222; text-align: left; }
+.book-print-exam-table th:first-child, .book-print-exam-table td:first-child { width: 52px; text-align: center; }
+.book-print-exam-table th:last-child, .book-print-exam-table td:last-child { width: 100px; text-align: right; }
+.book-print-signatures { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 28px; margin-top: 18px; text-align: center; break-inside: avoid; }
+.book-print-signatures > div { display: flex; flex-direction: column; align-items: center; min-height: 80px; }
+.book-print-signatures b { min-width: 140px; margin-top: 48px; }
 .archive-photo-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 9px; margin-top: 8px; }
 .archive-photo { display: block; overflow: hidden; border: 1px solid #edf0f5; border-radius: 8px; color: #44536a; text-decoration: none; }
 .archive-photo img { width: 100%; height: 80px; display: block; object-fit: cover; background: #f1f4f8; }
@@ -854,15 +864,18 @@ body { font-variant-numeric: tabular-nums; }
 .dashboard-lower { grid-template-columns: 1.45fr 1fr; gap: 8px; }
 .dashboard-lower > .panel { min-width: 0; min-height: 171px; height: 171px; padding: 10px 11px; }
 .dashboard-lower .panel-heading { min-height: 22px; margin-bottom: 5px; }
-.semester-data-table { table-layout: fixed; min-width: 445px; }
-.semester-data-table th { padding: 6px 4px; color: #243754; background: #f0f4fa; font-size: 12px; }
-.semester-data-table th:first-child { width: 74px; border-radius: 5px 0 0 5px; }
-.semester-data-table th.subject-heading { width: 64px; padding: 6px 3px; text-align: center; vertical-align: bottom; white-space: normal; }
-.semester-data-table .subject-heading-label { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; white-space: normal; }
-.semester-data-table th:last-child { width: 72px; border-radius: 0 5px 5px 0; }
+.semester-data-scroll { max-width: 100%; overflow-x: auto; overflow-y: hidden; padding-bottom: 4px; scrollbar-color: #9aa8bd #edf1f7; scrollbar-width: thin; }
+.semester-data-scroll::-webkit-scrollbar { height: 7px; }
+.semester-data-scroll::-webkit-scrollbar-track { border-radius: 8px; background: #edf1f7; }
+.semester-data-scroll::-webkit-scrollbar-thumb { border-radius: 8px; background: #9aa8bd; }
+.semester-data-table { table-layout: fixed; }
+.semester-data-table th { padding: 6px 4px; color: #243754; background: #f0f4fa; }
+.semester-data-table th:first-child { border-radius: 5px 0 0 5px; }
+.semester-data-table th.subject-heading { padding: 6px 3px; text-align: center; white-space: nowrap; }
+.semester-data-table .subject-heading-label { display: block; white-space: nowrap; }
+.semester-data-table th:last-child { border-radius: 0 5px 5px 0; }
 .semester-data-table td { padding: 6px 4px; color: #20334f; font-size: 12px; font-variant-numeric: tabular-nums; }
-.semester-data-table .term-cell { white-space: normal; font-size: 12px; line-height: 1.3; }
-.term-cell small { display: block; color: #53627a; font-size: max(var(--text-min), calc(7px * var(--text-scale))); font-weight: 500; }
+.semester-data-table .term-cell { white-space: nowrap; font-size: 12px; line-height: 1.3; }
 .semester-data-table .score-pill { min-width: 46px; padding: 4px 5px; border-radius: 10px; font-size: 12px; font-variant-numeric: tabular-nums; }
 .semester-data-table .row-actions { gap: 0; }
 .semester-data-table .row-icon { width: 15px; height: 19px; padding: 0; }
@@ -991,7 +1004,6 @@ body { font-variant-numeric: tabular-nums; }
   .dashboard-lower { grid-template-columns: 1fr; gap: 7px; }
   .dashboard-lower > .panel { min-height: 170px; height: auto; padding: 9px; }
   .table-scroll { overflow-x: auto; }
-  .semester-data-table { min-width: 530px; }
   .chart-area { height: 139px; }
   .chart-canvas { height: 117px; }
   .bar-chart { height: 105px; }
@@ -1070,8 +1082,8 @@ small, .eyebrow, .field-help, .result-count, .topbar .year-picker > span { font-
 }
 .data-table td, .data-table td :not(svg) { font-size: var(--font-table-body); }
 .data-table .status-tag, .data-table .class-tag, .data-table .score-pill { font-size: var(--font-meta); line-height: 1.35; }
-.semester-data-table th { font-size: var(--font-table-header); }
-.semester-data-table td, .semester-data-table .term-cell { font-size: var(--font-table-body); line-height: 1.45; }
+.semester-data-table th { font-size: 10px; line-height: 1.2; }
+.semester-data-table td, .semester-data-table .term-cell { font-size: 11px; line-height: 1.3; }
 
 @media (max-width: 760px) {
   .top-brand > div b { font-size: 1.125rem; }
