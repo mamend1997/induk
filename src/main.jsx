@@ -17,7 +17,7 @@ import {
   Album, ArrowDownToLine, ArrowRight, ArrowLeftRight, BarChart3, BookOpen, Building2, CalendarDays, Check,
   CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, ClipboardList, Eye, EyeOff, Filter, GraduationCap,
   ImagePlus, Info, LayoutDashboard, LogOut, Menu, Pencil, Plus, RotateCcw, Save, Search, Settings,
-  Trash2, Upload, UserCog, UserRound, Users, X,
+  Printer, Trash2, Upload, UserCog, UserRound, Users, X,
 } from "lucide-react";
 import { auth, db, isFirebaseConfigured, storage } from "./firebase";
 import { photoStorageRequest, uploadPhotoToR2 } from "./photo-storage";
@@ -1506,6 +1506,23 @@ function App() {
       return false;
     } finally { setBusy(false); }
   };
+  const removeGrades = async (gradeIds) => {
+    if (preventDemoMutation()) return false;
+    if (!gradeIds.length || gradeIds.length > 200) {
+      toastMessage("Pilih antara 1 sampai 200 nilai untuk dihapus sekaligus.");
+      return false;
+    }
+    setBusy(true);
+    try {
+      assertDataSynced();
+      const { moved } = await adminRequest("trash-records", { collectionName: "nilai", recordIds: gradeIds });
+      toastMessage(`${moved} nilai dipindahkan ke kotak sampah.`);
+      return true;
+    } catch (error) {
+      toastMessage(getError(error));
+      return false;
+    } finally { setBusy(false); }
+  };
 
   const saveStudentTransfer = async (student, values) => {
     if (preventDemoMutation()) return false;
@@ -1699,8 +1716,8 @@ function App() {
       {tab === "alumni" && <AlumniPage alumni={displayData.alumni} busy={busy} onAdd={() => setModal({ type: "alumni", record: null })} onEdit={(record) => setModal({ type: "alumni", record })} />}
       {tab === "tahun" && <AcademicYearsPage years={availableYears} registeredYears={academicYears} activeYear={activeYear} onAdd={openAcademicYear} onEdit={(record) => setModal({ type: "academic-year", record })} onActivate={activateAcademicYear} busy={busy} />}
       {tab === "absensi" && <AttendancePage students={displayData.siswa} records={displayData.absensi} onAdd={() => openAttendance()} onPreview={previewAttendance} onEdit={openAttendance} onDelete={(record) => openDelete("absensi", record, `absensi ${record.siswa || "siswa"} tanggal ${record.tanggal || "—"}`)} isAdmin={isAdmin} />}
-      {tab === "buku" && <BookPage students={activeStudents} selected={activeStudent} setSelectedId={setSelectedId} grades={yearGrades} photos={yearPhotos} onEdit={openStudent} />}
-      {tab === "nilai" && <GradesPage students={displayData.siswa} grades={yearGrades} year={year} onAdd={() => openGrade()} onSubjects={openSubjects} onPreview={previewGrade} onEdit={openGrade} onDelete={(record) => openDelete("nilai", record, `${record.mata_pelajaran} · ${resolveStudentForRecord(record, displayData.siswa)?.nama || record.siswa || "siswa"}`)} isAdmin={isAdmin} />}
+      {tab === "buku" && <BookPage students={activeStudents} selected={activeStudent} setSelectedId={setSelectedId} grades={yearGrades} photos={yearPhotos} year={year} schoolIdentity={schoolIdentity} onEdit={openStudent} />}
+      {tab === "nilai" && <GradesPage students={displayData.siswa} grades={yearGrades} year={year} busy={busy} onAdd={() => openGrade()} onSubjects={openSubjects} onPreview={previewGrade} onEdit={openGrade} onDelete={(record) => openDelete("nilai", record, `${record.mata_pelajaran} · ${resolveStudentForRecord(record, displayData.siswa)?.nama || record.siswa || "siswa"}`)} onDeleteMany={removeGrades} isAdmin={isAdmin} />}
       {tab === "foto" && <PhotosPage students={displayData.siswa} photos={yearPhotos} onManageStudents={() => setTab("siswa")} onDelete={(record) => openDelete("foto", record, `foto ${resolveStudentForRecord(record, displayData.siswa)?.nama || record.siswa || "siswa"}`)} isAdmin={isAdmin} />}
       {tab === "laporan" && <ReportsPage students={activeStudents} subjects={subjectNames} grades={yearGrades} year={year} onExport={async () => {
         const rows = [["No", "NIS", "Nama Siswa", "Kelas", "Jumlah Nilai", "Rata-rata", "Keterangan"]];
@@ -1909,7 +1926,13 @@ function Kpi({ icon: Icon, label, value, hint, tone }) {
 function PanelHeading({ title, subtitle, trailing, icon: Icon }) {
   return <div className="panel-heading"><div className="panel-title">{Icon && <Icon size={16} strokeWidth={2.2} />}<div><h3>{title}</h3>{subtitle && <span>{subtitle}</span>}</div></div>{trailing}</div>;
 }
-function Detail({ label, value }) { return <div className="detail-item"><span>{label}</span><b>{value || "—"}</b></div>; }
+function Detail({ label, value }) {
+  const empty = value === null || value === undefined || value === "";
+  return <div className="detail-item"><span>{label}</span><b>{empty ? "—" : value}</b></div>;
+}
+function BookPrintField({ label, value }) {
+  return <div className="book-print-field"><span>{label}</span><b>:</b><div>{value === null || value === undefined ? "" : value}</div></div>;
+}
 function EmptyState({ text, action, onClick }) {
   return <div className="empty-state"><div className="empty-icon"><Album size={19} /></div><span>{text}</span>{action && <button onClick={onClick}>{action}</button>}</div>;
 }
@@ -2263,7 +2286,7 @@ function AttendancePage({ students, records, onAdd, onPreview, onEdit, onDelete,
     </>;
 }
 
-function BookPage({ students, selected, setSelectedId, grades, photos, onEdit }) {
+function BookPage({ students, selected, setSelectedId, grades, photos, year, schoolIdentity, onEdit }) {
   const [query, setQuery] = useState("");
   const [selectedDetail, setSelectedDetail] = useState(selected?.id || "");
   const list = students.filter((item) => `${item.nama} ${item.nis}`.toLowerCase().includes(query.toLowerCase()));
@@ -2271,24 +2294,116 @@ function BookPage({ students, selected, setSelectedId, grades, photos, onEdit })
   useEffect(() => { if (!selectedDetail && selected) setSelectedDetail(selected.id); }, [selected, selectedDetail]);
   const recordGrades = grades.filter((item) => recordBelongsToStudent(item, record, students));
   const recordPhotos = photos.filter((item) => recordBelongsToStudent(item, record, students));
-  return <><PageTitle eyebrow="ARSIP AKADEMIK" title="Buku Induk Siswa" description="Ringkasan riwayat identitas, nilai, dan dokumentasi siswa." />
+  const optionalGroups = OPTIONAL_STUDENT_FIELD_GROUPS.map((group) => ({
+    ...group,
+    fields: group.fields.map((field) => ({
+      ...field,
+      value: field.key === "tanggal_lahir" && record?.[field.key]
+        ? formatDateId(record[field.key])
+        : record?.[field.key],
+    })),
+  }));
+  const personalFields = record ? [
+    { label: "NIS", value: record.nis },
+    { label: "Nama lengkap", value: record.nama },
+    { label: "Kelas", value: record.kelas },
+    { label: "Jenis kelamin", value: record.jenis_kelamin },
+    { label: "Tempat lahir", value: record.tempat_lahir },
+    { label: "Tanggal lahir", value: record.tanggal_lahir ? formatDateId(record.tanggal_lahir) : "" },
+    { label: "Status data", value: record.status_data || (isStudentComplete(record) ? "Lengkap" : "Belum Lengkap") },
+    ...optionalGroups[0].fields.map(({ key, label, value }) => ({ key, label, value })),
+  ] : [];
+  const printSections = record ? [
+    { title: "A. KETERANGAN PRIBADI", fields: personalFields },
+    ...optionalGroups.slice(1).map((group, index) => ({
+      title: `${String.fromCharCode(66 + index)}. ${group.title.toLocaleUpperCase("id")}`,
+      fields: group.fields,
+    })),
+  ] : [];
+  return <>
+    <PageTitle eyebrow="ARSIP AKADEMIK" title="Buku Induk Siswa" description="Ringkasan riwayat identitas, nilai, dan dokumentasi siswa."
+      action={record && <button type="button" className="button button-primary" onClick={() => window.print()}><Printer size={16} /> Cetak / Simpan PDF</button>} />
     <div className="book-layout"><aside className="panel student-list-panel"><div className="search-field"><Search size={15} /><input placeholder="Cari siswa..." value={query} onChange={(event) => setQuery(event.target.value)} /></div><div className="student-list">{list.map((item) => <button key={item.id} className={`student-list-item ${record?.id === item.id ? "selected" : ""}`} onClick={() => { setSelectedDetail(item.id); setSelectedId(item.id); }}><div className="avatar">{item.nama?.slice(0, 1)}</div><span><b>{item.nama}</b><small>NIS {item.nis || "—"} · {item.kelas}</small></span><ChevronRight size={15} /></button>)}</div></aside>
-      {record ? <div className="book-record"><article className="panel book-profile"><div className="book-profile-head"><div className="profile-photo">{record.fotoProfil ? <img src={record.fotoProfil} alt="" /> : <UserRound size={31} />}</div><div><h2>{record.nama}</h2><span className="muted">NIS {record.nis || "—"} · Kelas {record.kelas || "—"}</span></div><button className="button button-quiet button-small edit-book" onClick={() => onEdit(record)}><Pencil size={14} /> Edit Profil</button></div><div className="detail-grid"><Detail label="Jenis Kelamin" value={record.jenis_kelamin} /><Detail label="Tempat Lahir" value={record.tempat_lahir} /><Detail label="Tanggal Lahir" value={record.tanggal_lahir} /><Detail label="Nama Wali" value={record.nama_wali} /><Detail label="No. HP Wali" value={record.no_hp_wali} /><Detail label="Status Data" value={isStudentComplete(record) ? "Lengkap" : "Belum Lengkap"} /></div></article>
+      {record ? <div className="book-record"><article className="panel book-profile"><div className="book-profile-head"><div className="profile-photo">{record.fotoProfil ? <img src={record.fotoProfil} alt="" /> : <UserRound size={31} />}</div><div><h2>{record.nama}</h2><span className="muted">NIS {record.nis || "—"} · Kelas {record.kelas || "—"}</span></div><button className="button button-quiet button-small edit-book" onClick={() => onEdit(record)}><Pencil size={14} /> Edit Profil</button></div>
+        {printSections.map((section) => <section className="book-detail-section" key={section.title}><PanelHeading title={section.title} /><div className="detail-grid">{section.fields.map((field) => <Detail key={field.key || field.label} label={field.label} value={field.value} />)}</div></section>)}
+      </article>
         <article className="panel"><PanelHeading title="Riwayat Nilai" /><div className="table-scroll"><table className="data-table"><thead><tr><th>Semester</th><th>Mata Pelajaran</th><th>Jenis</th><th>Nilai</th></tr></thead><tbody>{recordGrades.map((item) => <tr key={item.id}><td>{displaySemester(item.semester)}</td><td>{item.mata_pelajaran}</td><td>{item.jenis_nilai || "Ujian Semester"}</td><td><span className="score-pill">{formatNumber(item.nilai)}</span></td></tr>)}</tbody></table>{!recordGrades.length && <div className="empty-inline">Belum ada data nilai pada periode ini.</div>}</div></article>
         <article className="panel"><PanelHeading title="Arsip Foto Semester" /><div className="archive-photo-grid">{recordPhotos.map((item) => <PhotoAnchor key={item.id} photo={item} className="archive-photo"><PhotoImage photo={item} alt={`Foto ${record.nama}`} /><b>{displaySemester(item.semester)}</b><small>{item.tahunPelajaran || "Tahun pelajaran"}</small></PhotoAnchor>)}</div>{!recordPhotos.length && <div className="empty-inline">Belum ada foto tersimpan untuk periode ini.</div>}</article></div> : <div className="panel empty-book"><EmptyState text="Tambahkan siswa untuk membuat buku induk." /></div>}
-    </div></>;
+    </div>
+    {record && createPortal(<article className="book-print-document">
+      <h1 className="book-print-title">DATA LEMBAR BUKU INDUK SISWA</h1>
+      <div className="book-print-heading-fields">
+        <BookPrintField label="Nama Lengkap Siswa" value={record.nama} />
+        <BookPrintField label="Nomor Induk Siswa (NIS / NISN)" value={`${record.nis || ""} / ${record.nisn || ""}`} />
+        <BookPrintField label="Nama / Jenis Sekolah" value={`${schoolIdentity.namaSekolah || ""} (${schoolIdentity.jenjangPendidikan || ""})`} />
+        <BookPrintField label="Kelas / Rombel" value={record.kelas} />
+        <BookPrintField label="Alamat Sekolah" value={schoolIdentity.alamat} />
+        <BookPrintField label="Tahun Pelajaran" value={year} />
+      </div>
+      {printSections.map((section) => <section className="book-print-section" key={section.title}>
+        <h2>{section.title}</h2>
+        <div>{section.fields.map((field) => <BookPrintField key={field.key || field.label} label={field.label} value={field.value} />)}</div>
+      </section>)}
+    </article>, document.body)}
+  </>;
 }
 
-function GradesPage({ students, grades, year, onAdd, onSubjects, onPreview, onEdit, onDelete, isAdmin }) {
+function GradesPage({ students, grades, year, busy, onAdd, onSubjects, onPreview, onEdit, onDelete, onDeleteMany, isAdmin }) {
   const [search, setSearch] = useState("");
+  const [classFilter, setClassFilter] = useState("Semua kelas");
   const [semester, setSemester] = useState("Semua semester");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [selectedIds, setSelectedIds] = useState(new Set());
+  const [deleteSelectedOpen, setDeleteSelectedOpen] = useState(false);
   const resolveStudent = createStudentResolver(students);
-  const filtered = grades.filter((item) => `${resolveStudent(item)?.nama || item.siswa || "—"} ${item.mata_pelajaran}`.toLowerCase().includes(search.toLowerCase()) && (semester === "Semua semester" || item.semester?.startsWith(semester)));
-  const subjectAverages = aggregateGradesByStudentSubject(filtered, students);
-  return <><PageTitle eyebrow={`TAHUN PELAJARAN ${year}`} title="Nilai Semester" description="Input dan tinjau nilai mata pelajaran per siswa dan semester." action={<div className="page-actions"><button className="button button-quiet" onClick={onSubjects}><GraduationCap size={16} /> Mata Pelajaran</button><button className="button button-primary" onClick={onAdd}><Plus size={17} /> Input Nilai</button></div>} />
-    <div className="panel page-panel"><div className="toolbar"><div className="search-field"><Search size={16} /><input placeholder="Cari siswa atau mata pelajaran..." value={search} onChange={(event) => setSearch(event.target.value)} /></div><CustomSelect className="filter-select" value={semester} onChange={(event) => setSemester(event.target.value)} ariaLabel="Filter semester" options={["Semua semester", "Semester 1", "Semester 2"]} /><span className="result-count">{filtered.length} nilai</span></div>
-      <div className="table-scroll"><table className="data-table full-table"><thead><tr><th>Nama Siswa</th><th>Mata Pelajaran</th><th>Jenis Nilai</th><th>Nilai</th><th>Semester</th><th>Rata-rata mapel</th><th>Aksi</th></tr></thead><tbody>{filtered.map((item) => { const ownerId = resolveStudent(item)?.id; const subjectAverage = ownerId ? subjectAverages.get(`${ownerId}\u0000${item.mata_pelajaran}`) : undefined; return <tr key={item.id}><td><b>{resolveStudent(item)?.nama || item.siswa || "—"}</b></td><td>{item.mata_pelajaran}</td><td>{item.jenis_nilai || "Ujian Semester"}</td><td><span className="score-pill">{formatNumber(item.nilai)}</span></td><td>{item.semester}</td><td>{subjectAverage === undefined ? "—" : formatNumber(subjectAverage)}</td><td><div className="row-actions"><button className="row-icon" onClick={() => onPreview(item)} title="Pratinjau nilai" aria-label={`Pratinjau nilai ${item.mata_pelajaran}`}><Eye size={15} /></button><button className="row-icon" onClick={() => onEdit(item)} title="Edit"><Pencil size={15} /></button>{isAdmin && <button className="row-icon danger-icon" onClick={() => onDelete(item)} title="Hapus"><Trash2 size={15} /></button>}</div></td></tr>; })}</tbody></table>{!filtered.length && <EmptyState text="Nilai untuk filter ini belum tersedia." action="+ Input Nilai" onClick={onAdd} />}</div>
-    </div></>;
+  useEffect(() => {
+    setSelectedIds((current) => new Set([...current].filter((id) => grades.some((grade) => grade.id === id))));
+  }, [grades]);
+  const classOptions = [...new Set(grades.map((item) => resolveStudent(item)?.kelas || item.kelas).filter(Boolean))]
+    .sort((left, right) => String(left).localeCompare(String(right), "id"));
+  const activeFilters = Number(classFilter !== "Semua kelas") + Number(semester !== "Semua semester");
+  const filtered = grades.filter((item) => {
+    const student = resolveStudent(item);
+    const className = student?.kelas || item.kelas || "";
+    return `${student?.nama || item.siswa || "—"} ${className} ${item.mata_pelajaran} ${item.jenis_nilai || ""}`
+      .toLowerCase().includes(search.toLowerCase())
+      && (classFilter === "Semua kelas" || className === classFilter)
+      && (semester === "Semua semester" || item.semester?.startsWith(semester));
+  });
+  const allFilteredSelected = filtered.length > 0 && filtered.every((item) => selectedIds.has(item.id));
+  const someFilteredSelected = filtered.some((item) => selectedIds.has(item.id));
+  const toggleAllFiltered = (checked) => setSelectedIds((current) => {
+    const next = new Set(current);
+    filtered.forEach((item) => checked ? next.add(item.id) : next.delete(item.id));
+    return next;
+  });
+  const confirmDeleteSelected = async () => {
+    if (await onDeleteMany([...selectedIds])) {
+      setSelectedIds(new Set());
+      setDeleteSelectedOpen(false);
+    }
+  };
+  return <>
+    <PageTitle eyebrow={`TAHUN PELAJARAN ${year}`} title="Nilai Semester" description="Input dan tinjau nilai mata pelajaran per siswa dan semester." action={<div className="page-actions"><button className="button button-quiet" onClick={onSubjects}><GraduationCap size={16} /> Mata Pelajaran</button><button className="button button-primary" onClick={onAdd}><Plus size={17} /> Input Nilai</button></div>} />
+    <div className="panel page-panel"><div className="toolbar student-toolbar"><div className="search-field"><Search size={16} /><input placeholder="Cari siswa atau mata pelajaran..." value={search} onChange={(event) => setSearch(event.target.value)} /></div><button type="button" className={`button ${activeFilters ? "button-primary" : "button-quiet"} student-filter-toggle`} aria-expanded={filtersOpen} aria-controls="grade-filter-fields" onClick={() => setFiltersOpen((open) => !open)}><Filter size={15} /> Filter{activeFilters > 0 && <span className="filter-count">{activeFilters}</span>}</button><span className="result-count">{filtered.length} nilai</span></div>
+      {filtersOpen && <div id="grade-filter-fields" className="student-filter-fields">
+        <Field label="Kelas"><CustomSelect className="filter-select" value={classFilter} onChange={(event) => setClassFilter(event.target.value)} ariaLabel="Filter kelas nilai" options={["Semua kelas", ...classOptions]} /></Field>
+        <Field label="Semester"><CustomSelect className="filter-select" value={semester} onChange={(event) => setSemester(event.target.value)} ariaLabel="Filter semester nilai" options={["Semua semester", "Semester 1", "Semester 2"]} /></Field>
+        {activeFilters > 0 && <button type="button" className="button button-quiet button-small clear-student-filters" onClick={() => { setClassFilter("Semua kelas"); setSemester("Semua semester"); }}>Reset filter</button>}
+      </div>}
+      <div className="table-scroll"><table className="data-table full-table"><thead><tr>{isAdmin && <th className="selection-column"><input type="checkbox" aria-label="Pilih semua nilai yang tampil" checked={allFilteredSelected} ref={(element) => { if (element) element.indeterminate = someFilteredSelected && !allFilteredSelected; }} onChange={(event) => toggleAllFiltered(event.target.checked)} disabled={!filtered.length || busy} /></th>}<th>Nama Siswa</th><th>Kelas</th><th>Mata Pelajaran</th><th>Jenis Nilai</th><th>Nilai</th><th>Semester</th><th>Aksi</th></tr></thead><tbody>{filtered.map((item) => {
+        const student = resolveStudent(item);
+        return <tr key={item.id}>{isAdmin && <td className="selection-column"><input type="checkbox" aria-label={`Pilih nilai ${item.mata_pelajaran} untuk ${student?.nama || item.siswa || "siswa"}`} checked={selectedIds.has(item.id)} onChange={(event) => setSelectedIds((current) => {
+          const next = new Set(current);
+          if (event.target.checked) next.add(item.id);
+          else next.delete(item.id);
+          return next;
+        })} disabled={busy} /></td>}<td><b>{student?.nama || item.siswa || "—"}</b></td><td><span className="class-tag">{student?.kelas || item.kelas || "—"}</span></td><td>{item.mata_pelajaran}</td><td>{item.jenis_nilai || "Ujian Semester"}</td><td><span className="score-pill">{formatNumber(item.nilai)}</span></td><td>{item.semester}</td><td><div className="row-actions"><button className="row-icon" onClick={() => onPreview(item)} title="Pratinjau nilai" aria-label={`Pratinjau nilai ${item.mata_pelajaran}`}><Eye size={15} /></button><button className="row-icon" onClick={() => onEdit(item)} title="Edit"><Pencil size={15} /></button>{isAdmin && <button className="row-icon danger-icon" onClick={() => onDelete(item)} title="Hapus"><Trash2 size={15} /></button>}</div></td></tr>;
+      })}</tbody></table>{!filtered.length && <EmptyState text="Nilai untuk filter ini belum tersedia." action="+ Input Nilai" onClick={onAdd} />}</div>
+    </div>
+    {isAdmin && selectedIds.size > 0 && <div className="bulk-selection-bar" role="region" aria-label="Aksi nilai terpilih"><span><b>{selectedIds.size}</b> nilai dipilih</span>{selectedIds.size > 200 && <small>Pilih maksimal 200 nilai sekali hapus.</small>}<button className="button button-danger button-small" onClick={() => setDeleteSelectedOpen(true)} disabled={busy || selectedIds.size > 200}><Trash2 size={15} /> Hapus Terpilih</button><button className="bulk-clear-button" onClick={() => setSelectedIds(new Set())} disabled={busy}>Batal pilih</button></div>}
+    {deleteSelectedOpen && <ConfirmModal title="Pindahkan nilai terpilih?" text={`Sebanyak ${selectedIds.size} nilai akan dipindahkan ke kotak sampah dan dapat dipulihkan dari Pengaturan.`} onCancel={() => setDeleteSelectedOpen(false)} onConfirm={confirmDeleteSelected} busy={busy} confirmLabel="Pindahkan" />}
+  </>;
 }
 
 function PhotosPage({ students, photos, onManageStudents, onDelete, isAdmin }) {
