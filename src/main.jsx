@@ -27,7 +27,7 @@ import { OPTIONAL_STUDENT_FIELD_GROUPS, STUDENT_TEMPLATE_FIELDS } from "./studen
 import {
   academicYearForDate, aggregateGradesByStudentSubject, average, buildEnrollmentBackfill, buildStudentReports, createStudentResolver, filterAttendanceByYear, filterByYear, getCalendarDays,
   getClassesForYear, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isStudentInFinalGrade, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput, planStudentRollover, sanitizeNumericInput,
-  getAvailableYears, getClassGradeLevels, getStudentRecordsToRename, recordBelongsToStudent, resolveStudentForRecord, formatDateId, SCHOOL_EDUCATION_LEVELS, semesterDraftScore,
+  getActiveTeacherNames, getAvailableYears, getClassGradeLevels, getStudentRecordsToRename, recordBelongsToStudent, resolveStudentForRecord, formatDateId, SCHOOL_EDUCATION_LEVELS, semesterDraftScore,
   semesterPrimaryRecord, semesterSubjectAverage,
 } from "./data";
 import "./styles.css";
@@ -2834,10 +2834,7 @@ function ClassesModal({ classes, gradeLevels, isAdmin, busy, year, onLoadUsers, 
     if (deleteTarget && await onDelete(deleteTarget)) setDeleteTarget(null);
   };
   const sortedClasses = [...classes].sort((left, right) => String(left.nama || "").localeCompare(String(right.nama || ""), "id"));
-  const activeTeachers = [...new Set(users
-    .filter((item) => item.role === "Guru" && item.aktif === true)
-    .map((item) => String(item.nama || "").trim())
-    .filter(Boolean))].sort((left, right) => left.localeCompare(right, "id"));
+  const activeTeachers = getActiveTeacherNames(users);
   const waliKelasOptions = activeTeachers.map((name) => ({ value: name, label: name }));
   if (form.waliKelas && !activeTeachers.includes(form.waliKelas)) {
     waliKelasOptions.push({ value: form.waliKelas, label: `${form.waliKelas} (tidak tersedia)` });

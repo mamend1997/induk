@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   academicYearForDate, aggregateGradesByStudentSubject, average, buildEnrollmentBackfill, buildStudentReports, createStudentResolver, filterAttendanceByYear, filterByYear, formatDateId, getCalendarDays, getClassesForYear, getNextClassName, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput,
-  getAvailableYears, getClassGradeLevels, getStudentRecordsToRename, isStudentInFinalGrade, planStudentRollover, recordBelongsToStudent, resolveStudentForRecord, semesterDraftScore, semesterPrimaryRecord,
+  getActiveTeacherNames, getAvailableYears, getClassGradeLevels, getStudentRecordsToRename, isStudentInFinalGrade, planStudentRollover, recordBelongsToStudent, resolveStudentForRecord, semesterDraftScore, semesterPrimaryRecord,
   semesterSubjectAverage, sanitizeNumericInput,
 } from "./data.js";
 
@@ -228,6 +228,16 @@ test("only active and legacy students remain in the active roster", () => {
   assert.equal(isActiveStudent({ statusSiswa: "Pindah" }), false);
   assert.equal(isActiveStudent({ statusSiswa: "Keluar" }), false);
   assert.equal(isActiveStudent({ statusSiswa: "Lulus" }), false);
+});
+
+test("class homeroom options include active Guru accounts with normalized role text", () => {
+  assert.deepEqual(getActiveTeacherNames([
+    { nama: "  Guru A ", role: " guru ", aktif: true },
+    { nama: "Guru B", role: "Guru", aktif: true },
+    { nama: "Nonaktif", role: "Guru", aktif: false },
+    { nama: "Admin", role: "Admin", aktif: true },
+    { role: "Guru", aktif: true },
+  ]), ["Guru A", "Guru B"]);
 });
 
 test("formats ISO dates and Firestore Timestamp-compatible values safely", () => {

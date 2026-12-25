@@ -102,6 +102,15 @@ export function isActiveStudent(student) {
   return !student.statusSiswa || student.statusSiswa === "Aktif";
 }
 
+export function getActiveTeacherNames(users) {
+  return [...new Set(users
+    .filter((user) => user.aktif === true
+      && String(user.role || "").trim().toLocaleLowerCase("id-ID") === "guru")
+    .map((user) => String(user.nama || "").trim())
+    .filter(Boolean))]
+    .sort((left, right) => left.localeCompare(right, "id"));
+}
+
 export function sanitizeNumericInput(value, maxLength = 10) {
   return String(value ?? "").replace(/\D/g, "").slice(0, maxLength);
 }
