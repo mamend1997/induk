@@ -38,6 +38,9 @@ const SCHOOL = "SD Muhammadiyah Cimanggu";
 const SCHOOL_NAME_STORAGE_KEY = "buku-induk-digital.namaSekolah";
 const DEFAULT_SCHOOL_IDENTITY = {
   namaSekolah: SCHOOL, jenjangPendidikan: "SD", npsn: "", alamat: "", namaKepalaSekolah: "", nip: "", logoData: "",
+  dashboardWelcomeImage: "",
+  dashboardWelcomeTitle: "Selamat Datang",
+  dashboardWelcomeMessage: "Kelola data buku induk siswa dengan mudah dan lengkap.",
 };
 function getCachedSchoolIdentity() {
   try {
@@ -1234,6 +1237,9 @@ function App() {
         namaKepalaSekolah: String(values.namaKepalaSekolah || "").trim(),
         nip: String(values.nip || "").trim(),
         logoData: String(values.logoData || ""),
+        dashboardWelcomeImage: String(values.dashboardWelcomeImage || ""),
+        dashboardWelcomeTitle: String(values.dashboardWelcomeTitle || "").trim(),
+        dashboardWelcomeMessage: String(values.dashboardWelcomeMessage || "").trim(),
       };
       if (!normalized.namaSekolah || normalized.namaSekolah.length > 120) {
         throw new Error("Nama sekolah wajib diisi dan maksimal 120 karakter.");
@@ -1242,6 +1248,13 @@ function App() {
         throw new Error("Pilih jenjang pendidikan sekolah.");
       }
       if (normalized.logoData.length > 220000) throw new Error("Ukuran logo terlalu besar setelah kompresi.");
+      if (normalized.dashboardWelcomeImage.length > 220000) throw new Error("Ukuran banner terlalu besar setelah kompresi.");
+      if (!normalized.dashboardWelcomeTitle || normalized.dashboardWelcomeTitle.length > 100) {
+        throw new Error("Judul sambutan wajib diisi dan maksimal 100 karakter.");
+      }
+      if (normalized.dashboardWelcomeMessage.length > 240) {
+        throw new Error("Keterangan banner maksimal 240 karakter.");
+      }
       const { identity } = await adminRequest("save-school-identity", normalized);
       setSchoolIdentity({ ...DEFAULT_SCHOOL_IDENTITY, ...identity });
       cacheSchoolName(identity.namaSekolah);
@@ -1730,7 +1743,7 @@ function App() {
       {loadError && <div className="inline-error">{loadError}<button onClick={() => setDataSyncAttempt((attempt) => attempt + 1)}>Coba lagi</button></div>}
       {schoolIdentityLoadError && <div className="inline-error">Identitas sekolah: {schoolIdentityLoadError}<button onClick={() => setSchoolIdentitySyncAttempt((attempt) => attempt + 1)}>Coba lagi</button></div>}
       {subjectLoadError && <div className="inline-error">Mata pelajaran: {subjectLoadError}<button onClick={() => setSubjectSyncAttempt((attempt) => attempt + 1)}>Coba lagi</button></div>}
-      {tab === "dashboard" && <Dashboard data={activeDisplayData} subjects={subjectRecords} year={year} classCount={classCount} student={activeStudent} teacherName={teacherName} setSelectedId={setSelectedId} onStudent={() => setTab("siswa")} onGrade={openGrade} onSemester={openSemesterEditor} onViewSemester={openSemesterView} onDeleteSemester={openSemesterDelete} onPhoto={openPhoto} onTab={setTab} onDelete={openDelete} isAdmin={isAdmin} />}
+      {tab === "dashboard" && <Dashboard data={activeDisplayData} subjects={subjectRecords} year={year} classCount={classCount} student={activeStudent} teacherName={teacherName} schoolIdentity={schoolIdentity} setSelectedId={setSelectedId} onStudent={() => setTab("siswa")} onGrade={openGrade} onSemester={openSemesterEditor} onViewSemester={openSemesterView} onDeleteSemester={openSemesterDelete} onPhoto={openPhoto} onTab={setTab} onDelete={openDelete} isAdmin={isAdmin} />}
       {tab === "siswa" && <StudentsPage students={activeStudents} transferRecords={transferredStudents} photos={yearPhotos} busy={busy} onImport={importStudents} onAcademicYears={() => setTab("tahun")} onClasses={openClasses} onAdd={() => openStudent()} onPreview={previewStudent} onEdit={openStudent} onDelete={(record) => openDelete("siswa", record, record.nama)} onDeleteTransfer={(record) => openDelete("siswa", record, record.nama)} onReactivateTransfer={reactivateTransferredStudent} onDeleteMany={removeStudents} onTransfer={(record) => setModal({ type: "transfer", record })} onGraduate={openGraduateStudent} isAdmin={isAdmin} />}
       {tab === "alumni" && <AlumniPage alumni={displayData.alumni} busy={busy} onAdd={() => setModal({ type: "alumni", record: null })} onEdit={(record) => setModal({ type: "alumni", record })} />}
       {tab === "tahun" && <AcademicYearsPage years={availableYears} registeredYears={academicYears} activeYear={activeYear} onAdd={openAcademicYear} onEdit={(record) => setModal({ type: "academic-year", record })} onDelete={(record) => setModal({ type: "delete-academic-year", record })} isAdmin={isAdmin} busy={busy} />}
@@ -1787,7 +1800,7 @@ function App() {
   </div>;
 }
 
-function Dashboard({ data, subjects, year, classCount, student, teacherName, setSelectedId, onStudent, onGrade, onSemester, onViewSemester, onDeleteSemester, onPhoto, onTab, isAdmin }) {
+function Dashboard({ data, subjects, year, classCount, student, teacherName, schoolIdentity, setSelectedId, onStudent, onGrade, onSemester, onViewSemester, onDeleteSemester, onPhoto, onTab, isAdmin }) {
   const [activeDonutIndex, setActiveDonutIndex] = useState(-1);
   const grades = filterByYear(data.nilai, year);
   const subjectNames = [...new Set([
@@ -1897,7 +1910,7 @@ function Dashboard({ data, subjects, year, classCount, student, teacherName, set
     },
   };
   return <>
-    <section className="welcome-banner"><div className="welcome-copy"><h2>Selamat Datang, {greetingName}!</h2><p>Kelola data buku induk siswa dengan mudah dan lengkap.</p></div><img className="banner-scene" src="/assets/school-banner.svg" alt="Ilustrasi gedung sekolah dan bendera" /></section>
+    <section className="welcome-banner"><div className="welcome-copy"><h2>{schoolIdentity.dashboardWelcomeTitle || DEFAULT_SCHOOL_IDENTITY.dashboardWelcomeTitle}, {greetingName}!</h2><p>{schoolIdentity.dashboardWelcomeMessage ?? DEFAULT_SCHOOL_IDENTITY.dashboardWelcomeMessage}</p></div><img className="banner-scene" src={schoolIdentity.dashboardWelcomeImage || "/assets/school-banner.svg"} alt="Banner selamat datang sekolah" /></section>
     <section className="kpi-grid">
       <Kpi icon={Users} label="Total Siswa" value={data.siswa.length} hint="Siswa terdaftar" tone="blue" />
       <Kpi icon={CheckCircle2} label="Data Lengkap" value={`${fullData}%`} hint={`${completeCount} profil lengkap`} tone="green" />
@@ -2487,6 +2500,7 @@ function SettingsPage({
 function SchoolIdentityForm({ identity, busy, isAdmin, onSave }) {
   const [form, setForm] = useState({ ...DEFAULT_SCHOOL_IDENTITY, ...identity });
   const [imageError, setImageError] = useState("");
+  const [bannerImageError, setBannerImageError] = useState("");
   useEffect(() => setForm({ ...DEFAULT_SCHOOL_IDENTITY, ...identity }), [identity]);
   const change = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }));
   const chooseLogo = async (event) => {
@@ -2501,24 +2515,57 @@ function SchoolIdentityForm({ identity, busy, isAdmin, onSave }) {
       setImageError(getError(error));
     }
   };
+  const chooseBannerImage = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    try {
+      const dashboardWelcomeImage = await prepareSmallImageData(file);
+      setForm((current) => ({ ...current, dashboardWelcomeImage }));
+      setBannerImageError("");
+    } catch (error) {
+      setBannerImageError(getError(error));
+    }
+  };
   const submit = async (event) => {
     event.preventDefault();
-    if (await onSave(form)) setImageError("");
+    if (await onSave(form)) {
+      setImageError("");
+      setBannerImageError("");
+    }
   };
   return <form className="school-identity-form" onSubmit={submit}>
-    <div className="settings-section-heading"><div className="settings-section-icon"><Building2 size={18} /></div><div><h3>Identitas Sekolah</h3><p>Informasi ini digunakan pada navigasi dan identitas aplikasi.</p></div></div>
+    <div className="settings-section-heading"><div className="settings-section-icon"><Building2 size={18} /></div><div><h3>Identitas Sekolah</h3></div></div>
     <div className="form-grid settings-form-grid">
       <Field label="Nama sekolah" required><input className="field" value={form.namaSekolah} onChange={change("namaSekolah")} maxLength={120} required disabled={!isAdmin || busy} /></Field>
-      <Field label="Jenjang pendidikan" required><CustomSelect className="field" value={form.jenjangPendidikan} onChange={change("jenjangPendidikan")} required ariaLabel="Jenjang pendidikan sekolah" options={SCHOOL_EDUCATION_LEVELS.map(({ value, label }) => ({ value, label }))} disabled={!isAdmin || busy} /><small className="field-help">Pilihan jenjang menentukan tingkat kelas yang tersedia.</small></Field>
+      <Field label="Jenjang pendidikan" required><CustomSelect className="field" value={form.jenjangPendidikan} onChange={change("jenjangPendidikan")} required ariaLabel="Jenjang pendidikan sekolah" options={SCHOOL_EDUCATION_LEVELS.map(({ value, label }) => ({ value, label }))} disabled={!isAdmin || busy} /></Field>
       <Field label="NPSN"><input className="field" value={form.npsn} onChange={change("npsn")} maxLength={30} disabled={!isAdmin || busy} /></Field>
-      <Field label="Alamat"><textarea className="field settings-address" value={form.alamat} onChange={change("alamat")} maxLength={500} disabled={!isAdmin || busy} /></Field>
+      <Field label="Alamat"><textarea className="field field-textarea settings-address" value={form.alamat} onChange={change("alamat")} maxLength={500} disabled={!isAdmin || busy} /></Field>
       <Field label="Nama kepala sekolah"><input className="field" value={form.namaKepalaSekolah} onChange={change("namaKepalaSekolah")} maxLength={120} disabled={!isAdmin || busy} /></Field>
       <Field label="NIP"><input className="field" value={form.nip} onChange={change("nip")} maxLength={30} inputMode="numeric" disabled={!isAdmin || busy} /></Field>
       <div className="field-wrap span-two"><span className="field-label">Logo sekolah</span><div className="school-logo-editor">
         <div className="school-logo-preview">{form.logoData ? <img src={form.logoData} alt="Pratinjau logo sekolah" /> : <ImagePlus size={27} />}</div>
-        <div className="school-logo-actions"><input className="field file-field" type="file" accept="image/png,image/jpeg,image/webp" onChange={chooseLogo} disabled={!isAdmin || busy} /><small>Logo terkompresi dipakai di sidebar dan favicon.</small></div>
+        <div className="school-logo-actions"><input className="field file-field" type="file" accept="image/png,image/jpeg,image/webp" onChange={chooseLogo} disabled={!isAdmin || busy} /></div>
         {Boolean(form.logoData) && isAdmin && <button type="button" className="button button-quiet button-small" disabled={busy} onClick={() => setForm((current) => ({ ...current, logoData: "" }))}>Hapus logo</button>}
       </div>{imageError && <span className="form-error">{imageError}</span>}</div>
+      <div className="span-two dashboard-welcome-settings">
+        <h4>Banner selamat datang dashboard</h4>
+        <div className="field-wrap dashboard-banner-upload">
+          <span className="field-label">Gambar banner</span>
+          <div className="dashboard-banner-editor">
+            <div className="dashboard-banner-preview"><img src={form.dashboardWelcomeImage || "/assets/school-banner.svg"} alt="Pratinjau banner dashboard" /></div>
+            <div className="school-logo-actions">
+              <input className="field file-field" type="file" accept="image/png,image/jpeg,image/webp" onChange={chooseBannerImage} disabled={!isAdmin || busy} />
+              {Boolean(form.dashboardWelcomeImage) && isAdmin && <button type="button" className="button button-quiet button-small" disabled={busy} onClick={() => setForm((current) => ({ ...current, dashboardWelcomeImage: "" }))}>Gunakan banner bawaan</button>}
+            </div>
+          </div>
+          {bannerImageError && <span className="form-error">{bannerImageError}</span>}
+        </div>
+        <div className="form-grid">
+          <Field label="Judul sambutan" required><input className="field" value={form.dashboardWelcomeTitle} onChange={change("dashboardWelcomeTitle")} maxLength={100} required disabled={!isAdmin || busy} /></Field>
+          <Field label="Keterangan banner"><textarea className="field field-textarea" rows={3} value={form.dashboardWelcomeMessage} onChange={change("dashboardWelcomeMessage")} maxLength={240} disabled={!isAdmin || busy} /></Field>
+        </div>
+      </div>
     </div>
     {!isAdmin && <p className="settings-readonly-note">Hanya Admin yang dapat mengubah identitas sekolah.</p>}
     {isAdmin && <footer className="settings-form-footer"><button className="button button-primary" disabled={busy}><Save size={16} />{busy ? "Menyimpan..." : "Simpan Identitas"}</button></footer>}

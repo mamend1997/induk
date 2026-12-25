@@ -169,6 +169,12 @@ function validateImageData(value, fieldName, optional = true) {
 }
 
 export function validateSchoolIdentity(body) {
+  const dashboardWelcomeTitle = body.dashboardWelcomeTitle === undefined
+    ? "Selamat Datang"
+    : typeof body.dashboardWelcomeTitle === "string" ? body.dashboardWelcomeTitle.trim() : null;
+  const dashboardWelcomeMessage = body.dashboardWelcomeMessage === undefined
+    ? "Kelola data buku induk siswa dengan mudah dan lengkap."
+    : typeof body.dashboardWelcomeMessage === "string" ? body.dashboardWelcomeMessage.trim() : null;
   const identity = {
     namaSekolah: typeof body.namaSekolah === "string" ? body.namaSekolah.trim() : "",
     jenjangPendidikan: typeof body.jenjangPendidikan === "string" && body.jenjangPendidikan
@@ -179,6 +185,11 @@ export function validateSchoolIdentity(body) {
     namaKepalaSekolah: typeof body.namaKepalaSekolah === "string" ? body.namaKepalaSekolah.trim() : "",
     nip: typeof body.nip === "string" ? body.nip.trim() : "",
     logoData: validateImageData(body.logoData, "Logo sekolah", false),
+    dashboardWelcomeImage: body.dashboardWelcomeImage === undefined
+      ? ""
+      : validateImageData(body.dashboardWelcomeImage, "Banner dashboard", false),
+    dashboardWelcomeTitle,
+    dashboardWelcomeMessage,
   };
   if (!identity.namaSekolah || identity.namaSekolah.length > 120) {
     throw new RequestError(400, "Nama sekolah wajib diisi dan maksimal 120 karakter.");
@@ -189,6 +200,13 @@ export function validateSchoolIdentity(body) {
   if (identity.npsn.length > 30 || identity.alamat.length > 500
     || identity.namaKepalaSekolah.length > 120 || identity.nip.length > 30) {
     throw new RequestError(400, "Salah satu field identitas sekolah melebihi batas panjang.");
+  }
+  if (typeof identity.dashboardWelcomeTitle !== "string" || !identity.dashboardWelcomeTitle
+    || identity.dashboardWelcomeTitle.length > 100) {
+    throw new RequestError(400, "Judul sambutan wajib diisi dan maksimal 100 karakter.");
+  }
+  if (typeof identity.dashboardWelcomeMessage !== "string" || identity.dashboardWelcomeMessage.length > 240) {
+    throw new RequestError(400, "Keterangan banner maksimal 240 karakter.");
   }
   return identity;
 }
@@ -204,6 +222,13 @@ async function getSchoolIdentity(actor) {
     namaKepalaSekolah: data.namaKepalaSekolah || "",
     nip: data.nip || "",
     logoData: data.logoData || "",
+    dashboardWelcomeImage: typeof data.dashboardWelcomeImage === "string" ? data.dashboardWelcomeImage : "",
+    dashboardWelcomeTitle: typeof data.dashboardWelcomeTitle === "string" && data.dashboardWelcomeTitle.trim()
+      ? data.dashboardWelcomeTitle.trim()
+      : "Selamat Datang",
+    dashboardWelcomeMessage: typeof data.dashboardWelcomeMessage === "string"
+      ? data.dashboardWelcomeMessage
+      : "Kelola data buku induk siswa dengan mudah dan lengkap.",
   } : null;
   return jsonResponse(200, { identity });
 }

@@ -60,7 +60,15 @@ service cloud.firestore {
         && data.alamat is string
         && data.namaKepalaSekolah is string
         && data.nip is string
-        && validImageData(data.logoData);
+        && validImageData(data.logoData)
+        && (!('dashboardWelcomeImage' in data) || validImageData(data.dashboardWelcomeImage))
+        && (!('dashboardWelcomeTitle' in data)
+          || (data.dashboardWelcomeTitle is string
+            && data.dashboardWelcomeTitle.size() > 0
+            && data.dashboardWelcomeTitle.size() <= 100))
+        && (!('dashboardWelcomeMessage' in data)
+          || (data.dashboardWelcomeMessage is string
+            && data.dashboardWelcomeMessage.size() <= 240));
     }
 
     function studentIsComplete(data) {

@@ -75,7 +75,27 @@ test("school identity validation accepts an empty logo and trims supplied fields
     namaKepalaSekolah: "",
     nip: "",
     logoData: "",
+    dashboardWelcomeImage: "",
+    dashboardWelcomeTitle: "Selamat Datang",
+    dashboardWelcomeMessage: "Kelola data buku induk siswa dengan mudah dan lengkap.",
   });
+});
+
+test("school identity validation trims and limits the dashboard welcome banner", () => {
+  const identity = {
+    namaSekolah: "SD Contoh",
+    jenjangPendidikan: "SD",
+    logoData: "",
+    dashboardWelcomeTitle: "  Selamat Pagi  ",
+    dashboardWelcomeMessage: "  Semangat belajar hari ini.  ",
+  };
+
+  assert.equal(validateSchoolIdentity(identity).dashboardWelcomeTitle, "Selamat Pagi");
+  assert.equal(validateSchoolIdentity(identity).dashboardWelcomeMessage, "Semangat belajar hari ini.");
+  assert.throws(() => validateSchoolIdentity({ ...identity, dashboardWelcomeTitle: " " }), /Judul sambutan wajib diisi/);
+  assert.throws(() => validateSchoolIdentity({ ...identity, dashboardWelcomeTitle: "x".repeat(101) }), /Judul sambutan wajib diisi/);
+  assert.throws(() => validateSchoolIdentity({ ...identity, dashboardWelcomeMessage: "x".repeat(241) }), /Keterangan banner maksimal 240 karakter/);
+  assert.throws(() => validateSchoolIdentity({ ...identity, dashboardWelcomeTitle: 123 }), /Judul sambutan wajib diisi/);
 });
 
 test("school identity validation accepts compressed webp and rejects non-image data", () => {
@@ -87,10 +107,13 @@ test("school identity validation accepts compressed webp and rejects non-image d
     namaKepalaSekolah: "",
     nip: "",
     logoData: "data:image/webp;base64,AAAA",
+    dashboardWelcomeImage: "data:image/webp;base64,BBBB",
   };
   assert.equal(validateSchoolIdentity(identity).jenjangPendidikan, "SMK");
   assert.equal(validateSchoolIdentity(identity).logoData, identity.logoData);
+  assert.equal(validateSchoolIdentity(identity).dashboardWelcomeImage, identity.dashboardWelcomeImage);
   assert.throws(() => validateSchoolIdentity({ ...identity, logoData: "data:image/svg+xml;base64,AAAA" }), /gambar terkompresi yang valid/);
+  assert.throws(() => validateSchoolIdentity({ ...identity, dashboardWelcomeImage: "data:image/svg+xml;base64,AAAA" }), /Banner dashboard harus berupa gambar terkompresi yang valid/);
   assert.throws(() => validateSchoolIdentity({ ...identity, jenjangPendidikan: "TK" }), /Jenjang pendidikan sekolah tidak valid/);
 });
 
