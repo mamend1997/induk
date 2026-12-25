@@ -298,7 +298,7 @@ a { color: inherit; }
 .book-detail-section + .book-detail-section { margin-top: 17px; padding-top: 12px; border-top: 1px solid #f0f2f6; }
 .book-detail-section .panel-heading { min-height: 0; }
 .book-detail-section .detail-item > b { white-space: pre-wrap; }
-.book-print-document { display: none; }
+.book-print-document, .report-print-document { display: none; }
 .book-print-title { margin: 0 0 14px; padding-bottom: 5px; border-bottom: 2px solid #111; color: #111; font-size: 20px; text-align: center; }
 .book-print-field { display: grid; grid-template-columns: 46% 12px minmax(0,1fr); align-items: end; gap: 4px; min-height: 24px; color: #111; font-size: 10pt; }
 .book-print-field > div { min-height: 18px; overflow-wrap: anywhere; border-bottom: 1px solid #222; white-space: pre-wrap; }
@@ -606,6 +606,12 @@ a { color: inherit; }
   #root { display: none !important; }
   body { margin: 0; background: white !important; }
   .book-print-document { display: block !important; width: 100%; color: #111; font-family: Arial, sans-serif; }
+  .report-print-document { display: block !important; width: 100%; color: #111; font-family: Arial, sans-serif; }
+  .report-print-document h1 { margin: 0 0 5px; font-size: 18pt; text-align: center; }
+  .report-print-document p { margin: 0 0 18px; font-size: 10pt; text-align: center; }
+  .report-print-document h2 { margin: 0 0 8px; font-size: 12pt; }
+  .report-print-document .data-table { white-space: normal; font-size: 9pt; }
+  .report-print-document .data-table th, .report-print-document .data-table td { padding: 6px; border: 1px solid #777; color: #111; font-size: 9pt; }
 }
 
 /* Reference dashboard frame and compact desktop composition */
