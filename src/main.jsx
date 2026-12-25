@@ -1115,6 +1115,7 @@ function App() {
   };
   const saveClass = async (values, editRecord = null) => {
     setBusy(true);
+    let saveStage = "pemeriksaan data kelas";
     try {
       if (!isAdmin) throw new Error("Hanya administrator yang dapat mengubah data kelas.");
       assertDataSynced();
@@ -1133,11 +1134,13 @@ function App() {
       if (classes.some((item) => item.id !== editRecord?.id && String(item.nama || "").trim().toLocaleLowerCase() === namaNormalisasi)) {
         throw new Error("Nama kelas tersebut sudah terdaftar.");
       }
+      saveStage = "pemeriksaan duplikasi data kelas";
       const duplicate = await getDocsFromServer(query(collection(db, "kelas"), where("namaNormalisasi", "==", namaNormalisasi)));
       if (duplicate.docs.some((item) => item.id !== editRecord?.id && (!item.data().tahunPelajaran || item.data().tahunPelajaran === activeYear))) {
         throw new Error("Nama kelas tersebut sudah terdaftar pada tahun pelajaran aktif.");
       }
       if (editRecord) {
+        saveStage = "pembaruan data kelas dan siswa terkait";
         const studentsToRename = activeStudents.filter((student) =>
           String(student.kelas || "").trim().toLocaleLowerCase() === String(editRecord.nama || "").trim().toLocaleLowerCase());
         let start = 0;
@@ -1159,6 +1162,7 @@ function App() {
           activityType: "update", resourceType: "class", count: Math.max(studentsToRename.length, 1),
         });
       } else {
+        saveStage = "penyimpanan data kelas";
         await addDoc(collection(db, "kelas"), {
           ...normalized, namaNormalisasi, tahunPelajaran: activeYear, createdAt: serverTimestamp(), createdBy: user.uid,
         });
@@ -1166,7 +1170,10 @@ function App() {
       }
       return true;
     } catch (error) {
-      toastMessage(getError(error));
+      const errorMessage = getError(error);
+      const isPermissionError = String(error?.code || "").includes("permission-denied")
+        || errorMessage.toLowerCase().includes("missing or insufficient permissions");
+      toastMessage(isPermissionError ? `${errorMessage} (tahap: ${saveStage})` : errorMessage);
       return false;
     } finally { setBusy(false); }
   };
