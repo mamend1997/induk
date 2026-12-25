@@ -28,6 +28,26 @@
 }
 
 * { box-sizing: border-box; }
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #60a5fa #eaf2ff;
+}
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+*::-webkit-scrollbar-track {
+  border-radius: 999px;
+  background: linear-gradient(180deg, #eff6ff, #dbeafe);
+}
+*::-webkit-scrollbar-thumb {
+  border: 2px solid #eaf2ff;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #60a5fa, #2563eb 55%, #1d4ed8);
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, #3b82f6, #1d4ed8);
+}
 body { margin: 0; min-width: 360px; min-height: 100vh; font-size: var(--font-body); line-height: var(--line-height-body); }
 button, input, select { font: inherit; }
 button { cursor: pointer; }
