@@ -50,12 +50,22 @@ service cloud.firestore {
         && nonBlank(data.waliKelas);
     }
 
+    function validSubjectLevels(data) {
+      return !('jenjangKelas' in data)
+        || (data.jenjangKelas is list
+          && data.jenjangKelas.size() > 0
+          && data.jenjangKelas.size() <= 14
+          && ['Kelompok A', 'Kelompok B', 'I', 'II', 'III', 'IV', 'V', 'VI',
+            'VII', 'VIII', 'IX', 'X', 'XI', 'XII'].hasAll(data.jenjangKelas));
+    }
+
     function validSubject(data) {
       return data.keys().hasAll(['nama', 'namaNormalisasi', 'kategori', 'namaGuru'])
         && nonBlank(data.nama)
         && nonBlank(data.namaNormalisasi)
         && data.kategori in ['Umum', 'Mulok']
-        && nonBlank(data.namaGuru);
+        && nonBlank(data.namaGuru)
+        && validSubjectLevels(data);
     }
 
     function validImageData(value) {

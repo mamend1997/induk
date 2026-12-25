@@ -6,6 +6,7 @@ import { FirebaseTokenVerificationError, verifyFirebaseIdToken } from "./firebas
 const TRASHABLE_COLLECTIONS = new Set(["siswa", "alumni", "nilai", "foto", "absensi"]);
 const ALLOWED_ROLES = new Set(["Admin", "Guru"]);
 const ALLOWED_SCHOOL_LEVELS = new Set(["PAUD", "SD", "MI", "SMP", "MTs", "SMA", "MA", "SMK"]);
+const ALLOWED_GRADE_LEVELS = new Set(["Kelompok A", "Kelompok B", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"]);
 const MAX_REQUEST_BYTES = 500 * 1024;
 const MAX_IMAGE_DATA_LENGTH = 220000;
 
@@ -100,13 +101,19 @@ function validateId(value, label) {
 export function validateSubject(body) {
   const nama = typeof body.nama === "string" ? body.nama.trim() : "";
   const kode = typeof body.kode === "string" ? body.kode.trim().toUpperCase() : "";
+  const jenjangKelas = Array.isArray(body.jenjangKelas)
+    ? [...new Set(body.jenjangKelas.map((level) => typeof level === "string" ? level.trim() : ""))]
+    : [];
   const kategori = typeof body.kategori === "string" ? body.kategori : "";
   const namaGuru = typeof body.namaGuru === "string" ? body.namaGuru.trim() : "";
   if (!nama || nama.length > 120) throw new RequestError(400, "Nama mata pelajaran wajib diisi (maksimal 120 karakter).");
   if (kode.length > 20) throw new RequestError(400, "Kode mapel maksimal 20 karakter.");
+  if (!jenjangKelas.length || jenjangKelas.some((level) => !ALLOWED_GRADE_LEVELS.has(level))) {
+    throw new RequestError(400, "Pilih minimal satu jenjang kelas yang valid.");
+  }
   if (!["Umum", "Mulok"].includes(kategori)) throw new RequestError(400, "Kategori mata pelajaran tidak valid.");
   if (!namaGuru || namaGuru.length > 120) throw new RequestError(400, "Nama guru wajib diisi (maksimal 120 karakter).");
-  return { nama, namaNormalisasi: nama.toLocaleLowerCase("id-ID"), kode, kategori, namaGuru };
+  return { nama, namaNormalisasi: nama.toLocaleLowerCase("id-ID"), kode, jenjangKelas, kategori, namaGuru };
 }
 
 async function listSubjects(actor) {

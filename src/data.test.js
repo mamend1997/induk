@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { STUDENT_TEMPLATE_FIELDS } from "./student-fields.js";
 import {
-  academicYearForDate, aggregateGradesByStudentSubject, attendanceSemesterForDate, average, buildDailyAttendanceSummary, buildEnrollmentBackfill, buildGradeCoverageSummary, buildStudentReports, compareClassThenName, createStudentResolver, filterAttendanceByYear, filterByYear, formatDateId, getCalendarDays, getClassesForYear, getDashboardSubjectLabel, getNextClassName, getStudentProfileValidationError, getStudentPhotoRecords, groupStudentSemesterPhotos, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput,
-  getActiveTeacherNames, getAvailableYears, getClassGradeLevels, getStudentRecordsToRename, getStudentsForAcademicYear, isStudentInFinalGrade, planStudentRollover, recordBelongsToStudent, resolveStudentForRecord, semesterDraftScore, semesterPrimaryRecord,
+  academicYearForDate, aggregateGradesByStudentSubject, attendanceSemesterForDate, average, buildDailyAttendanceSummary, buildEnrollmentBackfill, buildGradeCoverageSummary, buildStudentReports, compareClassThenName, createStudentResolver, filterAttendanceByYear, filterByYear, formatDateId, getCalendarDays, getClassesForYear, getDashboardSubjectLabel, getNextClassName, getStudentProfileValidationError, getStudentPhotoRecords, getSubjectsForClassLevel, groupStudentSemesterPhotos, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput,
+  getActiveTeacherNames, getAvailableYears, getClassGradeLevels, getStudentRecordsToRename, getStudentsForAcademicYear, isStudentInFinalGrade, parseScoreInput, planStudentRollover, recordBelongsToStudent, resolveStudentForRecord, semesterDraftScore, semesterPrimaryRecord,
   semesterSubjectAverage, sanitizeNumericInput, reconcileImportedStudentClasses, getStudentGradeHistory, excludeTransferredExitedAndAlumniPhotos,
 } from "./data.js";
 
@@ -59,6 +59,16 @@ test("maps school education levels to valid class grade options", () => {
   assert.deepEqual(getClassGradeLevels("SMK"), ["X", "XI", "XII"]);
   assert.deepEqual(getClassGradeLevels("PAUD"), ["Kelompok A", "Kelompok B"]);
   assert.deepEqual(getClassGradeLevels("unknown"), []);
+});
+
+test("filters subject choices by class level and keeps legacy subjects available", () => {
+  const subjects = [
+    { nama: "Matematika", jenjangKelas: ["I", "II"] },
+    { nama: "IPA", jenjangKelas: ["V", "VI"] },
+    { nama: "Pendidikan Agama Islam" },
+  ];
+  assert.deepEqual(getSubjectsForClassLevel(subjects, "II").map(({ nama }) => nama), ["Matematika", "Pendidikan Agama Islam"]);
+  assert.deepEqual(getSubjectsForClassLevel(subjects, "").map(({ nama }) => nama), ["Pendidikan Agama Islam"]);
 });
 
 test("sorts records by natural class order followed by student name", () => {
@@ -474,6 +484,12 @@ test("keeps score input within 0–100 and at most three integer digits", () => 
   assert.equal(isValidScoreInput("101", 2), false);
   assert.equal(isValidScoreInput("1000", 2), false);
   assert.equal(isValidScoreInput("10.123", 2), false);
+  assert.equal(isValidScoreInput("99,9", 1), true);
+  assert.equal(isValidScoreInput("100,1", 1), false);
+  assert.equal(isValidScoreInput("8,5.2", 2), false);
+  assert.equal(parseScoreInput("84,5"), 84.5);
+  assert.equal(parseScoreInput("84.5"), 84.5);
+  assert.equal(Number.isNaN(parseScoreInput("")), true);
 });
 
 test("validates consecutive academic year ranges", () => {

@@ -23,6 +23,17 @@ export function getClassesForYear(classes, academicYear) {
   return classes.filter((item) => !item.tahunPelajaran || item.tahunPelajaran === academicYear);
 }
 
+export function getSubjectsForClassLevel(subjects, classLevel) {
+  const selectedLevel = String(classLevel || "").trim();
+  return subjects.filter((subject) => {
+    const assignedLevels = Array.isArray(subject.jenjangKelas)
+      ? subject.jenjangKelas.filter((level) => typeof level === "string" && level.trim())
+        .map((level) => level.trim())
+      : [];
+    return !assignedLevels.length || Boolean(selectedLevel && assignedLevels.includes(selectedLevel));
+  });
+}
+
 export function reconcileImportedStudentClasses(students, classes) {
   const normalize = (value) => String(value || "").trim().replace(/\s+/g, " ").toLocaleLowerCase();
   const classesByName = new Map(classes
@@ -227,11 +238,16 @@ export function getStudentProfileValidationError(student) {
 export function isValidScoreInput(value, decimals = 2) {
   const input = String(value ?? "");
   if (input === "") return true;
-  const pattern = new RegExp(`^\\d{0,3}(?:\\.\\d{0,${decimals}})?$`);
+  const pattern = new RegExp(`^\\d{0,3}(?:[.,]\\d{0,${decimals}})?$`);
   if (!pattern.test(input)) return false;
-  if (input.endsWith(".")) return true;
-  const score = Number(input);
+  if (input.endsWith(".") || input.endsWith(",")) return true;
+  const score = Number(input.replace(",", "."));
   return Number.isFinite(score) && score <= 100;
+}
+
+export function parseScoreInput(value) {
+  const input = String(value ?? "").trim();
+  return input ? Number(input.replace(",", ".")) : Number.NaN;
 }
 
 export function isValidAcademicYear(value) {
