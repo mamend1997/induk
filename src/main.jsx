@@ -238,7 +238,10 @@ function PhotoAnchor({ photo, className = "", children, ...props }) {
 
 function Toast({ message, type }) {
   if (!message) return null;
-  return <div className={`toast ${type || ""}`} role="status"><Check size={16} />{message}</div>;
+  return createPortal(
+    <div className={`toast ${type || ""}`} role="status"><Check size={16} />{message}</div>,
+    document.body,
+  );
 }
 
 function Modal({ title, onClose, children, wide = false }) {
@@ -2711,6 +2714,54 @@ function PageTitle({ title, action }) {
   return <div className="page-title-row"><div><h2>{title}</h2></div>{action}</div>;
 }
 
+const PAGE_SIZE = 50;
+
+function usePaginatedItems(items, resetKey) {
+  const [page, setPage] = useState(1);
+  const pageCount = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+  const startIndex = items.length ? (currentPage - 1) * PAGE_SIZE : 0;
+  useEffect(() => setPage(1), [resetKey]);
+  useEffect(() => {
+    if (page !== currentPage) setPage(currentPage);
+  }, [currentPage, page]);
+  return {
+    page: currentPage,
+    pageCount,
+    pageSize: PAGE_SIZE,
+    startIndex,
+    items: items.slice(startIndex, startIndex + PAGE_SIZE),
+    setPage,
+  };
+}
+
+function Pagination({ total, itemLabel, page, pageCount, pageSize, startIndex, onPageChange }) {
+  const [pageInput, setPageInput] = useState(String(page));
+  const pageInputId = useId();
+  useEffect(() => setPageInput(String(page)), [page]);
+  if (!total) return null;
+  const requestedPage = Number(pageInput);
+  const canGoToPage = Number.isInteger(requestedPage) && requestedPage >= 1
+    && requestedPage <= pageCount && requestedPage !== page;
+  const goToPage = (event) => {
+    event.preventDefault();
+    if (canGoToPage) onPageChange(requestedPage);
+  };
+  return <nav className="pagination-bar" aria-label={`Navigasi halaman ${itemLabel}`}>
+    <span className="pagination-range">{startIndex + 1}–{Math.min(startIndex + pageSize, total)} dari {total} {itemLabel} · {pageSize} per halaman</span>
+    <div className="pagination-controls">
+      <button type="button" className="button button-quiet button-small" onClick={() => onPageChange(page - 1)} disabled={page <= 1}><ChevronLeft size={15} /> Sebelumnya</button>
+      <button type="button" className="button button-quiet button-small" onClick={() => onPageChange(page + 1)} disabled={page >= pageCount}>Berikutnya <ChevronRight size={15} /></button>
+    </div>
+    <form className="pagination-jump" onSubmit={goToPage}>
+      <label htmlFor={pageInputId}>Halaman</label>
+      <input id={pageInputId} className="pagination-page-input" type="number" min="1" max={pageCount} value={pageInput} onChange={(event) => setPageInput(event.target.value)} />
+      <span>dari {pageCount}</span>
+      <button type="submit" className="button button-quiet button-small" disabled={!canGoToPage}>Ke</button>
+    </form>
+  </nav>;
+}
+
 function StudentsPage({ students, transferRecords, exitedRecords, photos, classes, year, canMoveClass, busy, onPreviewImport, onImport, onAcademicYears, onClasses, onAdd, onPreview, onEdit, onDelete, onDeleteTransfer, onReactivateTransfer, onDeleteMany, onMoveClass, onTransfer, onExit, onReactivateExit, onDeleteExit, onGraduate, isAdmin }) {
   const [search, setSearch] = useState("");
   const [classFilter, setClassFilter] = useState("Semua kelas");
@@ -2749,6 +2800,7 @@ function StudentsPage({ students, transferRecords, exitedRecords, photos, classe
     && (classFilter === "Semua kelas" || item.kelas === classFilter)
     && (genderFilter === "Semua jenis kelamin" || item.jenis_kelamin === genderFilter))
     .sort(compareClassThenName);
+  const pagination = usePaginatedItems(filtered, JSON.stringify([year, search, classFilter, genderFilter]));
   const photosByStudent = useMemo(() => {
     const resolveStudent = createStudentResolver(students);
     const byStudent = new Map();
@@ -2763,11 +2815,11 @@ function StudentsPage({ students, transferRecords, exitedRecords, photos, classe
       || String(right.semester || "").localeCompare(String(left.semester || ""))));
     return byStudent;
   }, [photos, students]);
-  const allFilteredSelected = filtered.length > 0 && filtered.every((student) => selectedIds.has(student.id));
-  const someFilteredSelected = filtered.some((student) => selectedIds.has(student.id));
+  const allFilteredSelected = pagination.items.length > 0 && pagination.items.every((student) => selectedIds.has(student.id));
+  const someFilteredSelected = pagination.items.some((student) => selectedIds.has(student.id));
   const toggleAllFiltered = (checked) => setSelectedIds((current) => {
     const next = new Set(current);
-    filtered.forEach((student) => checked ? next.add(student.id) : next.delete(student.id));
+    pagination.items.forEach((student) => checked ? next.add(student.id) : next.delete(student.id));
     return next;
   });
   const confirmDeleteSelected = async () => {
@@ -2832,7 +2884,7 @@ function StudentsPage({ students, transferRecords, exitedRecords, photos, classe
         <Field label="Jenis kelamin"><CustomSelect className="filter-select" value={genderFilter} onChange={(event) => setGenderFilter(event.target.value)} ariaLabel="Filter jenis kelamin" options={["Semua jenis kelamin", ...genderOptions]} /></Field>
         {activeFilters > 0 && <button type="button" className="button button-quiet button-small clear-student-filters" onClick={() => { setClassFilter("Semua kelas"); setGenderFilter("Semua jenis kelamin"); }}>Reset filter</button>}
       </div>}
-      <div className="table-scroll"><table className="data-table full-table"><thead><tr>{isAdmin && <th className="selection-column"><input type="checkbox" aria-label="Pilih semua siswa yang tampil" checked={allFilteredSelected} ref={(element) => { if (element) element.indeterminate = someFilteredSelected && !allFilteredSelected; }} onChange={(event) => toggleAllFiltered(event.target.checked)} disabled={!filtered.length || busy} /></th>}<th>No.</th><th>Siswa</th><th>NIS</th><th>Kelas</th><th>Jenis Kelamin</th><th>Aksi</th></tr></thead><tbody>{filtered.map((student, index) => {
+      <div className="table-scroll"><table className="data-table full-table"><thead><tr>{isAdmin && <th className="selection-column"><input type="checkbox" aria-label="Pilih semua siswa di halaman ini" checked={allFilteredSelected} ref={(element) => { if (element) element.indeterminate = someFilteredSelected && !allFilteredSelected; }} onChange={(event) => toggleAllFiltered(event.target.checked)} disabled={!pagination.items.length || busy} /></th>}<th>No.</th><th>Siswa</th><th>NIS</th><th>Kelas</th><th>Jenis Kelamin</th><th>Aksi</th></tr></thead><tbody>{pagination.items.map((student, index) => {
         const studentPhoto = photosByStudent.get(student.id)?.[0];
         const directPhoto = student.fotoProfil && (/^data:image\//i.test(student.fotoProfil)
           || isExternalPhotoUrl(student.fotoProfil) || isFirebaseDownloadUrl(student.fotoProfil))
@@ -2842,8 +2894,9 @@ function StudentsPage({ students, transferRecords, exitedRecords, photos, classe
           if (event.target.checked) next.add(student.id);
           else next.delete(student.id);
           return next;
-        })} disabled={busy} /></td>}<td className="tabular-nums">{index + 1}</td><td><div className="student-cell"><StudentPhotoAvatar name={student.nama} photo={studentPhoto || (student.fotoProfil ? { url: student.fotoProfil } : null)} src={directPhoto} /><b>{student.nama}</b></div></td><td className="tabular-nums">{student.nis || "—"}</td><td><span className="class-tag">{student.kelas || "—"}</span></td><td>{student.jenis_kelamin || "—"}</td><td><div className="row-actions"><button className="row-icon" title="Pratinjau siswa" aria-label={`Pratinjau data ${student.nama}`} onClick={() => onPreview(student)}><Eye size={15} /></button><button className="row-icon" title="Edit siswa" onClick={() => onEdit(student)}><Pencil size={15} /></button><button className="row-icon" title="Catat siswa pindah" aria-label={`Catat ${student.nama} pindah`} disabled={busy} onClick={() => onTransfer(student)}><ArrowLeftRight size={15} /></button><button className="row-icon" title="Catat siswa keluar" aria-label={`Catat ${student.nama} keluar`} disabled={busy} onClick={() => onExit(student)}><LogOut size={15} /></button><button className="row-icon" title="Tandai lulus" aria-label={`Tandai ${student.nama} lulus`} disabled={busy} onClick={() => onGraduate(student)}><GraduationCap size={15} /></button>{isAdmin && <button className="row-icon danger-icon" title="Hapus siswa" onClick={() => onDelete(student)}><Trash2 size={15} /></button>}</div></td></tr>;
+        })} disabled={busy} /></td>}<td className="tabular-nums">{pagination.startIndex + index + 1}</td><td><div className="student-cell"><StudentPhotoAvatar name={student.nama} photo={studentPhoto || (student.fotoProfil ? { url: student.fotoProfil } : null)} src={directPhoto} /><b>{student.nama}</b></div></td><td className="tabular-nums">{student.nis || "—"}</td><td><span className="class-tag">{student.kelas || "—"}</span></td><td>{student.jenis_kelamin || "—"}</td><td><div className="row-actions"><button className="row-icon" title="Pratinjau siswa" aria-label={`Pratinjau data ${student.nama}`} onClick={() => onPreview(student)}><Eye size={15} /></button><button className="row-icon" title="Edit siswa" onClick={() => onEdit(student)}><Pencil size={15} /></button><button className="row-icon" title="Catat siswa pindah" aria-label={`Catat ${student.nama} pindah`} disabled={busy} onClick={() => onTransfer(student)}><ArrowLeftRight size={15} /></button><button className="row-icon" title="Catat siswa keluar" aria-label={`Catat ${student.nama} keluar`} disabled={busy} onClick={() => onExit(student)}><LogOut size={15} /></button><button className="row-icon" title="Tandai lulus" aria-label={`Tandai ${student.nama} lulus`} disabled={busy} onClick={() => onGraduate(student)}><GraduationCap size={15} /></button>{isAdmin && <button className="row-icon danger-icon" title="Hapus siswa" onClick={() => onDelete(student)}><Trash2 size={15} /></button>}</div></td></tr>;
       })}</tbody></table>{!filtered.length && <EmptyState text={students.length ? "Tidak ada siswa yang cocok dengan pencarian atau filter." : "Belum ada data siswa."} action={!students.length ? "+ Tambah Siswa" : null} onClick={onAdd} />}</div>
+      <Pagination total={filtered.length} itemLabel="siswa" page={pagination.page} pageCount={pagination.pageCount} pageSize={pagination.pageSize} startIndex={pagination.startIndex} onPageChange={pagination.setPage} />
     </div>
     {isAdmin && selectedIds.size > 0 && <div className="bulk-selection-bar" role="region" aria-label="Aksi siswa terpilih"><span><b>{selectedIds.size}</b> siswa dipilih</span>{selectedIds.size > 200 && <small>Pilih maksimal 200 siswa untuk aksi massal.</small>}<button className="button button-quiet button-small" onClick={() => { setClassMoveTarget(""); setClassMoveOpen(true); }} disabled={busy || selectedIds.size > 200 || !canMoveClass} title={!canMoveClass ? "Pindah kelas hanya tersedia pada tahun pelajaran aktif." : "Pindah kelas siswa terpilih"}><ArrowLeftRight size={15} /> Pindah Kelas</button><button className="button button-danger button-small" onClick={() => setDeleteSelectedOpen(true)} disabled={busy || selectedIds.size > 200}><Trash2 size={15} /> Hapus Terpilih</button><button className="bulk-clear-button" onClick={() => setSelectedIds(new Set())} disabled={busy}>Batal pilih</button></div>}
     {transferArchiveOpen && <TransferArchiveModal records={transferRecords} busy={busy} isAdmin={isAdmin} onReactivate={onReactivateTransfer} onDelete={onDeleteTransfer} onClose={() => setTransferArchiveOpen(false)} onAdd={() => { setTransferArchiveOpen(false); setTransferSelectOpen(true); }} />}
@@ -2884,11 +2937,12 @@ function AlumniPage({ alumni, busy, isAdmin, onAdd, onEdit, onPreview, onReactiv
     .filter((record) => `${record.nama || ""} ${record.nis || ""} ${record.kelasTerakhir || ""}`.toLocaleLowerCase().includes(search.toLocaleLowerCase())
       && (yearFilter === "Semua tahun" || record.tahunLulus === yearFilter))
     .sort((left, right) => compareClassThenName(left, right, (record) => record.kelasTerakhir || record.kelas || ""));
-  const allFilteredSelected = filtered.length > 0 && filtered.every((record) => selectedIds.has(record.id));
-  const someFilteredSelected = filtered.some((record) => selectedIds.has(record.id));
+  const pagination = usePaginatedItems(filtered, JSON.stringify([search, yearFilter]));
+  const allFilteredSelected = pagination.items.length > 0 && pagination.items.every((record) => selectedIds.has(record.id));
+  const someFilteredSelected = pagination.items.some((record) => selectedIds.has(record.id));
   const toggleAllFiltered = (checked) => setSelectedIds((current) => {
     const next = new Set(current);
-    filtered.forEach((record) => checked ? next.add(record.id) : next.delete(record.id));
+    pagination.items.forEach((record) => checked ? next.add(record.id) : next.delete(record.id));
     return next;
   });
   const confirmDeleteSelected = async () => {
@@ -2901,14 +2955,15 @@ function AlumniPage({ alumni, busy, isAdmin, onAdd, onEdit, onPreview, onReactiv
     <PageTitle title="Data Alumni" action={<button className="button button-primary" onClick={onAdd}><Plus size={16} /> Tambah Alumni</button>} />
     <div className="panel page-panel">
       <div className="toolbar student-toolbar"><div className="search-field"><Search size={16} /><input placeholder="Cari nama, NIS, atau kelas terakhir..." value={search} onChange={(event) => setSearch(event.target.value)} /></div><CustomSelect className="filter-select" value={yearFilter} onChange={(event) => setYearFilter(event.target.value)} ariaLabel="Filter tahun pelajaran lulus" options={["Semua tahun", ...years]} /><span className="result-count">{filtered.length} alumni</span></div>
-      <div className="table-scroll"><table className="data-table full-table"><thead><tr>{isAdmin && <th className="selection-column"><input type="checkbox" aria-label="Pilih semua alumni yang tampil" checked={allFilteredSelected} ref={(element) => { if (element) element.indeterminate = someFilteredSelected && !allFilteredSelected; }} onChange={(event) => toggleAllFiltered(event.target.checked)} disabled={!filtered.length || busy} /></th>}<th>No.</th><th>NIS</th><th>Nama Alumni</th><th>Kelas Terakhir</th><th>Tahun Lulus</th><th>Sumber</th><th>Aksi</th></tr></thead><tbody>{filtered.map((record, index) => <tr key={record.id}>
+      <div className="table-scroll"><table className="data-table full-table"><thead><tr>{isAdmin && <th className="selection-column"><input type="checkbox" aria-label="Pilih semua alumni di halaman ini" checked={allFilteredSelected} ref={(element) => { if (element) element.indeterminate = someFilteredSelected && !allFilteredSelected; }} onChange={(event) => toggleAllFiltered(event.target.checked)} disabled={!pagination.items.length || busy} /></th>}<th>No.</th><th>NIS</th><th>Nama Alumni</th><th>Kelas Terakhir</th><th>Tahun Lulus</th><th>Sumber</th><th>Aksi</th></tr></thead><tbody>{pagination.items.map((record, index) => <tr key={record.id}>
         {isAdmin && <td className="selection-column"><input type="checkbox" aria-label={`Pilih alumni ${record.nama || record.nis}`} checked={selectedIds.has(record.id)} onChange={(event) => setSelectedIds((current) => {
           const next = new Set(current);
           if (event.target.checked) next.add(record.id);
           else next.delete(record.id);
           return next;
-        })} disabled={busy} /></td>}<td className="tabular-nums">{index + 1}</td><td className="tabular-nums">{record.nis || "—"}</td><td><b>{record.nama || "—"}</b></td><td>{record.kelasTerakhir || record.kelas || "—"}</td><td>{record.tahunLulus || "—"}</td><td>{record.sumber === "kelulusan" ? "Siswa lulus" : "Ditambahkan manual"}</td><td><div className="row-actions"><button className="row-icon" title={`Pratinjau alumni ${record.nama}`} aria-label={`Pratinjau data ${record.nama}`} onClick={() => onPreview(record)}><Eye size={15} /></button><button className="row-icon" title={`Edit alumni ${record.nama}`} aria-label={`Edit alumni ${record.nama}`} onClick={() => onEdit(record)} disabled={busy}><Pencil size={15} /></button>{isAdmin && <><button className="row-icon" title={`Aktifkan kembali ${record.nama}`} aria-label={`Aktifkan kembali ${record.nama}`} onClick={() => onReactivate(record)} disabled={busy}><RotateCcw size={15} /></button><button className="row-icon danger-icon" title={`Hapus alumni ${record.nama}`} aria-label={`Hapus alumni ${record.nama}`} onClick={() => onDelete(record)} disabled={busy}><Trash2 size={15} /></button></>}</div></td>
+        })} disabled={busy} /></td>}<td className="tabular-nums">{pagination.startIndex + index + 1}</td><td className="tabular-nums">{record.nis || "—"}</td><td><b>{record.nama || "—"}</b></td><td>{record.kelasTerakhir || record.kelas || "—"}</td><td>{record.tahunLulus || "—"}</td><td>{record.sumber === "kelulusan" ? "Siswa lulus" : "Ditambahkan manual"}</td><td><div className="row-actions"><button className="row-icon" title={`Pratinjau alumni ${record.nama}`} aria-label={`Pratinjau data ${record.nama}`} onClick={() => onPreview(record)}><Eye size={15} /></button><button className="row-icon" title={`Edit alumni ${record.nama}`} aria-label={`Edit alumni ${record.nama}`} onClick={() => onEdit(record)} disabled={busy}><Pencil size={15} /></button>{isAdmin && <><button className="row-icon" title={`Aktifkan kembali ${record.nama}`} aria-label={`Aktifkan kembali ${record.nama}`} onClick={() => onReactivate(record)} disabled={busy}><RotateCcw size={15} /></button><button className="row-icon danger-icon" title={`Hapus alumni ${record.nama}`} aria-label={`Hapus alumni ${record.nama}`} onClick={() => onDelete(record)} disabled={busy}><Trash2 size={15} /></button></>}</div></td>
       </tr>)}</tbody></table>{!filtered.length && <EmptyState text={alumni.length ? "Tidak ada alumni yang cocok dengan pencarian." : "Belum ada data alumni."} action={!alumni.length ? "+ Tambah Alumni" : null} onClick={onAdd} />}</div>
+      <Pagination total={filtered.length} itemLabel="alumni" page={pagination.page} pageCount={pagination.pageCount} pageSize={pagination.pageSize} startIndex={pagination.startIndex} onPageChange={pagination.setPage} />
     </div>
     {isAdmin && selectedIds.size > 0 && <div className="bulk-selection-bar" role="region" aria-label="Aksi alumni terpilih"><span><b>{selectedIds.size}</b> alumni dipilih</span>{selectedIds.size > 200 && <small>Pilih maksimal 200 alumni sekali hapus.</small>}<button className="button button-danger button-small" onClick={() => setDeleteSelectedOpen(true)} disabled={busy || selectedIds.size > 200}><Trash2 size={15} /> Hapus Terpilih</button><button className="bulk-clear-button" onClick={() => setSelectedIds(new Set())} disabled={busy}>Batal pilih</button></div>}
     {deleteSelectedOpen && <ConfirmModal title="Pindahkan alumni terpilih?" text={`Sebanyak ${selectedIds.size} alumni akan dipindahkan ke kotak sampah dan masih dapat dipulihkan dari Pengaturan.`} onCancel={() => setDeleteSelectedOpen(false)} onConfirm={confirmDeleteSelected} busy={busy} confirmLabel="Pindahkan" />}
@@ -3248,11 +3303,12 @@ function AttendancePage({ students, records, year, academicYears, canAdd, busy, 
       && (statusFilter === "Semua status" || item.status === statusFilter))
       .sort((left, right) => compareClassThenName(left, right, classNameForRecord, (record) => recordStudentName(record, students))
         || String(right.tanggal || "").localeCompare(String(left.tanggal || "")));
-    const allFilteredSelected = filtered.length > 0 && filtered.every((item) => selectedIds.has(item.id));
-    const someFilteredSelected = filtered.some((item) => selectedIds.has(item.id));
+    const pagination = usePaginatedItems(filtered, JSON.stringify([year, search, classFilter, semesterFilter, statusFilter]));
+    const allFilteredSelected = pagination.items.length > 0 && pagination.items.every((item) => selectedIds.has(item.id));
+    const someFilteredSelected = pagination.items.some((item) => selectedIds.has(item.id));
     const toggleAllFiltered = (checked) => setSelectedIds((current) => {
       const next = new Set(current);
-      filtered.forEach((item) => checked ? next.add(item.id) : next.delete(item.id));
+      pagination.items.forEach((item) => checked ? next.add(item.id) : next.delete(item.id));
       return next;
     });
     const confirmDeleteSelected = async () => {
@@ -3281,7 +3337,7 @@ function AttendancePage({ students, records, year, academicYears, canAdd, busy, 
           <Field label="Status kehadiran"><CustomSelect className="filter-select" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} ariaLabel="Filter status kehadiran" options={["Semua status", "Hadir", "Izin", "Sakit", "Alpa"]} /></Field>
           {activeFilters > 0 && <button type="button" className="button button-quiet button-small clear-student-filters" onClick={() => { setClassFilter("Semua kelas"); setSemesterFilter("Semua semester"); setStatusFilter("Semua status"); }}>Reset filter</button>}
         </div>}
-        <div className="table-scroll"><table className="data-table full-table"><thead><tr>{isAdmin && <th className="selection-column"><input type="checkbox" aria-label="Pilih semua absensi yang tampil" checked={allFilteredSelected} ref={(element) => { if (element) element.indeterminate = someFilteredSelected && !allFilteredSelected; }} onChange={(event) => toggleAllFiltered(event.target.checked)} disabled={!filtered.length || busy} /></th>}<th>Tanggal</th><th>Kelas</th><th>Nama Siswa</th><th>Status Kehadiran</th><th>Aksi</th></tr></thead><tbody>{filtered.map((item) => <tr key={item.id}>{isAdmin && <td className="selection-column"><input type="checkbox" aria-label={`Pilih absensi ${recordStudentName(item, students)} tanggal ${formatDateId(item.tanggal)}`} checked={selectedIds.has(item.id)} onChange={(event) => setSelectedIds((current) => {
+        <div className="table-scroll"><table className="data-table full-table"><thead><tr>{isAdmin && <th className="selection-column"><input type="checkbox" aria-label="Pilih semua absensi di halaman ini" checked={allFilteredSelected} ref={(element) => { if (element) element.indeterminate = someFilteredSelected && !allFilteredSelected; }} onChange={(event) => toggleAllFiltered(event.target.checked)} disabled={!pagination.items.length || busy} /></th>}<th>Tanggal</th><th>Kelas</th><th>Nama Siswa</th><th>Status Kehadiran</th><th>Aksi</th></tr></thead><tbody>{pagination.items.map((item) => <tr key={item.id}>{isAdmin && <td className="selection-column"><input type="checkbox" aria-label={`Pilih absensi ${recordStudentName(item, students)} tanggal ${formatDateId(item.tanggal)}`} checked={selectedIds.has(item.id)} onChange={(event) => setSelectedIds((current) => {
           const next = new Set(current);
           if (event.target.checked) next.add(item.id);
           else next.delete(item.id);
@@ -3289,6 +3345,7 @@ function AttendancePage({ students, records, year, academicYears, canAdd, busy, 
         })} disabled={busy} /></td>}<td>{formatDateId(item.tanggal)}</td><td><span className="class-tag">{item.kelas || resolveStudentForRecord(item, students)?.kelas || "—"}</span></td><td><b>{recordStudentName(item, students)}</b></td><td><span className={`status-tag ${item.status === "Hadir" ? "status-ok" : "status-warn"}`}>{item.status || "Belum ditentukan"}</span></td><td><div className="row-actions"><button className="row-icon" title="Pratinjau absensi" aria-label={`Pratinjau absensi ${recordStudentName(item, students)}`} onClick={() => onPreview(item)}><Eye size={15} /></button><button className="row-icon" title="Edit absensi" onClick={() => onEdit(item)}><Pencil size={15} /></button>{isAdmin && <button className="row-icon danger-icon" title="Hapus absensi" onClick={() => onDelete(item)}><Trash2 size={15} /></button>}</div></td></tr>)}</tbody></table>
           {!filtered.length && <EmptyState text={records.length ? "Tidak ada absensi yang cocok dengan pencarian." : "Belum ada data absensi."} action={!records.length ? "+ Catat Absensi" : null} onClick={onAdd} />}
         </div>
+        <Pagination total={filtered.length} itemLabel="catatan absensi" page={pagination.page} pageCount={pagination.pageCount} pageSize={pagination.pageSize} startIndex={pagination.startIndex} onPageChange={pagination.setPage} />
       </div>
       {isAdmin && selectedIds.size > 0 && <div className="bulk-selection-bar" role="region" aria-label="Aksi absensi terpilih"><span><b>{selectedIds.size}</b> absensi dipilih</span>{selectedIds.size > 200 && <small>Pilih maksimal 200 absensi sekali hapus.</small>}<button className="button button-danger button-small" onClick={() => setDeleteSelectedOpen(true)} disabled={busy || selectedIds.size > 200}><Trash2 size={15} /> Hapus Terpilih</button><button className="bulk-clear-button" onClick={() => setSelectedIds(new Set())} disabled={busy}>Batal pilih</button></div>}
       {deleteSelectedOpen && <ConfirmModal title="Pindahkan absensi terpilih?" text={`Sebanyak ${selectedIds.size} catatan absensi akan dipindahkan ke kotak sampah dan masih dapat dipulihkan dari Pengaturan.`} onCancel={() => setDeleteSelectedOpen(false)} onConfirm={confirmDeleteSelected} busy={busy} confirmLabel="Pindahkan" />}
@@ -3417,11 +3474,12 @@ function GradesPage({ students, grades, year, busy, onAdd, onSubjects, onPreview
     (record) => resolveStudent(record)?.nama || record.siswa || "",
   ) || String(left.semester || "").localeCompare(String(right.semester || ""), "id")
     || String(left.mata_pelajaran || "").localeCompare(String(right.mata_pelajaran || ""), "id"));
-  const allFilteredSelected = filtered.length > 0 && filtered.every((item) => selectedIds.has(item.id));
-  const someFilteredSelected = filtered.some((item) => selectedIds.has(item.id));
+  const pagination = usePaginatedItems(filtered, JSON.stringify([year, search, classFilter, semester]));
+  const allFilteredSelected = pagination.items.length > 0 && pagination.items.every((item) => selectedIds.has(item.id));
+  const someFilteredSelected = pagination.items.some((item) => selectedIds.has(item.id));
   const toggleAllFiltered = (checked) => setSelectedIds((current) => {
     const next = new Set(current);
-    filtered.forEach((item) => checked ? next.add(item.id) : next.delete(item.id));
+    pagination.items.forEach((item) => checked ? next.add(item.id) : next.delete(item.id));
     return next;
   });
   const confirmDeleteSelected = async () => {
@@ -3438,7 +3496,7 @@ function GradesPage({ students, grades, year, busy, onAdd, onSubjects, onPreview
         <Field label="Semester"><CustomSelect className="filter-select" value={semester} onChange={(event) => setSemester(event.target.value)} ariaLabel="Filter semester nilai" options={["Semua semester", "Semester 1", "Semester 2"]} /></Field>
         {activeFilters > 0 && <button type="button" className="button button-quiet button-small clear-student-filters" onClick={() => { setClassFilter("Semua kelas"); setSemester("Semua semester"); }}>Reset filter</button>}
       </div>}
-      <div className="table-scroll"><table className="data-table full-table"><thead><tr>{isAdmin && <th className="selection-column"><input type="checkbox" aria-label="Pilih semua nilai yang tampil" checked={allFilteredSelected} ref={(element) => { if (element) element.indeterminate = someFilteredSelected && !allFilteredSelected; }} onChange={(event) => toggleAllFiltered(event.target.checked)} disabled={!filtered.length || busy} /></th>}<th>Nama Siswa</th><th>Kelas</th><th>Mata Pelajaran</th><th>Jenis Nilai</th><th>Nilai</th><th>Semester</th><th>Aksi</th></tr></thead><tbody>{filtered.map((item) => {
+      <div className="table-scroll"><table className="data-table full-table"><thead><tr>{isAdmin && <th className="selection-column"><input type="checkbox" aria-label="Pilih semua nilai di halaman ini" checked={allFilteredSelected} ref={(element) => { if (element) element.indeterminate = someFilteredSelected && !allFilteredSelected; }} onChange={(event) => toggleAllFiltered(event.target.checked)} disabled={!pagination.items.length || busy} /></th>}<th>Nama Siswa</th><th>Kelas</th><th>Mata Pelajaran</th><th>Jenis Nilai</th><th>Nilai</th><th>Semester</th><th>Aksi</th></tr></thead><tbody>{pagination.items.map((item) => {
         const student = resolveStudent(item);
         return <tr key={item.id}>{isAdmin && <td className="selection-column"><input type="checkbox" aria-label={`Pilih nilai ${item.mata_pelajaran} untuk ${student?.nama || item.siswa || "siswa"}`} checked={selectedIds.has(item.id)} onChange={(event) => setSelectedIds((current) => {
           const next = new Set(current);
@@ -3447,6 +3505,7 @@ function GradesPage({ students, grades, year, busy, onAdd, onSubjects, onPreview
           return next;
         })} disabled={busy} /></td>}<td><b>{student?.nama || item.siswa || "—"}</b></td><td><span className="class-tag">{item.kelas || student?.kelas || "—"}</span></td><td>{item.mata_pelajaran}</td><td>{item.jenis_nilai || "Ujian Semester"}</td><td><span className="score-pill">{formatNumber(item.nilai)}</span></td><td>{item.semester}</td><td><div className="row-actions"><button className="row-icon" onClick={() => onPreview(item)} title="Pratinjau nilai" aria-label={`Pratinjau nilai ${item.mata_pelajaran}`}><Eye size={15} /></button><button className="row-icon" onClick={() => onEdit(item)} title="Edit"><Pencil size={15} /></button>{isAdmin && <button className="row-icon danger-icon" onClick={() => onDelete(item)} title="Hapus"><Trash2 size={15} /></button>}</div></td></tr>;
       })}</tbody></table>{!filtered.length && <EmptyState text="Nilai untuk filter ini belum tersedia." action="+ Input Nilai" onClick={onAdd} />}</div>
+      <Pagination total={filtered.length} itemLabel="nilai" page={pagination.page} pageCount={pagination.pageCount} pageSize={pagination.pageSize} startIndex={pagination.startIndex} onPageChange={pagination.setPage} />
     </div>
     {isAdmin && selectedIds.size > 0 && <div className="bulk-selection-bar" role="region" aria-label="Aksi nilai terpilih"><span><b>{selectedIds.size}</b> nilai dipilih</span>{selectedIds.size > 200 && <small>Pilih maksimal 200 nilai sekali hapus.</small>}<button className="button button-danger button-small" onClick={() => setDeleteSelectedOpen(true)} disabled={busy || selectedIds.size > 200}><Trash2 size={15} /> Hapus Terpilih</button><button className="bulk-clear-button" onClick={() => setSelectedIds(new Set())} disabled={busy}>Batal pilih</button></div>}
     {deleteSelectedOpen && <ConfirmModal title="Pindahkan nilai terpilih?" text={`Sebanyak ${selectedIds.size} nilai akan dipindahkan ke kotak sampah dan dapat dipulihkan dari Pengaturan.`} onCancel={() => setDeleteSelectedOpen(false)} onConfirm={confirmDeleteSelected} busy={busy} confirmLabel="Pindahkan" />}
@@ -3478,6 +3537,7 @@ function PhotosPage({ students, alumni, photos, year, onManageStudents, onDelete
     (photo) => recordStudentName(photo, students),
   ) || String(right.tahunPelajaran || "").localeCompare(String(left.tahunPelajaran || ""))
     || String(right.semester || "").localeCompare(String(left.semester || "")));
+  const pagination = usePaginatedItems(filtered, JSON.stringify([year, query, classFilter, semesterFilter]));
   return <><PageTitle eyebrow="DOKUMENTASI SISWA" title="Foto Semester" description="Simpan foto perkembangan siswa per semester dalam arsip digital." action={<div className="page-actions"><button type="button" className="button button-quiet" onClick={() => setDownloadOpen(true)}><ArrowDownToLine size={16} /> Unduh Foto ZIP</button><button type="button" className="button button-primary" onClick={onManageStudents}><Users size={16} /> Buka Data Siswa</button></div>} />
     <div className="panel page-panel"><div className="toolbar student-toolbar"><div className="search-field"><Search size={16} /><input placeholder="Cari nama siswa..." value={query} onChange={(event) => setQuery(event.target.value)} /></div><button type="button" className={`button ${activeFilters ? "button-primary" : "button-quiet"} student-filter-toggle`} aria-expanded={filtersOpen} aria-controls="photo-filter-fields" onClick={() => setFiltersOpen((open) => !open)}><Filter size={15} /> Filter{activeFilters > 0 && <span className="filter-count">{activeFilters}</span>}</button><span className="result-count">{filtered.length} foto</span></div>
       {filtersOpen && <div id="photo-filter-fields" className="student-filter-fields">
@@ -3485,7 +3545,8 @@ function PhotosPage({ students, alumni, photos, year, onManageStudents, onDelete
         <Field label="Semester"><CustomSelect className="filter-select" value={semesterFilter} onChange={(event) => setSemesterFilter(event.target.value)} ariaLabel="Filter semester foto" options={["Semua semester", "Semester 1", "Semester 2"]} /></Field>
         {activeFilters > 0 && <button type="button" className="button button-quiet button-small clear-student-filters" onClick={() => { setClassFilter("Semua kelas"); setSemesterFilter("Semua semester"); }}>Reset filter</button>}
       </div>}
-      {filtered.length ? <div className="photo-grid">{filtered.map((item) => <article className="photo-card" key={item.id}><PhotoAnchor photo={item} className="photo-card-image"><PhotoImage photo={item} alt={`Foto ${recordStudentName(item, students)}`} fallback={<Album size={27} />} /></PhotoAnchor><div className="photo-card-copy"><div><b>{recordStudentName(item, students)}</b><span>{displaySemester(item.semester)} · {item.tahunPelajaran || "—"}</span></div><div className="row-actions"><PhotoAnchor photo={item} className="row-icon" title="Lihat foto"><ArrowDownToLine size={15} /></PhotoAnchor>{isAdmin && <button className="row-icon danger-icon" onClick={() => onDelete(item)} title="Hapus"><Trash2 size={15} /></button>}</div></div></article>)}</div> : <EmptyState text="Belum ada foto untuk tahun pelajaran ini." action="+ Buka Data Siswa" onClick={onManageStudents} />}
+      {filtered.length ? <div className="photo-grid">{pagination.items.map((item) => <article className="photo-card" key={item.id}><PhotoAnchor photo={item} className="photo-card-image"><PhotoImage photo={item} alt={`Foto ${recordStudentName(item, students)}`} fallback={<Album size={27} />} /></PhotoAnchor><div className="photo-card-copy"><div><b>{recordStudentName(item, students)} <span className="photo-class-name">· {getPhotoClass(item) || "—"}</span></b><span>{displaySemester(item.semester)} · {item.tahunPelajaran || "—"}</span></div><div className="row-actions"><PhotoAnchor photo={item} className="row-icon" title="Lihat foto"><ArrowDownToLine size={15} /></PhotoAnchor>{isAdmin && <button className="row-icon danger-icon" onClick={() => onDelete(item)} title="Hapus"><Trash2 size={15} /></button>}</div></div></article>)}</div> : <EmptyState text="Belum ada foto untuk tahun pelajaran ini." action="+ Buka Data Siswa" onClick={onManageStudents} />}
+      <Pagination total={filtered.length} itemLabel="foto" page={pagination.page} pageCount={pagination.pageCount} pageSize={pagination.pageSize} startIndex={pagination.startIndex} onPageChange={pagination.setPage} />
     </div>
     {downloadOpen && <PhotoZipDownloadModal photos={visiblePhotos} students={students} year={year} onClose={() => setDownloadOpen(false)} />}
   </>;
