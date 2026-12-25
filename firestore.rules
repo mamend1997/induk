@@ -211,8 +211,10 @@ service cloud.firestore {
         && nonBlank(request.resource.data.kelas)
         && canAccessClass(request.resource.data.kelas)
         && request.resource.data.url is string
-        && request.resource.data.storagePath is string
-        && (request.resource.data.storagePath.size() > 0
+        && (!('storagePath' in request.resource.data)
+          || request.resource.data.storagePath is string)
+        && ((('storagePath' in request.resource.data)
+            && request.resource.data.storagePath.size() > 0)
           || (request.resource.data.url.size() > 0
             && request.resource.data.url.matches('https://.+')))
         && request.resource.data.semester is string
