@@ -2005,6 +2005,31 @@ function App() {
     } catch (error) { toastMessage(getError(error)); }
     finally { setBusy(false); }
   };
+  const removeMovementRecords = async (recordIds) => {
+    if (!isAdmin) {
+      toastMessage("Hanya administrator yang dapat menghapus riwayat pergerakan.");
+      return false;
+    }
+    if (!Array.isArray(recordIds) || !recordIds.length || recordIds.length > 200) {
+      toastMessage("Pilih antara 1 sampai 200 riwayat pergerakan.");
+      return false;
+    }
+    setBusy(true);
+    try {
+      await adminRequest("trash-records", { collectionName: "riwayat_siswa", recordIds });
+      toastSuccess(`${recordIds.length} riwayat pergerakan dipindahkan ke kotak sampah.`, {
+        activityType: "move",
+        resourceType: "trash",
+        count: recordIds.length,
+      });
+      return true;
+    } catch (error) {
+      toastMessage(getError(error));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
   const removeStudents = async (studentIds) => {
     if (preventDemoMutation()) return false;
     setBusy(true);
@@ -2636,6 +2661,8 @@ function App() {
         attendance={yearAttendance}
         events={data.riwayat_siswa.filter((event) => event.tahunPelajaran === year)}
         year={year}
+        isAdmin={isAdmin}
+        onDeleteMovements={removeMovementRecords}
         onExportError={(error) => toastMessage(`Ekspor Excel gagal: ${getError(error)}`)}
       />}
       {tab === "pengaturan" && <SettingsPage
@@ -4163,7 +4190,7 @@ function photoFileExtension(contentType) {
   return "jpg";
 }
 
-function ReportsPage({ students, allStudents, subjects, grades, attendance, events, year, onExportError }) {
+function ReportsPage({ students, allStudents, subjects, grades, attendance, events, year, isAdmin, onDeleteMovements, onExportError }) {
   const [activeTab, setActiveTab] = useState("summary");
   const [search, setSearch] = useState("");
   const [classFilter, setClassFilter] = useState("Semua kelas");
@@ -4173,6 +4200,8 @@ function ReportsPage({ students, allStudents, subjects, grades, attendance, even
   const [eventFilter, setEventFilter] = useState("Semua peristiwa");
   const [attendanceDateStart, setAttendanceDateStart] = useState("");
   const [attendanceDateEnd, setAttendanceDateEnd] = useState("");
+  const [selectedMovementIds, setSelectedMovementIds] = useState(new Set());
+  const [deleteMovementsTarget, setDeleteMovementsTarget] = useState(null);
 
   const report = buildStudentReports(students, grades, subjects);
   const resolveStudent = createStudentResolver(allStudents);
@@ -4203,6 +4232,23 @@ function ReportsPage({ students, allStudents, subjects, grades, attendance, even
     && (classFilter === "Semua kelas" || item.kelas === classFilter)
     && (eventFilter === "Semua peristiwa" || item.jenis === eventFilter))
     .sort((left, right) => String(right.createdAt || "").localeCompare(String(left.createdAt || "")));
+  useEffect(() => {
+    setSelectedMovementIds((current) => new Set([...current].filter((id) => eventRows.some((item) => item.id === id))));
+  }, [activeTab, search, classFilter, eventFilter, year]);
+  const allMovementsSelected = eventRows.length > 0 && eventRows.every((item) => selectedMovementIds.has(item.id));
+  const someMovementsSelected = eventRows.some((item) => selectedMovementIds.has(item.id));
+  const toggleAllMovements = (checked) => setSelectedMovementIds((current) => {
+    const next = new Set(current);
+    eventRows.forEach((item) => checked ? next.add(item.id) : next.delete(item.id));
+    return next;
+  });
+  const confirmDeleteMovements = async () => {
+    const ids = deleteMovementsTarget?.all ? eventRows.map((item) => item.id) : [...selectedMovementIds];
+    if (await onDeleteMovements(ids)) {
+      setSelectedMovementIds(new Set());
+      setDeleteMovementsTarget(null);
+    }
+  };
 
   const schoolAverages = report.filter((item) => item.nilaiRata !== undefined).map((item) => item.nilaiRata);
   const schoolAverage = schoolAverages.length ? average(schoolAverages) : undefined;
@@ -4302,7 +4348,19 @@ function ReportsPage({ students, allStudents, subjects, grades, attendance, even
     {activeTab === "students" && <div className="panel page-panel"><PanelHeading title="Laporan Siswa" /><div className="table-scroll"><table className="data-table full-table"><thead><tr><th>No</th><th>NIS</th><th>Nama Siswa</th><th>Kelas</th><th>Status Profil</th></tr></thead><tbody>{studentRows.map((item, index) => <tr key={item.id}><td>{index + 1}</td><td>{item.nis || "—"}</td><td><b>{item.nama}</b></td><td>{item.kelas || "—"}</td><td>{isStudentComplete(item) ? "Lengkap" : "Belum Lengkap"}</td></tr>)}</tbody></table></div></div>}
     {activeTab === "grades" && <div className="panel page-panel"><PanelHeading title="Laporan Nilai Ujian" /><div className="table-scroll"><table className="data-table full-table"><thead><tr><th>No</th><th>Nama Siswa</th><th>Kelas</th><th>Mata Pelajaran</th><th>Nilai</th><th>Semester</th></tr></thead><tbody>{gradeRows.map((item, index) => <tr key={item.id}><td>{index + 1}</td><td>{resolveStudent(item)?.nama || item.siswa || "—"}</td><td>{item.kelas || resolveStudent(item)?.kelas || "—"}</td><td>{item.mata_pelajaran || "—"}</td><td>{item.nilai ?? "—"}</td><td>{item.semester || "—"}</td></tr>)}</tbody></table></div></div>}
     {activeTab === "attendance" && <div className="panel page-panel"><PanelHeading title="Laporan Absensi" /><div className="table-scroll"><table className="data-table full-table"><thead><tr><th>No</th><th>Tanggal</th><th>Nama Siswa</th><th>Kelas</th><th>Status</th></tr></thead><tbody>{attendanceRows.map((item, index) => <tr key={item.id}><td>{index + 1}</td><td>{formatDateId(item.tanggal)}</td><td>{recordStudentName(item, allStudents)}</td><td>{item.kelas || "—"}</td><td>{item.status || "—"}</td></tr>)}</tbody></table></div></div>}
-    {activeTab === "movements" && <div className="panel page-panel"><PanelHeading title="Laporan Pergerakan Siswa" /><div className="table-scroll"><table className="data-table full-table"><thead><tr><th>No</th><th>Nama Siswa</th><th>Kelas</th><th>Peristiwa</th><th>Tanggal</th><th>Keterangan</th></tr></thead><tbody>{eventRows.map((item, index) => <tr key={item.id}><td>{index + 1}</td><td>{item.studentNama || "—"}</td><td>{item.kelas || "—"}</td><td>{item.jenis || "—"}</td><td>{formatDateId(item.createdAt)}</td><td>{item.detail || "—"}</td></tr>)}</tbody></table></div></div>}
+    {activeTab === "movements" && <div className="panel page-panel">
+      <div className="report-movement-heading"><PanelHeading title="Laporan Pergerakan Siswa" />{isAdmin && <div className="report-movement-actions">
+        {selectedMovementIds.size > 0 && <button type="button" className="button button-danger button-small" onClick={() => setDeleteMovementsTarget({ all: false })}><Trash2 size={14} /> Hapus terpilih ({selectedMovementIds.size})</button>}
+        {eventRows.length > 0 && <button type="button" className="button button-danger button-small" onClick={() => setDeleteMovementsTarget({ all: true })}><Trash2 size={14} /> Hapus semua hasil filter</button>}
+      </div>}</div>
+      <div className="table-scroll"><table className="data-table full-table"><thead><tr>{isAdmin && <th className="selection-column"><input type="checkbox" aria-label="Pilih semua riwayat pergerakan hasil filter" checked={allMovementsSelected} ref={(element) => { if (element) element.indeterminate = someMovementsSelected && !allMovementsSelected; }} onChange={(event) => toggleAllMovements(event.target.checked)} /></th>}<th>No</th><th>Nama Siswa</th><th>Kelas</th><th>Peristiwa</th><th>Tanggal</th><th>Keterangan</th></tr></thead><tbody>{eventRows.map((item, index) => <tr key={item.id}>{isAdmin && <td className="selection-column"><input type="checkbox" aria-label={`Pilih riwayat ${item.studentNama || item.id}`} checked={selectedMovementIds.has(item.id)} onChange={(event) => setSelectedMovementIds((current) => {
+        const next = new Set(current);
+        if (event.target.checked) next.add(item.id);
+        else next.delete(item.id);
+        return next;
+      })} /></td>}<td>{index + 1}</td><td>{item.studentNama || "—"}</td><td>{item.kelas || "—"}</td><td>{item.jenis || "—"}</td><td>{formatDateId(item.createdAt)}</td><td>{item.detail || "—"}</td></tr>)}</tbody></table></div>
+    </div>}
+    {deleteMovementsTarget && <ConfirmModal title="Hapus riwayat pergerakan?" text={deleteMovementsTarget.all ? `Semua ${eventRows.length} riwayat pada hasil filter akan dipindahkan ke kotak sampah.` : `Sebanyak ${selectedMovementIds.size} riwayat terpilih akan dipindahkan ke kotak sampah.`} onCancel={() => setDeleteMovementsTarget(null)} onConfirm={confirmDeleteMovements} busy={false} confirmLabel="Hapus Riwayat" />}
 
     {createPortal(<div className="report-print-document"><h1>Laporan {printTitle}</h1><p>Tahun Pelajaran {year}</p><table className="data-table report-print-table"><thead><tr>{printRows[0]?.map((header) => <th key={header}>{header}</th>)}</tr></thead><tbody>{printRows.slice(1).map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, cellIndex) => <td key={cellIndex}>{cell}</td>)}</tr>)}</tbody></table></div>, document.body)}
   </>;
