@@ -16,6 +16,7 @@ export const OPTIONAL_STUDENT_FIELD_GROUPS = [
       { key: "no_kk", label: "No. Kartu Keluarga (KK)", inputMode: "numeric" },
       { key: "agama", label: "Agama" },
       { key: "asal_sekolah_sebelumnya", label: "Asal Sekolah Sebelumnya" },
+      { key: "tanggal_masuk", label: "Tanggal Masuk Sekolah", type: "date" },
       { key: "npsn_sekolah_asal", label: "NPSN Sekolah Asal", inputMode: "numeric" },
       { key: "no_whatsapp_siswa", label: "No. WhatsApp Calon Siswa", type: "tel" },
       { key: "email_siswa_orang_tua", label: "Email Siswa / Orang Tua", type: "email" },

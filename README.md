@@ -18,11 +18,13 @@ Menu **Pengaturan** berisi tab Identitas Sekolah, Manajemen Pengguna, dan Kotak 
 
 | Fitur/Sheet lama | Firebase | Model utama |
 | --- | --- | --- |
-| `Users` dan `apiLogin` | Firebase Authentication + `users/{uid}` | Email/kata sandi dikelola di Firebase Auth. Profil berisi `nama`, `role` (`Admin`/`Guru`), `aktif` (boolean), opsional `kelas`, dan `fotoProfilData` terkompresi. Admin berikutnya dapat dikelola dari Pengaturan. |
+| `Users` dan `apiLogin` | Firebase Authentication + `users/{uid}` | Email/kata sandi dikelola di Firebase Auth. Profil berisi `nama`, `role` (`Admin`/`Guru`), `aktif` (boolean), daftar `kelasIds` untuk Guru (maksimal 30 kelas; `kelas` tetap dibaca sebagai format profil lama), dan `fotoProfilData` terkompresi. |
 | `Siswa` (`apiSaveRecord`, `apiDeleteRecord`) | `siswa/{id}` | `nis`, `nama`, `kelas`, `jenis_kelamin`, `tempat_lahir`, `tanggal_lahir`, `nama_wali`, `no_hp_wali`, `status_data`, `fotoProfil`. |
 | `Nilai` | `nilai/{id}` | `studentId`, `siswa` (salinan legacy/display), `mata_pelajaran`, `jenis_nilai`, `nilai`, `semester`, `tahunPelajaran`. Relasi utama adalah `studentId`; nama mapel disimpan sebagai teks agar nilai arsip tetap terbaca walau entri katalog dihapus. |
 | `Foto` | `foto/{id}` + Cloudflare R2 `fotos/{uid}/{studentId}/...` | `studentId`, `siswa`, `semester`, `tahunPelajaran`, `url`, `storagePath`, `storageProvider`. Foto R2 privat diakses memakai URL bertanda tangan singkat dari Pages Function; tautan eksternal lama tetap dapat dibaca. |
 | `Absensi` | `absensi/{id}` | `studentId`, `tanggal`, `kelas`, `siswa`, `status`; data lama masih dapat dibaca dan dilink saat diedit. |
+| Riwayat penempatan | `penempatan_siswa/{tahun-siswa}` | Snapshot `studentId`, `tahunPelajaran`, `kelas`, dan `status`; riwayat lama dapat disiapkan dari sumber dengan kelas yang konsisten. |
+| Riwayat status | `riwayat_siswa/{id}` | Peristiwa pindah, aktif kembali, naik kelas, dan lulus; hanya dapat ditambahkan dan ditampilkan pada pratinjau siswa. Bukan audit forensik. |
 | Katalog kelas | `kelas/{id}` | `nama`, `tingkat`, `waliKelas`, dan `namaNormalisasi` untuk mencegah duplikasi. Data kelas dipakai pada form siswa dan KPI dashboard. |
 | Mata pelajaran | `mata_pelajaran/{id}` | `nama`, `namaNormalisasi`, `kategori` (`Umum`/`Mulok`), dan `namaGuru`. Daftar serta perubahan katalog dilayani melalui Pages Function untuk staf aktif; penghapusan dibatasi ke Admin. |
 | Tahun pelajaran | `tahun_pelajaran/{id}` + `konfigurasi/tahunPelajaran` | Dokumen menyimpan `tahun`, `tanggalMulai`, dan `tanggalAkhir`; satu dokumen konfigurasi menyimpan `tahunAktif`, sehingga hanya ada satu tahun aktif. Nama tahun dikunci saat edit agar tetap cocok dengan arsip nilai/foto. Tahun dari data lama tetap tersedia untuk filter arsip. |
@@ -30,7 +32,7 @@ Menu **Pengaturan** berisi tab Identitas Sekolah, Manajemen Pengguna, dan Kotak 
 | Kotak sampah | `sampah/{id}` | Snapshot data yang dipindahkan, collection dan ID asal, waktu, serta staf penghapus. Dibaca/diubah hanya melalui Pages Function Admin. Foto Storage/R2 dipertahankan sampai penghapusan permanen. |
 | Statistik dashboard / filter tahun | Diolah dari koleksi Firestore | Persentase kelengkapan, cakupan foto, rata-rata, dan grafik dihitung dari data sesuai tahun pelajaran aktif. |
 
-`Code.gs` lama mengisi data contoh saat setup. Migrasi ini **tidak** menyalin data contoh atau data Sheets secara otomatis; contoh lokal yang tampil saat Firestore kosong hanya untuk pratinjau dan tidak tersimpan. Untuk siswa sebenarnya, unduh template Excel dari halaman Data Siswa dan impor file `.xlsx` yang sudah diisi, atau tambahkan siswa dari form. Untuk data nilai/foto/absensi lama, impor melalui Firebase Console/Admin SDK, pertahankan NIS sebagai string, isi `studentId`, dan isi `tahunPelajaran` pada nilai/foto agar relasinya tidak bergantung nama siswa. Foto lama Firebase Storage tetap dapat dibaca bila bucket lama masih aktif dan `VITE_FIREBASE_STORAGE_BUCKET` diatur; foto R2 menggunakan `storageProvider: "r2"` dan kunci objek di `storagePath`.
+`Code.gs` lama mengisi data contoh saat setup. Migrasi ini **tidak** menyalin data contoh atau data Sheets secara otomatis; contoh lokal yang tampil saat Firestore kosong hanya untuk pratinjau dan tidak tersimpan. Untuk siswa sebenarnya, unduh template Excel dari halaman Data Siswa dan impor file `.xlsx` yang sudah diisi, atau tambahkan siswa dari form. Untuk data nilai/foto/absensi lama, impor melalui Firebase Console/Admin SDK, pertahankan NIS sebagai string, isi `studentId`, dan isi `tahunPelajaran` pada nilai/foto agar relasinya tidak bergantung nama siswa. Foto R2 menggunakan `storageProvider: "r2"` dan kunci objek di `storagePath`.
 
 ## Menyiapkan Firebase
 
@@ -39,15 +41,15 @@ Menu **Pengaturan** berisi tab Identitas Sekolah, Manajemen Pengguna, dan Kotak 
 3. Buat akun Admin pertama di Firebase Authentication. Ambil UID-nya, lalu buat dokumen `users/{UID}` di Firestore, misalnya:
 
    ```json
-   { "nama": "Lita, S.Pd.", "role": "Guru", "aktif": true, "kelas": "VI" }
+   { "nama": "Lita, S.Pd.", "role": "Guru", "aktif": true, "kelasIds": ["VI"] }
    ```
 
-   Gunakan `role: "Admin"` untuk administrator. Peran Guru saat ini tetap dapat melihat semua kelas sesuai pilihan pemilik aplikasi. Profil Admin pertama dibuat melalui Firebase Console/Admin SDK; setelah itu Admin dapat menambah dan mengelola akun staf dari tab Manajemen Pengguna.
-4. Deploy `firestore.rules` melalui Firebase Console atau Firebase CLI. Aturan memvalidasi field pokok, rentang nilai 0–100, dan keberadaan dokumen siswa yang dirujuk; penghapusan data hanya untuk Admin. Foto R2 dicatat melalui Pages Function tepercaya. Untuk Firebase CLI, jalankan login dan deploy dari terminal lokal interaktif:
+   Gunakan `role: "Admin"` untuk administrator. Guru hanya dapat membaca/mengubah siswa dan catatan akademik kelas yang ditugaskan kepadanya; Admin mengatur penugasan melalui tab Manajemen Pengguna. Profil Admin pertama dibuat melalui Firebase Console/Admin SDK; setelah itu Admin dapat menambah dan mengelola akun staf dari tab tersebut.
+4. Deploy `firestore.rules` dan `storage.rules` melalui Firebase Console atau Firebase CLI. Aturan memvalidasi field pokok, rentang nilai 0–100, keberadaan dokumen siswa yang dirujuk, dan penugasan kelas Guru; penghapusan data tetap dibatasi ke Admin. Catatan nilai/foto baru menyimpan snapshot `kelas` agar query kelas juga ditegakkan oleh Firestore Rules. Foto R2 dicatat melalui Pages Function tepercaya yang memeriksa kelas siswa sebelum unggah dan sebelum memberikan URL baca. Objek lama Firebase Storage hanya dapat dibaca Admin kecuali memiliki metadata kustom `kelas` yang cocok dengan penugasan Guru. Untuk Firebase CLI, jalankan login dan deploy dari terminal lokal interaktif:
 
    ```sh
    npx firebase-tools login
-   npx firebase-tools deploy --only firestore:rules --project buku-induk-digital-9a0fb
+   npx firebase-tools deploy --only firestore:rules,storage --project buku-induk-digital-9a0fb
    ```
 
    Tunggu `login` selesai sebelum menjalankan deploy. Rules mewajibkan penghapusan siswa melalui status `deleting` dan mencegah nilai/foto/absensi baru merujuk siswa yang sedang dihapus. Deploy rules ke Firebase adalah langkah terpisah dari deploy situs.
@@ -59,7 +61,7 @@ Menu **Pengaturan** berisi tab Identitas Sekolah, Manajemen Pengguna, dan Kotak 
    - Pages Function memverifikasi Firebase ID token serta profil `users/{uid}` aktif sebelum menandatangani operasi. Upload dibatasi ke JPEG di bawah 5 MB setelah kompresi; tautan upload/lihat hanya berlaku singkat. Jangan membuat bucket publik.
 6. Siapkan data sekolah dari halaman **Data Siswa**: tombol **Data Kelas** untuk mengelola kelas dan tombol **Tahun Pelajaran** untuk mengelola arsip tahun. Saat belum ada konfigurasi, `2025/2026` dipakai sebagai nilai awal; tambahkan tahun baru dan aktifkan dari halaman tersebut. Pilihan filter tetap memuat tahun arsip yang ditemukan pada nilai/foto. Mata pelajaran dapat dikelola dari tombol **Mata Pelajaran** di halaman Nilai Semester.
 
-NIS dicek terhadap snapshot server sebelum disimpan dan saat impor, tetapi dua pembuatan bersamaan masih memerlukan registry unik transaksional untuk jaminan database penuh. Tanggal tahun pelajaran divalidasi dengan pemilih tanggal kustom; tanggal akhir tidak boleh mendahului tanggal mulai.
+NIS dicek melalui server sebelum disimpan dan saat impor, tetapi dua pembuatan bersamaan masih memerlukan registry unik transaksional untuk jaminan database penuh. Tanggal tahun pelajaran divalidasi dengan pemilih tanggal kustom; tanggal akhir tidak boleh mendahului tanggal mulai.
 
 Jangan masukkan kredensial Admin SDK atau service-account ke variabel `VITE_*`; nilai konfigurasi Firebase Web memang tersedia di bundle, dan akses data dilindungi Firebase Security Rules.
 
@@ -70,6 +72,7 @@ Jangan masukkan kredensial Admin SDK atau service-account ke variabel `VITE_*`; 
 - Di **Settings → Variables and Secrets**, tambahkan runtime configuration `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_API_KEY`, `FIREBASE_SERVICE_ACCOUNT_JSON`, `R2_ACCOUNT_ID`, `R2_BUCKET_NAME`, `R2_ACCESS_KEY_ID`, dan `R2_SECRET_ACCESS_KEY`. `VITE_FIREBASE_API_KEY` diperlukan oleh endpoint Firebase Auth untuk menambah pengguna; batasi API key ke Identity Toolkit API. Jadikan service account dan access/secret key R2 sebagai encrypted secrets; jangan menyimpan nilai rahasia di Git atau sebagai `VITE_*`.
 - Jika deploy lewat Wrangler CLI, login ke Cloudflare lalu jalankan `npx wrangler pages project create buku-induk-digital` (hanya untuk membuat proyek baru), kemudian `npm run build` dan `npx wrangler pages deploy dist --project-name buku-induk-digital`. Untuk Git deploy, biarkan Cloudflare membangun repository setelah variabel build dan runtime sudah disetel.
 - Untuk UI lokal: salin `.env.example` menjadi `.env.local`, isi Firebase Web config, lalu jalankan `npm run dev`. Untuk menguji Pages Functions lokal: siapkan secret di `.dev.vars` (file ini di-ignore Git), `npm run build`, lalu `npx wrangler pages dev dist`. Jalankan tes dengan `npm test`; build produksi: `npm run build`.
-- Foto Firebase Storage lama tetap memerlukan bucket lama dan `VITE_FIREBASE_STORAGE_BUCKET` serta izin IAM Storage bila dihapus permanen; unggahan baru menggunakan R2.
+- Foto Firebase Storage lama memerlukan bucket lama dan `VITE_FIREBASE_STORAGE_BUCKET`; objek tanpa metadata `kelas` tidak dapat dibaca oleh akun Guru setelah aturan Storage kelas diberlakukan. Unggahan baru menggunakan R2.
 - Deploy Pages tidak otomatis memperbarui `firestore.rules`; deploy rules tetap dilakukan terpisah ke Firebase.
-- Backup terjadwal Firestore dan audit log yang tidak dapat diubah belum dikonfigurasi. Keduanya memerlukan bucket tujuan, kebijakan retensi, serta Cloud Scheduler/Cloud Functions atau backend tepercaya di Google Cloud; jangan mengandalkan log yang ditulis hanya dari browser sebagai jejak audit resmi.
+- Riwayat penempatan historis dapat dibangun dari nilai, foto, alumni, absensi bertanggal, dan roster aktif; sumber dengan kelas yang bertentangan sengaja dilewati. Admin dapat menjalankan **Siapkan Riwayat** pada Laporan. Periksa cakupan hasil terhadap arsip sekolah.
+- Riwayat status adalah append-only untuk penggunaan operasional, tetapi peristiwa yang ditulis browser bukan audit forensik tepercaya. Backup terjadwal Firestore dan audit log tepercaya belum dikonfigurasi; keduanya memerlukan bucket GCS privat, proyek GCP, kebijakan retensi, serta Cloud Scheduler/Functions atau backend tepercaya.

@@ -229,8 +229,13 @@ class Query {
   }
 
   where(field, operator, value) {
-    if (operator !== "==") throw new TypeError(`Unsupported Firestore query operator: ${operator}`);
-    return new Query(this.database, this.collection, [...this.filters, { field, value }], this.maxResults);
+    if (operator !== "==" && operator !== "in") {
+      throw new TypeError(`Unsupported Firestore query operator: ${operator}`);
+    }
+    if (operator === "in" && (!Array.isArray(value) || value.length === 0 || value.length > 30)) {
+      throw new TypeError("Firestore 'in' queries require between 1 and 30 values.");
+    }
+    return new Query(this.database, this.collection, [...this.filters, { field, operator, value }], this.maxResults);
   }
 
   limit(value) {
@@ -317,7 +322,7 @@ class FirestoreRest {
       structuredQuery.where = {
         fieldFilter: {
           field: { fieldPath: filter.field },
-          op: "EQUAL",
+          op: filter.operator === "in" ? "IN" : "EQUAL",
           value: encodeValue(filter.value),
         },
       };
@@ -328,7 +333,7 @@ class FirestoreRest {
           filters: query.filters.map((filter) => ({
             fieldFilter: {
               field: { fieldPath: filter.field },
-              op: "EQUAL",
+              op: filter.operator === "in" ? "IN" : "EQUAL",
               value: encodeValue(filter.value),
             },
           })),

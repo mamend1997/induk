@@ -16,6 +16,7 @@ const sampleStudent = {
   no_kk: "3301000000000002",
   agama: "Islam",
   asal_sekolah_sebelumnya: "SD Contoh",
+  tanggal_masuk: "2022-07-18",
   npsn_sekolah_asal: "00123456",
   no_whatsapp_siswa: "081234567890",
   email_siswa_orang_tua: "ortu@example.com",
@@ -88,11 +89,12 @@ test("Excel import maps reordered labels and accepts legacy guardian columns", a
 
 test("Excel student import normalizes actual date cells to ISO dates", async () => {
   const buffer = await createExcelBuffer([
-    STUDENT_REQUIRED_HEADERS,
-    ["00123", "Ayu", "VI A", "Perempuan", "Cilacap", new Date(Date.UTC(2014, 7, 12))],
+    [...STUDENT_REQUIRED_HEADERS, "tanggal_masuk"],
+    ["00123", "Ayu", "VI A", "Perempuan", "Cilacap", new Date(Date.UTC(2014, 7, 12)), new Date(Date.UTC(2022, 6, 18))],
   ]);
   const [student] = await parseStudentExcel(buffer);
   assert.equal(student.tanggal_lahir, "2014-08-12");
+  assert.equal(student.tanggal_masuk, "2022-07-18");
 });
 
 test("Excel student import validates required headers and rejects formulas", async () => {
@@ -112,4 +114,10 @@ test("Excel student import validates required headers and rejects formulas", asy
   workbook.worksheets[0].getCell("B2").value = { formula: "1+1", result: 2 };
   const formulaBuffer = await workbook.xlsx.writeBuffer();
   await assert.rejects(() => parseStudentExcel(formulaBuffer), /rumus Excel tidak diizinkan/);
+
+  const invalidAdmissionDate = await createExcelBuffer([
+    [...STUDENT_REQUIRED_HEADERS, "Tanggal Masuk"],
+    ["1", "Siswa", "VI A", "Perempuan", "Cilacap", "2014-08-12", "2024-02-31"],
+  ]);
+  await assert.rejects(() => parseStudentExcel(invalidAdmissionDate), /tanggal_masuk harus berformat YYYY-MM-DD/);
 });

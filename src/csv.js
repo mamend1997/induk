@@ -103,6 +103,9 @@ export function parseStudentRows(rows) {
     if (!isValidIsoDate(student.tanggal_lahir)) {
       throw new Error(`Baris ${line}: tanggal_lahir harus berformat YYYY-MM-DD.`);
     }
+    if (student.tanggal_masuk && !isValidIsoDate(student.tanggal_masuk)) {
+      throw new Error(`Baris ${line}: tanggal_masuk harus berformat YYYY-MM-DD.`);
+    }
     return student;
   });
 }

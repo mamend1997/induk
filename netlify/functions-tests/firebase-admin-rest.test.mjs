@@ -67,6 +67,31 @@ test("uses a Web Crypto service-account token to read Firestore documents", asyn
   assert.equal(seen[0].authorization, "Bearer test-access-token");
 });
 
+test("encodes Firestore in queries for batched field lookups", async () => {
+  const account = createServiceAccount();
+  let query;
+  const fetchImpl = async (input, options = {}) => {
+    if (String(input) === "https://oauth2.googleapis.com/token") {
+      return response({ access_token: "test-access-token", expires_in: 3600 });
+    }
+    query = JSON.parse(options.body).structuredQuery;
+    return response([]);
+  };
+  const services = createFirebaseAdminServices({
+    projectId: "test-project",
+    serviceAccount: account,
+    fetchImpl,
+  });
+
+  await services.db.collection("siswa").where("nis", "in", ["001234", "005678"]).get();
+
+  assert.deepEqual(query.where.fieldFilter, {
+    field: { fieldPath: "nis" },
+    op: "IN",
+    value: { arrayValue: { values: [{ stringValue: "001234" }, { stringValue: "005678" }] } },
+  });
+});
+
 test("encodes Firestore update masks, deletes, and server timestamps", async () => {
   const account = createServiceAccount();
   let commit;

@@ -360,6 +360,7 @@ a { color: inherit; }
 .settings-readonly-note { margin: 14px 0 0; color: #7d899a; font-size: max(var(--text-min), calc(9px * var(--text-scale))); }
 .settings-checkbox-field { min-height: 36px; display: flex; align-items: center; gap: 9px; padding: 0 10px; border: 1px solid #e4e9f1; border-radius: 7px; color: #53627a; font-size: max(var(--text-min), calc(10px * var(--text-scale))); }
 .settings-checkbox-field input { width: 16px; height: 16px; accent-color: #2563eb; }
+.settings-class-assignments { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; }
 .settings-panel-heading { margin-bottom: 13px; }
 .settings-panel-heading .button { flex: 0 0 auto; }
 .settings-table-scroll { width: 100%; }

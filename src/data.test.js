@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  aggregateGradesByStudentSubject, average, buildStudentReports, createStudentResolver, filterByYear, formatDateId, getCalendarDays, getClassesForYear, getNextClassName, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput,
+  academicYearForDate, aggregateGradesByStudentSubject, average, buildEnrollmentBackfill, buildStudentReports, createStudentResolver, filterAttendanceByYear, filterByYear, formatDateId, getCalendarDays, getClassesForYear, getNextClassName, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput,
   getAvailableYears, getClassGradeLevels, isStudentInFinalGrade, planStudentRollover, recordBelongsToStudent, resolveStudentForRecord, semesterDraftScore, semesterPrimaryRecord,
   semesterSubjectAverage, sanitizeNumericInput,
 } from "./data.js";
@@ -88,6 +88,62 @@ test("filters records by explicit or legacy semester year", () => {
   assert.equal(filterByYear(records, "2025/2026").length, 2);
 });
 
+test("maps attendance to exactly one configured academic-year date range", () => {
+  const years = [
+    { tahun: "2024/2025", tanggalMulai: "2024-07-01", tanggalAkhir: "2025-06-30" },
+    { tahun: "2025/2026", tanggalMulai: "2025-07-01", tanggalAkhir: "2026-06-30" },
+  ];
+  const records = [
+    { tanggal: "2025-06-30" },
+    { tanggal: "2025-07-01" },
+    { tanggal: "2025-07-02", tahunPelajaran: "2024/2025" },
+  ];
+
+  assert.equal(academicYearForDate("2025-07-01", years), "2025/2026");
+  assert.equal(academicYearForDate("invalid", years), "");
+  assert.deepEqual(filterAttendanceByYear(records, "2025/2026", years), [records[1], records[2]]);
+  assert.equal(academicYearForDate("2025-07-01", [
+    ...years,
+    { tahun: "2026/2027", tanggalMulai: "2025-07-01", tanggalAkhir: "2026-06-30" },
+  ]), "");
+});
+
+test("uses explicit attendance year only when a configured date range is unavailable", () => {
+  const records = [
+    { tanggal: "2025-08-01", tahunPelajaran: "2025/2026" },
+    { tanggal: "2025-08-02" },
+  ];
+  assert.deepEqual(filterAttendanceByYear(records, "2025/2026", []), [records[0]]);
+});
+
+test("backfills enrollment only from a single reliable class per student and year", () => {
+  const students = [
+    { id: "s1", nis: "001", nama: "A", kelas: "VII A" },
+    { id: "s2", nis: "002", nama: "B", kelas: "VI A", statusSiswa: "Lulus" },
+  ];
+  const result = buildEnrollmentBackfill({
+    students,
+    grades: [
+      { studentId: "s1", tahunPelajaran: "2024/2025", kelas: "VI A" },
+      { studentId: "s1", tahunPelajaran: "2024/2025", kelas: "VI A" },
+      { studentId: "s2", tahunPelajaran: "2023/2024", kelas: "V A" },
+      { studentId: "s2", tahunPelajaran: "2023/2024", kelas: "V B" },
+    ],
+    photos: [],
+    attendance: [],
+    events: [{ studentId: "s1", tahunPelajaran: "2024/2025", kelas: "VI A", jenis: "Pindah" }],
+    alumni: [{ sourceStudentId: "s2", tahunLulus: "2022/2023", kelasTerakhir: "IV A", nis: "002" }],
+    academicYears: [],
+    currentYear: "2025/2026",
+  });
+  assert.deepEqual(result.entries, [
+    { studentId: "s1", tahunPelajaran: "2024/2025", kelas: "VI A", status: "Pindah", sumber: "rekaman-terverifikasi" },
+    { studentId: "s2", tahunPelajaran: "2022/2023", kelas: "IV A", status: "Lulus", sumber: "rekaman-terverifikasi" },
+    { studentId: "s1", tahunPelajaran: "2025/2026", kelas: "VII A", status: "Aktif", sumber: "roster-aktif" },
+  ]);
+  assert.equal(result.conflicts, 1);
+});
+
 test("adds historic years found in records to the selectable year list", () => {
   assert.deepEqual(getAvailableYears([{ tahunPelajaran: "2019/2020" }, { semester: "Semester 2 (2018/2019)" }], ["2025/2026"]), [
     "2025/2026", "2019/2020", "2018/2019",
@@ -163,6 +219,13 @@ test("validates academic year start and end dates", () => {
   assert.equal(isValidAcademicYearRange("2025-02-31", "2026-06-30"), false);
 });
 
+test("rejects ambiguous date ranges between academic years", () => {
+  const years = [{ tahun: "2025/2026", tanggalMulai: "2025-07-01", tanggalAkhir: "2026-06-30" }];
+  assert.equal(hasAcademicYearDateOverlap("2026-06-30", "2027-06-29", years), true);
+  assert.equal(hasAcademicYearDateOverlap("2026-07-01", "2027-06-30", years), false);
+  assert.equal(hasAcademicYearDateOverlap("2025-07-01", "2026-06-30", years, "2025/2026"), false);
+});
+
 test("builds calendar days with weekday offset and leap years", () => {
   const february2024 = getCalendarDays(2024, 1);
   assert.equal(february2024[0], null);
@@ -206,11 +269,14 @@ test("builds student-subject aggregates in one pass and ignores ambiguous legacy
 test("builds per-student report summaries with missing grades left empty", () => {
   const students = [{ id: "s1", nama: "A" }, { id: "s2", nama: "B" }];
   const report = buildStudentReports(students, [
-    { studentId: "s1", mata_pelajaran: "IPA", nilai: 80 },
-    { studentId: "s1", mata_pelajaran: "IPA", nilai: 90 },
+    { studentId: "s1", mata_pelajaran: "IPA", jenis_nilai: "Ujian Semester", nilai: 80 },
+    { studentId: "s1", mata_pelajaran: "IPA", jenis_nilai: "Ujian Semester", nilai: 90 },
+    { studentId: "s1", mata_pelajaran: "Matematika", jenis_nilai: "Tugas", nilai: 100 },
   ], ["IPA"]);
   assert.equal(report[0].nilaiRata, 85);
   assert.equal(report[0].jumlahNilai, 2);
+  assert.equal(report[0].jumlahNilaiDiharapkan, 2);
+  assert.equal(report[0].jumlahMapelDinilai, 1);
   assert.equal(report[1].nilaiRata, undefined);
   assert.equal(report[1].jumlahNilai, 0);
 });

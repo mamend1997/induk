@@ -264,18 +264,56 @@ async function updateOwnProfile(body, actor) {
   return jsonResponse(200, { profile: { nama: values.nama, ...("fotoProfilData" in changes ? { fotoProfilData: changes.fotoProfilData } : {}) } });
 }
 
-function validateUser(body, creating) {
+export function validateStudentNis(body) {
+  const nisList = Array.isArray(body.nisList)
+    ? [...new Set(body.nisList.map((value) => typeof value === "string" ? value.trim() : ""))]
+    : [typeof body.nis === "string" ? body.nis.trim() : ""];
+  const excludeStudentId = typeof body.excludeStudentId === "string" ? validateId(body.excludeStudentId, "ID siswa") : "";
+  const excludeAlumniId = typeof body.excludeAlumniId === "string" ? validateId(body.excludeAlumniId, "ID alumni") : "";
+  if (!nisList.length || nisList.length > 30 || nisList.some((nis) => !/^[0-9]{1,10}$/.test(nis))) {
+    throw new RequestError(400, "NIS harus berisi 1–10 digit angka, maksimal 30 per pemeriksaan.");
+  }
+  return { nisList, excludeStudentId, excludeAlumniId };
+}
+
+async function checkStudentNis(body, actor) {
+  const { nisList, excludeStudentId, excludeAlumniId } = validateStudentNis(body);
+  const field = nisList.length === 1 ? "==" : "in";
+  const value = nisList.length === 1 ? nisList[0] : nisList;
+  const [students, alumni] = await Promise.all([
+    actor.db.collection("siswa").where("nis", field, value).get(),
+    actor.db.collection("alumni").where("nis", field, value).get(),
+  ]);
+  const existing = new Set([
+    ...students.docs.filter((item) => item.id !== excludeStudentId).map((item) => String(item.data().nis || "")),
+    ...alumni.docs.filter((item) => item.id !== excludeAlumniId).map((item) => String(item.data().nis || "")),
+  ]);
+  return nisList.length === 1
+    ? jsonResponse(200, { exists: existing.has(nisList[0]) })
+    : jsonResponse(200, { duplicates: nisList.filter((nis) => existing.has(nis)) });
+}
+
+export function validateUser(body, creating) {
   const nama = typeof body.nama === "string" ? body.nama.trim() : "";
   const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
   const role = typeof body.role === "string" ? body.role : "";
+  const submittedClasses = Array.isArray(body.kelasIds) ? body.kelasIds : body.kelas ? [body.kelas] : [];
+  const kelasIds = [...new Set(submittedClasses
+    .filter((value) => typeof value === "string")
+    .map((value) => value.trim())
+    .filter(Boolean))];
   if (!nama || nama.length > 120) throw new RequestError(400, "Nama pengguna wajib diisi (maksimal 120 karakter).");
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) throw new RequestError(400, "Alamat email tidak valid.");
   if (!ALLOWED_ROLES.has(role)) throw new RequestError(400, "Peran pengguna tidak valid.");
   if (typeof body.aktif !== "boolean") throw new RequestError(400, "Status aktif pengguna tidak valid.");
+  if (kelasIds.length > 30) throw new RequestError(400, "Guru dapat ditugaskan maksimal ke 30 kelas.");
+  if (role === "Guru" && body.aktif && !kelasIds.length) {
+    throw new RequestError(400, "Pilih minimal satu kelas untuk Guru aktif.");
+  }
   const fotoProfilData = validateImageData(body.fotoProfilData, "Foto profil");
   const password = typeof body.password === "string" ? body.password : "";
   if (creating && password.length < 6) throw new RequestError(400, "Kata sandi awal minimal 6 karakter.");
-  return { nama, email, role, aktif: body.aktif, fotoProfilData, password };
+  return { nama, email, role, aktif: body.aktif, kelasIds: role === "Guru" ? kelasIds : [], fotoProfilData, password };
 }
 
 function profileForList(uid, profile, email) {
@@ -285,9 +323,20 @@ function profileForList(uid, profile, email) {
     role: profile.role || "",
     email: email ?? profile.email ?? "",
     aktif: profile.aktif === true,
+    kelasIds: Array.isArray(profile.kelasIds) ? profile.kelasIds : profile.kelas ? [profile.kelas] : [],
     hasFotoProfil: Boolean(profile.fotoProfilData),
     fotoProfilData: profile.fotoProfilData || "",
   };
+}
+
+async function assertAssignedClassesExist(actor, kelasIds) {
+  if (!kelasIds.length) return;
+  const snapshot = await actor.db.collection("kelas").where("nama", "in", kelasIds).get();
+  const existingNames = new Set(snapshot.docs.map((item) => String(item.data().nama || "")));
+  const missingNames = kelasIds.filter((name) => !existingNames.has(name));
+  if (missingNames.length) {
+    throw new RequestError(400, `Kelas tidak ditemukan: ${missingNames.join(", ")}.`);
+  }
 }
 
 async function listUsers(actor) {
@@ -322,6 +371,7 @@ async function ensureAnotherActiveAdmin(actor, uid) {
 
 async function createUser(body, actor) {
   const values = validateUser(body, true);
+  await assertAssignedClassesExist(actor, values.kelasIds);
   let created;
   try {
     created = await actor.auth.createUser({
@@ -341,7 +391,8 @@ async function createUser(body, actor) {
     email: values.email,
     role: values.role,
     aktif: values.aktif,
-    kelas: "",
+    kelas: values.kelasIds[0] || "",
+    kelasIds: values.kelasIds,
     fotoProfilData: values.fotoProfilData || "",
     createdAt: FieldValue.serverTimestamp(),
     createdBy: actor.uid,
@@ -362,6 +413,7 @@ async function createUser(body, actor) {
 async function updateUser(body, actor) {
   const uid = validateId(body.uid, "ID pengguna");
   const values = validateUser(body, false);
+  await assertAssignedClassesExist(actor, values.kelasIds);
   const profileRef = actor.db.collection("users").doc(uid);
   const profileSnapshot = await profileRef.get();
   const previous = profileSnapshot.data();
@@ -389,6 +441,8 @@ async function updateUser(body, actor) {
     email: values.email,
     role: values.role,
     aktif: values.aktif,
+    kelas: values.kelasIds[0] || "",
+    kelasIds: values.kelasIds,
     updatedAt: FieldValue.serverTimestamp(),
     updatedBy: actor.uid,
   };
@@ -717,11 +771,12 @@ export default async function adminHandler(request) {
 
   try {
     const body = await readBody(request);
-    if (["list-subjects", "save-subject", "get-school-identity", "update-own-profile"].includes(body?.action)) {
+    if (["list-subjects", "save-subject", "get-school-identity", "update-own-profile", "check-student-nis"].includes(body?.action)) {
       const actor = await requireStaff(request);
       if (body.action === "list-subjects") return await listSubjects(actor);
       if (body.action === "get-school-identity") return await getSchoolIdentity(actor);
       if (body.action === "update-own-profile") return await updateOwnProfile(body, actor);
+      if (body.action === "check-student-nis") return await checkStudentNis(body, actor);
       return await saveSubject(body, actor);
     }
     const actor = await requireAdmin(request);

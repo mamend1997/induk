@@ -129,6 +129,15 @@ export function isValidAcademicYearRange(startDate, endDate) {
   return isValidIsoDate(startDate) && isValidIsoDate(endDate) && startDate <= endDate;
 }
 
+export function hasAcademicYearDateOverlap(startDate, endDate, academicYears, excludedYear = "") {
+  if (!isValidAcademicYearRange(startDate, endDate)) return false;
+  return academicYears.some((item) => item.tahun !== excludedYear
+    && isValidAcademicYear(item.tahun)
+    && isValidAcademicYearRange(item.tanggalMulai, item.tanggalAkhir)
+    && startDate <= item.tanggalAkhir
+    && endDate >= item.tanggalMulai);
+}
+
 export function getCalendarDays(year, month) {
   const firstWeekday = new Date(year, month, 1).getDay();
   const daysInMonth = new Date(year, month + 1, 0).getDate();
@@ -178,6 +187,24 @@ export function filterByYear(records, year) {
     || (!record.tahunPelajaran && record.semester?.includes(year)));
 }
 
+export function academicYearForDate(date, academicYears) {
+  if (!isValidIsoDate(date)) return "";
+  const matches = academicYears.filter((item) => item.tahun
+    && isValidAcademicYear(item.tahun)
+    && isValidAcademicYearRange(item.tanggalMulai, item.tanggalAkhir)
+    && date >= item.tanggalMulai
+    && date <= item.tanggalAkhir);
+  return matches.length === 1 ? matches[0].tahun : "";
+}
+
+export function filterAttendanceByYear(records, year, academicYears) {
+  const selectedYear = academicYears.find((item) => item.tahun === year);
+  if (selectedYear && isValidAcademicYearRange(selectedYear.tanggalMulai, selectedYear.tanggalAkhir)) {
+    return records.filter((record) => academicYearForDate(record.tanggal, academicYears) === year);
+  }
+  return records.filter((record) => record.tahunPelajaran === year);
+}
+
 export function getAvailableYears(records, suggestedYears) {
   const discovered = records.flatMap((record) => {
     const values = [record.tahunPelajaran || ""];
@@ -223,22 +250,95 @@ export function aggregateGradesByStudentSubject(records, students) {
 }
 
 export function buildStudentReports(students, grades, subjects) {
-  const averagesBySubject = aggregateGradesByStudentSubject(grades, students);
-  const gradeCounts = new Map();
+  const examGrades = grades.filter((grade) => String(grade.jenis_nilai || "Ujian Semester").trim() === "Ujian Semester");
+  const averagesBySubject = aggregateGradesByStudentSubject(examGrades, students);
+  const examCounts = new Map();
+  const subjectsByStudent = new Map();
   const resolveStudent = createStudentResolver(students);
-  grades.forEach((grade) => {
+  examGrades.forEach((grade) => {
     const owner = resolveStudent(grade);
-    if (owner) gradeCounts.set(owner.id, (gradeCounts.get(owner.id) || 0) + 1);
+    if (!owner) return;
+    examCounts.set(owner.id, (examCounts.get(owner.id) || 0) + 1);
+    if (!subjectsByStudent.has(owner.id)) subjectsByStudent.set(owner.id, new Set());
+    subjectsByStudent.get(owner.id).add(grade.mata_pelajaran);
   });
+  const expectedScores = subjects.length * 2;
   return students.map((student) => {
     const averages = subjects.map((subject) => averagesBySubject.get(`${student.id}\u0000${subject}`))
       .filter((value) => value !== undefined);
+    const scoreCount = examCounts.get(student.id) || 0;
     return {
       ...student,
       nilaiRata: averages.length ? average(averages) : undefined,
-      jumlahNilai: gradeCounts.get(student.id) || 0,
+      jumlahNilai: scoreCount,
+      jumlahNilaiDiharapkan: expectedScores,
+      jumlahMapelDinilai: subjectsByStudent.get(student.id)?.size || 0,
     };
   });
+}
+
+export function buildEnrollmentBackfill({ students, grades, photos, attendance, alumni, events = [], academicYears, currentYear }) {
+  const resolveStudent = createStudentResolver(students);
+  const evidence = new Map();
+  const addEvidence = (studentId, year, className) => {
+    if (!studentId || !isValidAcademicYear(year) || !String(className || "").trim()) return;
+    const key = `${studentId}\u0000${year}`;
+    if (!evidence.has(key)) evidence.set(key, { studentId, year, classes: new Set() });
+    evidence.get(key).classes.add(String(className).trim());
+  };
+  const yearFromRecord = (record) => record.tahunPelajaran
+    || String(record.semester || "").match(/\d{4}\/\d{4}/)?.[0]
+    || "";
+  [...grades, ...photos].forEach((record) => {
+    addEvidence(resolveStudent(record)?.id, yearFromRecord(record), record.kelas);
+  });
+  attendance.forEach((record) => {
+    addEvidence(
+      resolveStudent(record)?.id,
+      academicYearForDate(record.tanggal, academicYears) || record.tahunPelajaran,
+      record.kelas,
+    );
+  });
+  const studentByNis = new Map();
+  students.forEach((student) => {
+    const nis = String(student.nis || "").trim();
+    if (studentByNis.has(nis)) studentByNis.set(nis, null);
+    else if (nis) studentByNis.set(nis, student);
+  });
+  alumni.forEach((record) => {
+    const student = students.find((item) => item.id === record.sourceStudentId)
+      || studentByNis.get(String(record.nis || "").trim());
+    addEvidence(student?.id, record.tahunLulus, record.kelasTerakhir || record.kelas);
+  });
+  events.forEach((event) => addEvidence(event.studentId, event.tahunPelajaran, event.kelas));
+  students.filter((student) => isActiveStudent(student)).forEach((student) => {
+    addEvidence(student.id, currentYear, student.kelas);
+  });
+
+  const entries = [];
+  let conflicts = 0;
+  evidence.forEach(({ studentId, year, classes }) => {
+    if (classes.size !== 1) {
+      conflicts += 1;
+      return;
+    }
+    const student = students.find((item) => item.id === studentId);
+    const alumniRecord = alumni.find((item) => item.sourceStudentId === studentId && item.tahunLulus === year);
+    const latestEvent = events.filter((event) => event.studentId === studentId && event.tahunPelajaran === year)
+      .sort((left, right) => Number(right.createdAt?.seconds || 0) - Number(left.createdAt?.seconds || 0))[0];
+    const currentActive = year === currentYear && isActiveStudent(student);
+    const eventStatus = latestEvent?.jenis === "Pindah" ? "Pindah"
+      : latestEvent?.jenis === "Lulus" ? "Lulus"
+        : latestEvent ? "Aktif" : "Terdaftar";
+    entries.push({
+      studentId,
+      tahunPelajaran: year,
+      kelas: [...classes][0],
+      status: alumniRecord ? "Lulus" : currentActive ? student.statusSiswa || "Aktif" : eventStatus,
+      sumber: currentActive ? "roster-aktif" : "rekaman-terverifikasi",
+    });
+  });
+  return { entries, conflicts };
 }
 
 export function recordBelongsToStudent(record, student, students) {

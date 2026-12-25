@@ -1,20 +1,34 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
+    function profile() {
+      return firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data;
+    }
+
     function activeStaff() {
       return request.auth != null
-        && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.aktif == true
-        && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role in ['Admin', 'Guru'];
+        && profile().aktif == true
+        && profile().role in ['Admin', 'Guru'];
+    }
+
+    function admin() {
+      return activeStaff() && profile().role == 'Admin';
+    }
+
+    function assignedClassNames() {
+      return ('kelasIds' in profile() && profile().kelasIds is list)
+        ? profile().kelasIds
+        : (('kelas' in profile() && profile().kelas is string && profile().kelas.size() > 0)
+          ? [profile().kelas]
+          : []);
     }
 
     match /fotos/{userId}/{allPaths=**} {
-      allow read: if activeStaff();
-      allow write: if activeStaff()
-        && (request.auth.uid == userId || firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role == 'Admin')
-        && request.resource.size < 5 * 1024 * 1024
-        && request.resource.contentType.matches('image/.*');
-      allow delete: if activeStaff()
-        && (request.auth.uid == userId || firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role == 'Admin');
+      allow read: if admin()
+        || (activeStaff()
+          && resource.metadata.kelas is string
+          && resource.metadata.kelas in assignedClassNames());
+      allow write, delete: if admin();
     }
   }
 }

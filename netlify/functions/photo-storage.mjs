@@ -95,7 +95,12 @@ async function requireActiveStaff(request) {
   if (!profile.exists || data?.aktif !== true || !["Admin", "Guru"].includes(data?.role)) {
     throw new RequestError(403, "Akun tidak aktif atau tidak memiliki akses staf.");
   }
-  return { uid: identity.uid, role: data.role, db };
+  return {
+    uid: identity.uid,
+    role: data.role,
+    kelasIds: Array.isArray(data.kelasIds) ? data.kelasIds : data.kelas ? [data.kelas] : [],
+    db,
+  };
 }
 
 function validateMetadata(body) {
@@ -128,9 +133,20 @@ async function getStudent(db, studentId) {
   return data;
 }
 
+function assertClassAccess(actor, className) {
+  if (actor.role !== "Admin" && !actor.kelasIds.includes(className)) {
+    throw new RequestError(403, "Siswa ini tidak termasuk kelas yang ditugaskan kepada akun Anda.");
+  }
+}
+
+function assertStudentClassAccess(actor, student) {
+  assertClassAccess(actor, student.kelas);
+}
+
 async function handleStartUpload(body, actor) {
   const metadata = validateMetadata(body);
-  await getStudent(actor.db, metadata.studentId);
+  const student = await getStudent(actor.db, metadata.studentId);
+  assertStudentClassAccess(actor, student);
   const { bucket, client } = getR2Resources();
   const objectKey = `fotos/${actor.uid}/${metadata.studentId}/${metadata.year.replace("/", "-")}/${randomUUID()}.jpg`;
   const uploadUrl = await getSignedUrl(client, new PutObjectCommand({
@@ -145,6 +161,7 @@ async function handleFinishUpload(body, actor) {
   const metadata = validateMetadata(body);
   const objectKey = validateOwnedObjectKey(actor.uid, { ...metadata, objectKey: body.objectKey });
   const student = await getStudent(actor.db, metadata.studentId);
+  assertStudentClassAccess(actor, student);
   const { bucket, client } = getR2Resources();
 
   let object;
@@ -165,6 +182,7 @@ async function handleFinishUpload(body, actor) {
   const photoData = {
     studentId: metadata.studentId,
     siswa: student.nama || "",
+    kelas: student.kelas || "",
     url: "",
     storagePath: objectKey,
     storageProvider: "r2",
@@ -215,6 +233,7 @@ async function handleReadPhoto(body, actor) {
     throw new RequestError(404, "Foto tidak ditemukan.");
   }
   const student = await getStudent(actor.db, photo.studentId);
+  assertClassAccess(actor, photo.kelas || student.kelas);
   if (student.deleting === true) throw new RequestError(404, "Foto tidak tersedia.");
   const { bucket, client } = getR2Resources();
   const url = await getSignedUrl(client, new GetObjectCommand({

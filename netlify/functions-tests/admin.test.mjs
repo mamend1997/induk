@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import adminHandler, { validateOwnProfile, validateSchoolIdentity, validateSubject } from "../functions/admin.mjs";
+import adminHandler, { validateOwnProfile, validateSchoolIdentity, validateStudentNis, validateSubject, validateUser } from "../functions/admin.mjs";
 
 test("admin handler rejects methods other than POST", async () => {
   const response = await adminHandler(new Request("http://localhost/.netlify/functions/admin"));
@@ -130,4 +130,43 @@ test("own profile validation trims names and accepts an optional compressed phot
     fotoProfilData: undefined,
   });
   assert.throws(() => validateOwnProfile({ nama: " " }), /Nama pengguna wajib diisi/);
+});
+
+test("user validation requires a bounded class assignment for active teachers", () => {
+  const values = validateUser({
+    nama: "Guru",
+    email: "guru@example.sch.id",
+    role: "Guru",
+    aktif: true,
+    kelasIds: [" VI A ", "VI A", "VI B"],
+    password: "password",
+  }, true);
+  assert.deepEqual(values.kelasIds, ["VI A", "VI B"]);
+  assert.throws(() => validateUser({
+    nama: "Guru",
+    email: "guru@example.sch.id",
+    role: "Guru",
+    aktif: true,
+    kelasIds: [],
+    password: "password",
+  }, true), /Pilih minimal satu kelas/);
+  assert.throws(() => validateUser({
+    nama: "Guru",
+    email: "guru@example.sch.id",
+    role: "Guru",
+    aktif: true,
+    kelasIds: Array.from({ length: 31 }, (_, index) => `Kelas ${index}`),
+    password: "password",
+  }, true), /maksimal ke 30 kelas/);
+});
+
+test("NIS checks accept bounded numeric values and batches", () => {
+  assert.deepEqual(validateStudentNis({ nis: "001234", excludeStudentId: "student-1" }), {
+    nisList: ["001234"],
+    excludeStudentId: "student-1",
+    excludeAlumniId: "",
+  });
+  assert.deepEqual(validateStudentNis({ nisList: ["001234", "567890"] }).nisList, ["001234", "567890"]);
+  assert.throws(() => validateStudentNis({ nis: "12-34" }), /1–10 digit angka/);
+  assert.throws(() => validateStudentNis({ nisList: Array.from({ length: 31 }, (_, index) => String(index + 1)) }), /maksimal 30/);
 });

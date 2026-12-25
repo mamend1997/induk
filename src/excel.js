@@ -5,7 +5,7 @@ import {
 } from "./csv.js";
 import { STUDENT_TEMPLATE_FIELDS } from "./student-fields.js";
 
-const STUDENT_DATE_COLUMN = "tanggal_lahir";
+const STUDENT_DATE_COLUMNS = new Set(["tanggal_lahir", "tanggal_masuk"]);
 
 function studentHeader(value) {
   return normalizeStudentHeader(value);
@@ -37,7 +37,7 @@ function normalizeCell(value, rowNumber, fieldName) {
     return "";
   }
   const text = String(value).trim();
-  if (fieldName !== STUDENT_DATE_COLUMN || !text) return text;
+  if (!STUDENT_DATE_COLUMNS.has(fieldName) || !text) return text;
   if (isValidIsoDate(text)) return text;
   const localizedDate = text.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
   if (!localizedDate) return text;
@@ -87,10 +87,12 @@ export async function createExcelBuffer(rows, sheetName = "Data") {
     const header = rows[0].map((value) => String(value).trim().toLowerCase());
     const nisColumn = header.indexOf("nis") + 1;
     const phoneColumn = header.indexOf("no_hp_wali") + 1;
-    const dateColumn = header.indexOf(STUDENT_DATE_COLUMN) + 1;
     if (nisColumn) sheet.getColumn(nisColumn).numFmt = "@";
     if (phoneColumn) sheet.getColumn(phoneColumn).numFmt = "@";
-    if (dateColumn) sheet.getColumn(dateColumn).numFmt = "yyyy-mm-dd";
+    STUDENT_DATE_COLUMNS.forEach((key) => {
+      const dateColumn = header.indexOf(key) + 1;
+      if (dateColumn) sheet.getColumn(dateColumn).numFmt = "yyyy-mm-dd";
+    });
     sheet.columns.forEach((column) => {
       const longest = Math.max(12, ...column.values.map((value) => String(value ?? "").length));
       column.width = Math.min(36, longest + 2);
@@ -105,7 +107,7 @@ export async function createStudentTemplateBuffer() {
   const sheet = workbook.addWorksheet("Data Siswa");
   const lastColumn = excelColumnName(STUDENT_TEMPLATE_FIELDS.length);
   sheet.addRow(["TEMPLATE IMPORT DATA SISWA"]);
-  sheet.addRow(["Isi kolom wajib. Kolom lainnya opsional. Tanggal lahir menggunakan format YYYY-MM-DD."]);
+  sheet.addRow(["Isi kolom wajib. Kolom lainnya opsional. Kolom tanggal menggunakan format YYYY-MM-DD."]);
   sheet.addRow([]);
   sheet.addRow(STUDENT_TEMPLATE_FIELDS.map((field) => field.label));
   sheet.addRow([]);
@@ -129,7 +131,7 @@ export async function createStudentTemplateBuffer() {
     if (field.key === "nis" || field.inputMode === "numeric" || field.type === "tel") {
       sheet.getColumn(index + 1).numFmt = "@";
     }
-    if (field.key === STUDENT_DATE_COLUMN) sheet.getColumn(index + 1).numFmt = "yyyy-mm-dd";
+    if (STUDENT_DATE_COLUMNS.has(field.key)) sheet.getColumn(index + 1).numFmt = "yyyy-mm-dd";
   });
   return workbook.xlsx.writeBuffer();
 }

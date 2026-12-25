@@ -19,6 +19,22 @@ service cloud.firestore {
       return activeStaff() && profile().role == 'Admin';
     }
 
+    function assignedClassNames() {
+      return ('kelasIds' in profile() && profile().kelasIds is list)
+        ? profile().kelasIds
+        : (('kelas' in profile() && profile().kelas is string && profile().kelas.size() > 0)
+          ? [profile().kelas]
+          : []);
+    }
+
+    function canAccessClass(className) {
+      return admin()
+        || (activeStaff()
+          && profile().role == 'Guru'
+          && className is string
+          && className in assignedClassNames());
+    }
+
     function nonBlank(value) {
       return value is string && value.matches('.*\\S.*');
     }
@@ -101,6 +117,31 @@ service cloud.firestore {
         && validAcademicYear(data.tahunLulus);
     }
 
+    function validEnrollment(data) {
+      return data.keys().hasAll(['studentId', 'tahunPelajaran', 'kelas', 'status'])
+        && data.studentId is string
+        && data.studentId.size() > 0
+        && validAcademicYear(data.tahunPelajaran)
+        && nonBlank(data.kelas)
+        && data.status in ['Aktif', 'Pindah', 'Lulus', 'Terdaftar'];
+    }
+
+    function validStudentEvent(data) {
+      return data.keys().hasAll([
+          'studentId', 'studentNama', 'tahunPelajaran', 'kelas', 'jenis', 'createdBy', 'createdAt'
+        ])
+        && data.studentId is string
+        && data.studentId.size() > 0
+        && data.studentNama is string
+        && nonBlank(data.studentNama)
+        && validAcademicYear(data.tahunPelajaran)
+        && nonBlank(data.kelas)
+        && data.jenis in ['Pindah', 'Aktif Kembali', 'Perubahan Kelas', 'Naik Kelas', 'Lulus']
+        && data.createdBy == request.auth.uid
+        && data.createdAt == request.time
+        && (!('detail' in data) || data.detail is string);
+    }
+
     function hasSubjectReference(data) {
       return ('mataPelajaranId' in data)
         && data.mataPelajaranId is string
@@ -124,6 +165,10 @@ service cloud.firestore {
         && request.resource.data.tempat_lahir is string
         && request.resource.data.tanggal_lahir is string
         && request.resource.data.tanggal_lahir.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && (!('tanggal_masuk' in request.resource.data)
+          || request.resource.data.tanggal_masuk == ''
+          || (request.resource.data.tanggal_masuk is string
+            && request.resource.data.tanggal_masuk.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))
         && request.resource.data.nama_wali is string
         && request.resource.data.no_hp_wali is string
         && request.resource.data.status_data in ['Lengkap', 'Belum Lengkap']
@@ -141,6 +186,9 @@ service cloud.firestore {
 
     function validGrade() {
       return hasStudentReference(request.resource.data)
+        && request.resource.data.kelas is string
+        && nonBlank(request.resource.data.kelas)
+        && canAccessClass(request.resource.data.kelas)
         && request.resource.data.mata_pelajaran is string
         && nonBlank(request.resource.data.mata_pelajaran)
         && request.resource.data.nilai is number
@@ -155,6 +203,9 @@ service cloud.firestore {
 
     function validPhoto() {
       return hasStudentReference(request.resource.data)
+        && request.resource.data.kelas is string
+        && nonBlank(request.resource.data.kelas)
+        && canAccessClass(request.resource.data.kelas)
         && request.resource.data.url is string
         && request.resource.data.storagePath is string
         && (request.resource.data.storagePath.size() > 0
@@ -173,13 +224,12 @@ service cloud.firestore {
         && request.resource.data.tanggal.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && request.resource.data.kelas is string
         && request.resource.data.kelas.size() > 0
-        && request.resource.data.kelas
-          == get(/databases/$(database)/documents/siswa/$(request.resource.data.studentId)).data.kelas
+        && canAccessClass(request.resource.data.kelas)
         && request.resource.data.siswa is string
         && request.resource.data.siswa.size() > 0
-        && request.resource.data.siswa
-          == get(/databases/$(database)/documents/siswa/$(request.resource.data.studentId)).data.nama
-        && request.resource.data.status in ['Hadir', 'Izin', 'Sakit', 'Alpa'];
+        && request.resource.data.status in ['Hadir', 'Izin', 'Sakit', 'Alpa']
+        && (!('tahunPelajaran' in request.resource.data)
+          || validAcademicYear(request.resource.data.tahunPelajaran));
     }
 
     match /users/{uid} {
@@ -188,12 +238,16 @@ service cloud.firestore {
     }
 
     match /siswa/{recordId} {
-      allow read: if activeStaff();
+      allow read: if activeStaff() && canAccessClass(resource.data.kelas);
       allow create: if activeStaff()
         && validStudent()
+        && canAccessClass(request.resource.data.kelas)
         && (!('deleting' in request.resource.data) || request.resource.data.deleting != true);
       allow update: if activeStaff()
         && validStudent()
+        && canAccessClass(resource.data.kelas)
+        && canAccessClass(request.resource.data.kelas)
+        && (admin() || request.resource.data.kelas == resource.data.kelas)
         && (!('deleting' in request.resource.data) || request.resource.data.deleting != true || admin())
         && (!('deleting' in resource.data) || resource.data.deleting != true
           || (admin() && request.resource.data.deleting == false));
@@ -203,35 +257,95 @@ service cloud.firestore {
     }
 
     match /alumni/{recordId} {
-      allow read: if activeStaff();
-      allow create, update: if activeStaff() && validAlumni(request.resource.data);
+      allow read: if activeStaff() && canAccessClass(resource.data.kelasTerakhir);
+      allow create, update: if activeStaff()
+        && validAlumni(request.resource.data)
+        && canAccessClass(request.resource.data.kelasTerakhir);
       allow delete: if admin();
     }
 
+    match /penempatan_siswa/{recordId} {
+      allow read: if activeStaff() && canAccessClass(resource.data.kelas);
+      allow create: if admin()
+        || (activeStaff()
+          && validEnrollment(request.resource.data)
+          && canAccessClass(request.resource.data.kelas)
+          && existsAfter(/databases/$(database)/documents/siswa/$(request.resource.data.studentId))
+          && getAfter(/databases/$(database)/documents/siswa/$(request.resource.data.studentId)).data.kelas
+            == request.resource.data.kelas);
+      allow update: if admin()
+        || (activeStaff()
+          && validEnrollment(request.resource.data)
+          && canAccessClass(resource.data.kelas)
+          && canAccessClass(request.resource.data.kelas)
+          && request.resource.data.studentId == resource.data.studentId
+          && request.resource.data.tahunPelajaran == resource.data.tahunPelajaran
+          && request.resource.data.kelas == resource.data.kelas);
+      allow delete: if admin();
+    }
+
+    match /riwayat_siswa/{recordId} {
+      allow read: if activeStaff() && canAccessClass(resource.data.kelas);
+      allow create: if activeStaff()
+        && validStudentEvent(request.resource.data)
+        && canAccessClass(request.resource.data.kelas)
+        && existsAfter(/databases/$(database)/documents/siswa/$(request.resource.data.studentId));
+      allow update, delete: if false;
+    }
+
     match /nilai/{recordId} {
-      allow read: if activeStaff();
-      allow create: if activeStaff() && validGrade() && hasSubjectReference(request.resource.data);
+      allow read: if activeStaff() && canAccessClass(resource.data.kelas);
+      allow create: if activeStaff()
+        && validGrade()
+        && request.resource.data.kelas
+          == get(/databases/$(database)/documents/siswa/$(request.resource.data.studentId)).data.kelas
+        && hasSubjectReference(request.resource.data);
       allow update: if activeStaff() && validGrade()
+        && canAccessClass(resource.data.kelas)
+        && (admin() || request.resource.data.kelas == resource.data.kelas)
         && (hasSubjectReference(request.resource.data)
           || request.resource.data.mata_pelajaran == resource.data.mata_pelajaran);
       allow delete: if admin();
     }
 
     match /foto/{recordId} {
-      allow read: if activeStaff();
-      allow create, update: if activeStaff() && validPhoto();
+      allow read: if activeStaff() && canAccessClass(resource.data.kelas);
+      allow create: if activeStaff()
+        && validPhoto()
+        && request.resource.data.kelas
+          == get(/databases/$(database)/documents/siswa/$(request.resource.data.studentId)).data.kelas;
+      allow update: if activeStaff()
+        && validPhoto()
+        && (admin()
+          || request.resource.data.kelas == resource.data.kelas
+          || request.resource.data.kelas
+            == get(/databases/$(database)/documents/siswa/$(request.resource.data.studentId)).data.kelas);
       allow delete: if admin();
     }
 
     match /absensi/{recordId} {
-      allow read: if activeStaff();
-      allow create, update: if activeStaff() && validAttendance();
+      allow read: if activeStaff() && canAccessClass(resource.data.kelas);
+      allow create: if activeStaff()
+        && validAttendance()
+        && validAcademicYear(request.resource.data.tahunPelajaran)
+        && request.resource.data.siswa
+          == get(/databases/$(database)/documents/siswa/$(request.resource.data.studentId)).data.nama
+        && request.resource.data.kelas
+          == get(/databases/$(database)/documents/siswa/$(request.resource.data.studentId)).data.kelas;
+      allow update: if activeStaff()
+        && validAttendance()
+        && validAcademicYear(request.resource.data.tahunPelajaran)
+        && (admin()
+          || request.resource.data.siswa
+            == get(/databases/$(database)/documents/siswa/$(request.resource.data.studentId)).data.nama)
+        && (admin() || request.resource.data.kelas == resource.data.kelas)
+        && canAccessClass(resource.data.kelas);
       allow delete: if admin();
     }
 
     match /kelas/{recordId} {
-      allow read: if activeStaff();
-      allow create, update: if activeStaff() && validClass(request.resource.data);
+      allow read: if activeStaff() && canAccessClass(resource.data.nama);
+      allow create, update: if admin() && validClass(request.resource.data);
       allow delete: if admin();
     }
 
@@ -243,7 +357,7 @@ service cloud.firestore {
 
     match /tahun_pelajaran/{recordId} {
       allow read: if activeStaff();
-      allow create, update: if activeStaff()
+      allow create, update: if admin()
         && validAcademicYear(request.resource.data.tahun);
       allow delete: if admin();
     }
@@ -252,6 +366,7 @@ service cloud.firestore {
       allow read: if activeStaff();
       allow create, update: if (activeStaff()
           && recordId == 'tahunPelajaran'
+          && admin()
           && validAcademicYear(request.resource.data.tahunAktif))
         || (admin()
           && recordId == 'identitasSekolah'
