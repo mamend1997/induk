@@ -15,9 +15,9 @@ import {
 } from "firebase/auth";
 import { getBlob, ref } from "firebase/storage";
 import {
-  Album, ArrowDownToLine, ArrowRight, ArrowLeftRight, BarChart3, BookOpen, Building2, CalendarDays, Check,
+  Album, Archive, ArrowDownToLine, ArrowRight, ArrowLeftRight, BarChart3, BookOpen, Building2, CalendarDays, Check,
   CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, ClipboardList, Eye, EyeOff, Filter, GraduationCap,
-  ImagePlus, Info, LayoutDashboard, LogOut, Menu, Pencil, Plus, RotateCcw, Save, Search, Settings,
+  ImagePlus, Info, KeyRound, LayoutDashboard, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Pencil, Plus, RotateCcw, Save, Search, Settings,
   Printer, Trash2, Upload, UserCog, UserRound, Users, X,
 } from "lucide-react";
 import { auth, db, isFirebaseConfigured, storage } from "./firebase";
@@ -1568,6 +1568,26 @@ function App() {
     values,
     values.uid ? "Pengguna berhasil diperbarui." : "Pengguna berhasil ditambahkan.",
   );
+  const resetManagedUserPassword = async (values) => {
+    setBusy(true);
+    try {
+      const result = await adminRequest("reset-user-password", values);
+      toastSuccess("Kata sandi pengguna berhasil direset.", { activityType: "update", resourceType: "account" });
+      return result;
+    } catch (error) {
+      toastMessage(getError(error));
+      return null;
+    } finally { setBusy(false); }
+  };
+  const exportBackupData = () => adminRequest("export-backup");
+  const restoreBackupDocuments = (collectionName, documents) => adminRequest("restore-backup-chunk", { collectionName, documents });
+  const restoreBackupPhoto = (values) => photoStorageRequest("restore-backup-photo", values);
+  const notifyBackupComplete = (documentCount, photoCount) => toastSuccess("Backup berhasil dibuat.", {
+    activityType: "backup", resourceType: "backup", count: Math.min(documentCount + photoCount, 100000),
+  });
+  const notifyRestoreComplete = (documentCount, photoCount) => toastSuccess("Restore backup selesai.", {
+    activityType: "restore", resourceType: "backup", count: Math.min(documentCount + photoCount, 100000),
+  });
   const moveUserToTrash = (uid) => runAdminMutation("delete-user", { uid }, "Pengguna dinonaktifkan dan dipindahkan ke kotak sampah.");
   const restoreTrashItem = (trashId) => runAdminMutation("restore-trash", { trashId }, "Data berhasil dipulihkan.");
   const permanentlyDeleteTrashItem = (trashId) => runAdminMutation("permanently-delete-trash", { trashId }, "Data dihapus permanen.");
@@ -2498,13 +2518,13 @@ function App() {
     : "Administrator";
   const yearOptions = availableYears.map((value) => ({
     value,
-    label: value === activeYear ? `${value} · Aktif` : value,
+    label: value,
   }));
   const classCount = classes.length || new Set(activeStudents.map((item) => item.kelas).filter(Boolean)).size;
   const header = <header className="topbar">
     <button className="mobile-menu icon-btn" type="button" onClick={() => setSidebarOpen(!sidebarOpen)} aria-label="Buka menu" aria-controls="app-sidebar" aria-expanded={sidebarOpen}><Menu size={20} /></button>
     <div className="top-brand"><BookOpen size={35} strokeWidth={2.2} /><div><b>Buku Induk Digital</b></div></div>
-    <div className="top-actions"><div className="year-picker"><CalendarDays size={16} /><span>Tahun Pelajaran</span><CustomSelect className="year-select" ariaLabel="Tahun Pelajaran" value={year} onChange={(event) => setYear(event.target.value)} options={yearOptions} /></div>
+    <div className="top-actions"><div className="year-picker"><CustomSelect className="year-select" ariaLabel="Tahun Pelajaran" value={year} onChange={(event) => setYear(event.target.value)} options={yearOptions} /></div>
       <div className="profile-menu-wrap"><button className="profile-chip" onClick={() => setProfileMenuOpen(!profileMenuOpen)} aria-expanded={profileMenuOpen}><div className="avatar avatar-small"><img src={profile.fotoProfilData || profile.photoURL || profile.fotoProfil || "/assets/teacher-avatar.svg"} alt="" /></div><span><b>{teacherName}</b><small>{teacherRole}</small></span><ChevronDown size={14} /></button>
         {profileMenuOpen && <div className="profile-menu"><button onClick={() => { setProfileEditOpen(true); setProfileMenuOpen(false); }}><Pencil size={14} /> Edit Profil</button><button onClick={() => { setProfileMenuOpen(false); setLogoutConfirmOpen(true); }}><LogOut size={14} /> Keluar</button></div>}
       </div>
@@ -2514,7 +2534,7 @@ function App() {
   return <div className={`app-shell ${sidebarMinimized ? "sidebar-minimized" : ""}`}>
     {sidebarOpen && <button className="sidebar-scrim" type="button" onClick={() => setSidebarOpen(false)} aria-label="Tutup menu" />}
     <aside id="app-sidebar" className={`sidebar ${sidebarOpen ? "sidebar-open" : ""}`} aria-label="Navigasi utama">
-      <button className="sidebar-collapse-toggle icon-btn" type="button" onClick={() => setSidebarMinimized((minimized) => !minimized)} aria-label={sidebarMinimized ? "Perbesar sidebar" : "Perkecil sidebar"} title={sidebarMinimized ? "Perbesar sidebar" : "Perkecil sidebar"} aria-pressed={sidebarMinimized}>{sidebarMinimized ? <ChevronRight size={15} /> : <ChevronLeft size={15} />}</button>
+      <button className="sidebar-collapse-toggle icon-btn" type="button" onClick={() => setSidebarMinimized((minimized) => !minimized)} aria-label={sidebarMinimized ? "Perbesar sidebar" : "Perkecil sidebar"} title={sidebarMinimized ? "Perbesar sidebar" : "Perkecil sidebar"} aria-pressed={sidebarMinimized}>{sidebarMinimized ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}</button>
       <div className="sidebar-brand"><img src={schoolIdentity.logoData || "/assets/school-crest.svg"} alt="" /><b>{(schoolIdentity.namaSekolah || SCHOOL).toUpperCase()}</b><button className="mobile-close icon-btn" type="button" onClick={() => setSidebarOpen(false)} aria-label="Tutup menu"><X size={18} /></button></div>
       <nav className="side-nav">{NAV_ITEMS.map(([key, name, Icon]) => {
         const selected = tab === key || (key === "siswa" && tab === "tahun");
@@ -2563,6 +2583,12 @@ function App() {
         onPermanentlyDeleteTrashItems={permanentlyDeleteTrashItems}
         onLoadActivity={loadActivityLogs}
         onClearActivity={clearActivityLogs}
+        onResetPassword={resetManagedUserPassword}
+        onExportBackup={exportBackupData}
+        onRestoreBackupDocuments={restoreBackupDocuments}
+        onRestoreBackupPhoto={restoreBackupPhoto}
+        onBackupComplete={notifyBackupComplete}
+        onRestoreComplete={notifyRestoreComplete}
       />}
     </div></div></main>
     <Toast message={toast} />
@@ -3721,14 +3747,14 @@ function GradesPage({ students, grades, year, busy, onAdd, onSubjects, onPreview
         <Field label="Semester"><CustomSelect className="filter-select" value={semester} onChange={(event) => setSemester(event.target.value)} ariaLabel="Filter semester nilai" options={["Semua semester", "Semester 1", "Semester 2"]} /></Field>
         {activeFilters > 0 && <button type="button" className="button button-quiet button-small clear-student-filters" onClick={() => { setClassFilter("Semua kelas"); setSemester("Semua semester"); }}>Reset filter</button>}
       </div>}
-      <div className="table-scroll"><table className="data-table full-table"><thead><tr>{isAdmin && <th className="selection-column"><input type="checkbox" aria-label="Pilih semua nilai di halaman ini" checked={allFilteredSelected} ref={(element) => { if (element) element.indeterminate = someFilteredSelected && !allFilteredSelected; }} onChange={(event) => toggleAllFiltered(event.target.checked)} disabled={!pagination.items.length || busy} /></th>}<th>Nama Siswa</th><th>Kelas</th><th>Mata Pelajaran</th><th>Jenis Nilai</th><th>Nilai</th><th>Semester</th><th>Aksi</th></tr></thead><tbody>{pagination.items.map((item) => {
+      <div className="table-scroll"><table className="data-table full-table"><thead><tr>{isAdmin && <th className="selection-column"><input type="checkbox" aria-label="Pilih semua nilai di halaman ini" checked={allFilteredSelected} ref={(element) => { if (element) element.indeterminate = someFilteredSelected && !allFilteredSelected; }} onChange={(event) => toggleAllFiltered(event.target.checked)} disabled={!pagination.items.length || busy} /></th>}<th>Nama Siswa</th><th>Kelas</th><th>Mata Pelajaran</th><th>Nilai</th><th>Semester</th><th>Aksi</th></tr></thead><tbody>{pagination.items.map((item) => {
         const student = resolveStudent(item);
         return <tr key={item.id}>{isAdmin && <td className="selection-column"><input type="checkbox" aria-label={`Pilih nilai ${item.mata_pelajaran} untuk ${student?.nama || item.siswa || "siswa"}`} checked={selectedIds.has(item.id)} onChange={(event) => setSelectedIds((current) => {
           const next = new Set(current);
           if (event.target.checked) next.add(item.id);
           else next.delete(item.id);
           return next;
-        })} disabled={busy} /></td>}<td><b>{student?.nama || item.siswa || "—"}</b></td><td><span className="class-tag">{item.kelas || student?.kelas || "—"}</span></td><td>{item.mata_pelajaran}</td><td>{item.jenis_nilai || "Ujian Semester"}</td><td><span className="score-pill">{formatNumber(item.nilai)}</span></td><td>{item.semester}</td><td><div className="row-actions"><button className="row-icon" onClick={() => onPreview(item)} title="Pratinjau nilai" aria-label={`Pratinjau nilai ${item.mata_pelajaran}`}><Eye size={15} /></button><button className="row-icon" onClick={() => onEdit(item)} title="Edit"><Pencil size={15} /></button>{isAdmin && <button className="row-icon danger-icon" onClick={() => onDelete(item)} title="Hapus"><Trash2 size={15} /></button>}</div></td></tr>;
+        })} disabled={busy} /></td>}<td><b>{student?.nama || item.siswa || "—"}</b></td><td><span className="class-tag">{item.kelas || student?.kelas || "—"}</span></td><td>{item.mata_pelajaran}</td><td><span className="score-pill">{formatNumber(item.nilai)}</span></td><td>{item.semester}</td><td><div className="row-actions"><button className="row-icon" onClick={() => onPreview(item)} title="Pratinjau nilai" aria-label={`Pratinjau nilai ${item.mata_pelajaran}`}><Eye size={15} /></button><button className="row-icon" onClick={() => onEdit(item)} title="Edit"><Pencil size={15} /></button>{isAdmin && <button className="row-icon danger-icon" onClick={() => onDelete(item)} title="Hapus"><Trash2 size={15} /></button>}</div></td></tr>;
       })}</tbody></table>{!filtered.length && <EmptyState text="Nilai untuk filter ini belum tersedia." action="+ Input Nilai" onClick={onAdd} />}</div>
       <Pagination total={filtered.length} itemLabel="nilai" page={pagination.page} pageCount={pagination.pageCount} pageSize={pagination.pageSize} startIndex={pagination.startIndex} onPageChange={pagination.setPage} />
     </div>
@@ -3904,10 +3930,11 @@ function ReportsPage({ students, subjects, grades, year, onExport }) {
 function SettingsPage({
   isAdmin, classes, year, activeTab, onChangeTab, schoolIdentity, identityLoading, busy, onSaveSchool, onLoadUsers, onSaveUser, onDeleteUser,
   onLoadTrash, onRestoreTrash, onPermanentlyDeleteTrash, onPermanentlyDeleteTrashItems, onLoadActivity, onClearActivity,
+  onResetPassword, onExportBackup, onRestoreBackupDocuments, onRestoreBackupPhoto, onBackupComplete, onRestoreComplete,
 }) {
   const tabs = [
     ["identity", "Identitas Sekolah", Building2],
-    ...(isAdmin ? [["users", "Manajemen Pengguna", UserCog], ["trash", "Kotak Sampah", Trash2], ["activity", "Log Aktivitas", ClipboardList]] : []),
+    ...(isAdmin ? [["users", "Manajemen Pengguna", UserCog], ["trash", "Kotak Sampah", Trash2], ["activity", "Log Aktivitas", ClipboardList], ["backup", "Backup & Restore", Archive]] : []),
   ];
   const selectedTab = tabs.some(([key]) => key === activeTab) ? activeTab : "identity";
   useEffect(() => {
@@ -3921,9 +3948,10 @@ function SettingsPage({
       {selectedTab === "identity" && (identityLoading
         ? <SettingsInlineSkeleton />
         : <SchoolIdentityForm identity={schoolIdentity} busy={busy} isAdmin={isAdmin} onSave={onSaveSchool} />)}
-      {selectedTab === "users" && <UserManagementPanel classes={classes} year={year} busy={busy} onLoad={onLoadUsers} onSave={onSaveUser} onDelete={onDeleteUser} />}
+      {selectedTab === "users" && <UserManagementPanel classes={classes} year={year} busy={busy} onLoad={onLoadUsers} onSave={onSaveUser} onDelete={onDeleteUser} onResetPassword={onResetPassword} />}
       {selectedTab === "trash" && <TrashManagementPanel busy={busy} onLoad={onLoadTrash} onRestore={onRestoreTrash} onPermanentlyDelete={onPermanentlyDeleteTrash} onPermanentlyDeleteMany={onPermanentlyDeleteTrashItems} />}
       {selectedTab === "activity" && <ActivityLogPanel onLoad={onLoadActivity} onClear={onClearActivity} />}
+      {selectedTab === "backup" && <BackupRestorePanel onExport={onExportBackup} onRestoreDocuments={onRestoreBackupDocuments} onRestorePhoto={onRestoreBackupPhoto} onBackupComplete={onBackupComplete} onRestoreComplete={onRestoreComplete} />}
     </section>
   </>;
 }
@@ -3944,6 +3972,7 @@ const ACTIVITY_ACTION_LABELS = {
   exit: "Mencatat keluar untuk",
   reactivate: "Mengaktifkan kembali",
   graduate: "Meluluskan",
+  backup: "Membuat cadangan",
 };
 const ACTIVITY_RESOURCE_LABELS = {
   account: "akun",
@@ -3958,6 +3987,7 @@ const ACTIVITY_RESOURCE_LABELS = {
   "academic-year": "tahun pelajaran",
   "school-identity": "identitas sekolah",
   trash: "data di kotak sampah",
+  backup: "cadangan",
 };
 
 function formatActivityDescription(item) {
@@ -3969,6 +3999,9 @@ function formatActivityDescription(item) {
   }
   if (item.activityType === "rollover") {
     return `${ACTIVITY_ACTION_LABELS.rollover} · ${Number(item.count) || 0} siswa dipindahkan atau diluluskan`;
+  }
+  if (item.activityType === "backup" || (item.activityType === "restore" && item.resourceType === "backup")) {
+    return `${item.activityType === "backup" ? "Membuat" : "Memulihkan"} backup · ${Number(item.count) || 0} dokumen/foto`;
   }
   if (item.activityType === "move") {
     const resource = ACTIVITY_RESOURCE_LABELS[item.resourceType] || "data";
@@ -4049,6 +4082,282 @@ function ActivityLogPanel({ onLoad, onClear }) {
       </tr>)}</tbody></table></div>
       : !error && <div className="empty-inline">Belum ada riwayat aktivitas.</div>}
     {confirmOpen && <ConfirmModal title="Hapus seluruh riwayat aktivitas?" text="Semua log aktivitas Admin dan Guru akan dihapus permanen. Tindakan ini tidak dapat dibatalkan." onCancel={() => setConfirmOpen(false)} onConfirm={clearHistory} busy={clearing} confirmLabel="Hapus Riwayat" />}
+  </>;
+}
+
+const BACKUP_COLLECTION_NAMES = [
+  "siswa", "alumni", "nilai", "foto", "absensi", "penempatan_siswa", "riwayat_siswa",
+  "kelas", "tahun_pelajaran", "users", "konfigurasi", "mata_pelajaran", "activity_logs", "sampah",
+];
+const BACKUP_MAX_FILE_BYTES = 500 * 1024 * 1024;
+const BACKUP_MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+const BACKUP_CHUNK_MAX_BYTES = 350 * 1024;
+
+function backupPhotoSources(backup) {
+  const livePhotos = (backup.collections.foto || []).map((document) => ({
+    targetType: "foto",
+    targetId: document.id,
+    photo: document.data,
+  }));
+  const trashedPhotos = (backup.collections.sampah || [])
+    .filter((document) => document.data?.originalCollection === "foto")
+    .map((document) => ({
+      targetType: "sampah",
+      targetId: document.id,
+      photo: document.data.data,
+    }));
+  return [...livePhotos, ...trashedPhotos].filter(({ photo }) => photo
+    && (photo.storageProvider === "r2" || photo.storagePath || isExternalPhotoUrl(photo.url)));
+}
+
+function validateBackupBundle(backup, archive) {
+  if (!backup || backup.format !== "buku-induk-digital-backup" || backup.version !== 1) {
+    throw new Error("Format file backup tidak didukung.");
+  }
+  if (backup.projectId !== import.meta.env.VITE_FIREBASE_PROJECT_ID) {
+    throw new Error("Backup ini berasal dari proyek Firebase yang berbeda.");
+  }
+  if (!backup.collections || typeof backup.collections !== "object" || Array.isArray(backup.collections)) {
+    throw new Error("Daftar koleksi di file backup tidak valid.");
+  }
+  const unknownCollections = Object.keys(backup.collections).filter((name) => !BACKUP_COLLECTION_NAMES.includes(name));
+  if (unknownCollections.length) throw new Error(`Koleksi backup tidak dikenal: ${unknownCollections.join(", ")}.`);
+  for (const collectionName of BACKUP_COLLECTION_NAMES) {
+    const documents = backup.collections[collectionName];
+    if (!Array.isArray(documents)) throw new Error(`Data koleksi ${collectionName} tidak lengkap.`);
+    const ids = new Set();
+    for (const document of documents) {
+      if (!document || typeof document.id !== "string" || !document.id.trim() || document.id.includes("/")
+        || !document.data || typeof document.data !== "object" || Array.isArray(document.data)) {
+        throw new Error(`Dokumen pada koleksi ${collectionName} tidak valid.`);
+      }
+      if (ids.has(document.id)) throw new Error(`ID dokumen duplikat pada koleksi ${collectionName}.`);
+      ids.add(document.id);
+    }
+  }
+  if (!Array.isArray(backup.photoObjects)) throw new Error("Daftar berkas foto backup tidak valid.");
+  const photoRefs = new Set();
+  for (const photo of backup.photoObjects) {
+    if (!photo || !["foto", "sampah"].includes(photo.targetType)
+      || typeof photo.targetId !== "string" || !photo.targetId.trim() || photo.targetId.includes("/")
+      || !["image/jpeg", "image/png", "image/webp", "image/gif"].includes(photo.contentType)) {
+      throw new Error("Referensi foto di file backup tidak valid.");
+    }
+    const reference = `${photo.targetType}/${photo.targetId}`;
+    if (photoRefs.has(reference)) throw new Error("Referensi foto backup duplikat.");
+    photoRefs.add(reference);
+    const extension = photoFileExtension(photo.contentType);
+    const expectedPath = `photos/${photo.targetType}/${encodeURIComponent(photo.targetId)}.${extension}`;
+    if (photo.file !== expectedPath || !archive.file(expectedPath)) {
+      throw new Error(`Berkas foto backup untuk ${photo.targetId} tidak ditemukan.`);
+    }
+  }
+  return {
+    documentCount: BACKUP_COLLECTION_NAMES.reduce((total, name) => total + backup.collections[name].length, 0),
+    photoCount: backup.photoObjects.length,
+  };
+}
+
+async function getBackupPhotoBlob(source) {
+  if (source.photo.storageProvider === "r2") {
+    return photoStorageBlobRequest("backup-download", {
+      targetType: source.targetType,
+      targetId: source.targetId,
+    });
+  }
+  return getPhotoBlobForDownload(source.photo);
+}
+
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || "");
+      const separator = result.indexOf(",");
+      if (separator < 0) reject(new Error("Berkas foto gagal diproses."));
+      else resolve(result.slice(separator + 1));
+    };
+    reader.onerror = () => reject(reader.error || new Error("Berkas foto gagal dibaca."));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function buildBackupChunks(documents, collectionName) {
+  const chunks = [];
+  let current = [];
+  for (const document of documents) {
+    const candidate = [...current, document];
+    const size = new TextEncoder().encode(JSON.stringify({ collectionName, documents: candidate })).byteLength;
+    if (candidate.length > 100 || size > BACKUP_CHUNK_MAX_BYTES) {
+      if (!current.length) throw new Error(`Dokumen ${document.id} pada ${collectionName} terlalu besar untuk dipulihkan.`);
+      chunks.push(current);
+      current = [document];
+      const singleSize = new TextEncoder().encode(JSON.stringify({ collectionName, documents: current })).byteLength;
+      if (singleSize > BACKUP_CHUNK_MAX_BYTES) throw new Error(`Dokumen ${document.id} pada ${collectionName} terlalu besar untuk dipulihkan.`);
+    } else current = candidate;
+  }
+  if (current.length) chunks.push(current);
+  return chunks;
+}
+
+function BackupRestorePanel({ onExport, onRestoreDocuments, onRestorePhoto, onBackupComplete, onRestoreComplete }) {
+  const [working, setWorking] = useState(false);
+  const [progress, setProgress] = useState("");
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const [backupPreview, setBackupPreview] = useState(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [fileInputKey, setFileInputKey] = useState(0);
+
+  const createBackup = async () => {
+    setWorking(true);
+    setProgress("Mengambil data aplikasi...");
+    setError("");
+    setSuccess("");
+    try {
+      const backup = await onExport();
+      if (!backup || backup.format !== "buku-induk-digital-backup") {
+        throw new Error("Respons backup tidak valid.");
+      }
+      const archive = new JSZip();
+      const photoObjects = [];
+      const sources = backupPhotoSources(backup);
+      for (let index = 0; index < sources.length; index += 1) {
+        const source = sources[index];
+        setProgress(`Mengunduh foto ${index + 1} dari ${sources.length}...`);
+        const blob = await getBackupPhotoBlob(source);
+        if (blob.size > BACKUP_MAX_PHOTO_BYTES) {
+          throw new Error(`Foto ${source.targetId} melebihi batas pemulihan 5 MB.`);
+        }
+        const contentType = blob.type || source.photo.contentType || "image/jpeg";
+        if (!["image/jpeg", "image/png", "image/webp", "image/gif"].includes(contentType)) {
+          throw new Error(`Format foto untuk ${source.targetId} tidak didukung.`);
+        }
+        const extension = photoFileExtension(contentType);
+        const file = `photos/${source.targetType}/${encodeURIComponent(source.targetId)}.${extension}`;
+        archive.file(file, blob);
+        photoObjects.push({
+          targetType: source.targetType,
+          targetId: source.targetId,
+          file,
+          contentType,
+        });
+      }
+      backup.photoObjects = photoObjects;
+      archive.file("backup.json", JSON.stringify(backup, null, 2));
+      const counts = validateBackupBundle(backup, archive);
+      setProgress("Menyusun arsip backup...");
+      const content = await archive.generateAsync({
+        type: "blob",
+        compression: "DEFLATE",
+        compressionOptions: { level: 3 },
+      }, (metadata) => setProgress(`Menyusun arsip backup... ${Math.round(metadata.percent)}%`));
+      if (content.size > BACKUP_MAX_FILE_BYTES) throw new Error("Ukuran backup melebihi batas unduhan 500 MB.");
+      const url = URL.createObjectURL(content);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `backup-buku-induk-${new Date().toISOString().slice(0, 10)}.zip`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setSuccess(`Backup selesai: ${counts.documentCount} dokumen dan ${counts.photoCount} foto.`);
+      setProgress("");
+      onBackupComplete(counts.documentCount, counts.photoCount);
+    } catch (backupError) {
+      setError(`Backup gagal: ${getError(backupError)}`);
+      setProgress("");
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  const chooseBackup = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    setBackupPreview(null);
+    setError("");
+    setSuccess("");
+    if (!file) return;
+    if (file.size > BACKUP_MAX_FILE_BYTES) {
+      setError("File backup melebihi batas maksimal 500 MB.");
+      return;
+    }
+    setWorking(true);
+    setProgress("Memeriksa file backup...");
+    try {
+      const archive = await JSZip.loadAsync(file);
+      const manifestFile = archive.file("backup.json");
+      if (!manifestFile) throw new Error("File backup.json tidak ditemukan di dalam arsip.");
+      const backup = JSON.parse(await manifestFile.async("text"));
+      const counts = validateBackupBundle(backup, archive);
+      setBackupPreview({ fileName: file.name, backup, archive, ...counts });
+    } catch (fileError) {
+      setError(`File backup tidak dapat digunakan: ${getError(fileError)}`);
+    } finally {
+      setWorking(false);
+      setProgress("");
+      setFileInputKey((key) => key + 1);
+    }
+  };
+
+  const restoreBackup = async () => {
+    if (!backupPreview) return;
+    setConfirmOpen(false);
+    setWorking(true);
+    setError("");
+    setSuccess("");
+    let restoredDocuments = 0;
+    let restoredPhotos = 0;
+    try {
+      for (const collectionName of BACKUP_COLLECTION_NAMES) {
+        const documents = backupPreview.backup.collections[collectionName];
+        for (const chunk of buildBackupChunks(documents, collectionName)) {
+          setProgress(`Memulihkan ${collectionName}: ${restoredDocuments + chunk.length} dari ${backupPreview.documentCount} dokumen...`);
+          const result = await onRestoreDocuments(collectionName, chunk);
+          if (result?.restored !== chunk.length) throw new Error(`Jumlah dokumen hasil pemulihan ${collectionName} tidak sesuai.`);
+          restoredDocuments += chunk.length;
+        }
+      }
+      for (let index = 0; index < backupPreview.backup.photoObjects.length; index += 1) {
+        const photo = backupPreview.backup.photoObjects[index];
+        setProgress(`Memulihkan foto ${index + 1} dari ${backupPreview.photoCount}...`);
+        const blob = await backupPreview.archive.file(photo.file).async("blob");
+        const data = await blobToBase64(blob);
+        const result = await onRestorePhoto({
+          targetType: photo.targetType,
+          targetId: photo.targetId,
+          contentType: photo.contentType,
+          data,
+        });
+        if (result?.restored !== true) throw new Error(`Foto ${photo.targetId} gagal dipulihkan.`);
+        restoredPhotos += 1;
+      }
+      setSuccess(`Restore selesai: ${restoredDocuments} dokumen dan ${restoredPhotos} foto digabungkan.`);
+      setProgress("");
+      onRestoreComplete(restoredDocuments, restoredPhotos);
+    } catch (restoreError) {
+      setError(`Restore berhenti setelah ${restoredDocuments} dokumen dan ${restoredPhotos} foto: ${getError(restoreError)}`);
+      setProgress("");
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  return <>
+    <div className="settings-panel-heading"><div><h3>Backup dan Restore</h3><p>Cadangkan data Firestore beserta foto, atau gabungkan backup yang dibuat aplikasi ini.</p></div><button type="button" className="button button-primary" onClick={() => void createBackup()} disabled={working}><ArrowDownToLine size={16} /> Buat Backup</button></div>
+    <div className="backup-warning"><b>Kelola file backup dengan aman.</b> Arsip dapat berisi data pribadi siswa dan akun staf. Kata sandi Firebase Authentication tidak termasuk; pemulihan hanya menggabungkan dokumen dan foto pada proyek yang sama.</div>
+    <div className="backup-restore-controls">
+      <input key={fileInputKey} id="backup-restore-file" type="file" accept=".zip,application/zip" onChange={chooseBackup} disabled={working} />
+      <label className="button button-quiet backup-file-button" htmlFor="backup-restore-file"><Upload size={15} /> Pilih File Backup</label>
+      {backupPreview && <span className="backup-file-summary">{backupPreview.fileName} · {backupPreview.documentCount} dokumen · {backupPreview.photoCount} foto</span>}
+      {backupPreview && <button type="button" className="button button-danger" onClick={() => setConfirmOpen(true)} disabled={working}><Archive size={15} /> Pulihkan Backup</button>}
+    </div>
+    {progress && <p className="backup-progress" role="status">{progress}</p>}
+    {error && <div className="inline-error" role="alert">{error}</div>}
+    {success && <p className="activity-log-status" role="status">{success}</p>}
+    {backupPreview && <p className="backup-merge-note">Mode gabung: dokumen dengan ID sama akan diperbarui; dokumen lain tetap ada. Profil pengguna dapat memperbarui peran/status akun di aplikasi, tetapi tidak mengubah akun atau kata sandi Firebase Authentication.</p>}
+    {confirmOpen && backupPreview && <ConfirmModal title="Gabungkan isi backup?" text={`File ${backupPreview.fileName} akan memulihkan ${backupPreview.documentCount} dokumen dan ${backupPreview.photoCount} foto. Dokumen dengan ID sama akan diperbarui; data lain tidak dihapus. Profil Admin/Guru dari backup juga dapat mengganti profil aplikasi.`} onCancel={() => setConfirmOpen(false)} onConfirm={restoreBackup} busy={working} confirmLabel="Pulihkan & Gabungkan" />}
   </>;
 }
 
@@ -4177,13 +4486,14 @@ function ProfileEditModal({ profile, email, busy, onClose, onSave }) {
   </Modal>;
 }
 
-function UserManagementPanel({ classes, year, busy, onLoad, onSave, onDelete }) {
+function UserManagementPanel({ classes, year, busy, onLoad, onSave, onDelete, onResetPassword }) {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [reloadVersion, setReloadVersion] = useState(0);
   const [userModal, setUserModal] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [resetTarget, setResetTarget] = useState(null);
   useEffect(() => {
     let active = true;
     setLoading(true);
@@ -4214,10 +4524,59 @@ function UserManagementPanel({ classes, year, busy, onLoad, onSave, onDelete }) 
   return <>
     <div className="settings-panel-heading"><div><h3>Manajemen Pengguna</h3><p>Kelola akses staf yang dapat menggunakan aplikasi.</p></div><button className="button button-primary" onClick={() => setUserModal({ record: null })}><Plus size={16} /> Tambah Pengguna</button></div>
     {loadError && <div className="inline-error">{loadError}<button onClick={() => setReloadVersion((version) => version + 1)}>Coba lagi</button></div>}
-    {loading ? <SettingsInlineSkeleton /> : <div className="table-scroll settings-table-scroll"><table className="data-table full-table"><thead><tr><th>No.</th><th>Nama</th><th>Peran</th><th>Kelas ditugaskan</th><th>Email</th><th>Status</th><th>Aksi</th></tr></thead><tbody>{users.map((item, index) => <tr key={item.uid}><td>{index + 1}</td><td><div className="managed-user-name"><UserPhotoAvatar name={item.nama} src={item.fotoProfilData} /><b>{item.nama || "—"}</b></div></td><td>{item.role}</td><td>{item.role === "Admin" ? "Semua kelas" : (item.kelasIds || []).join(", ") || "Belum ditugaskan"}</td><td>{item.email || "—"}</td><td><span className={`status-tag ${item.aktif ? "status-ok" : "status-warn"}`}>{item.aktif ? "Aktif" : "Nonaktif"}</span></td><td><div className="row-actions"><button className="row-icon" title="Edit pengguna" onClick={() => setUserModal({ record: item })}><Pencil size={15} /></button><button className="row-icon danger-icon" title={item.uid === currentUid ? "Akun yang sedang digunakan tidak dapat dihapus" : "Pindahkan pengguna ke kotak sampah"} disabled={item.uid === currentUid || busy} onClick={() => setDeleteTarget(item)}><Trash2 size={15} /></button></div></td></tr>)}</tbody></table>{!users.length && <EmptyState text="Belum ada pengguna aplikasi." />}</div>}
+    {loading ? <SettingsInlineSkeleton /> : <div className="table-scroll settings-table-scroll"><table className="data-table full-table"><thead><tr><th>No.</th><th>Nama</th><th>Peran</th><th>Kelas ditugaskan</th><th>Email</th><th>Status</th><th>Aksi</th></tr></thead><tbody>{users.map((item, index) => <tr key={item.uid}><td>{index + 1}</td><td><div className="managed-user-name"><UserPhotoAvatar name={item.nama} src={item.fotoProfilData} /><b>{item.nama || "—"}</b></div></td><td>{item.role}</td><td>{item.role === "Admin" ? "Semua kelas" : (item.kelasIds || []).join(", ") || "Belum ditugaskan"}</td><td>{item.email || "—"}</td><td><span className={`status-tag ${item.aktif ? "status-ok" : "status-warn"}`}>{item.aktif ? "Aktif" : "Nonaktif"}</span></td><td><div className="row-actions"><button className="row-icon" title="Edit pengguna" onClick={() => setUserModal({ record: item })}><Pencil size={15} /></button><button className="row-icon" title="Reset kata sandi" disabled={busy} onClick={() => setResetTarget(item)}><KeyRound size={15} /></button><button className="row-icon danger-icon" title={item.uid === currentUid ? "Akun yang sedang digunakan tidak dapat dihapus" : "Pindahkan pengguna ke kotak sampah"} disabled={item.uid === currentUid || busy} onClick={() => setDeleteTarget(item)}><Trash2 size={15} /></button></div></td></tr>)}</tbody></table>{!users.length && <EmptyState text="Belum ada pengguna aplikasi." />}</div>}
     {userModal && <UserModal key={userModal.record?.uid || "new"} record={userModal.record} classes={classes} year={year} currentUid={currentUid} busy={busy} onClose={() => setUserModal(null)} onSave={save} />}
     {deleteTarget && <ConfirmModal title="Pindahkan pengguna ke kotak sampah?" text={`Akun ${deleteTarget.nama} akan dinonaktifkan. Akun dapat dipulihkan dari tab Kotak Sampah.`} onCancel={() => setDeleteTarget(null)} onConfirm={confirmDelete} busy={busy} confirmLabel="Pindahkan" />}
+    {resetTarget && <PasswordResetModal user={resetTarget} busy={busy} onClose={() => setResetTarget(null)} onReset={onResetPassword} />}
   </>;
+}
+
+function PasswordResetModal({ user, busy, onClose, onReset }) {
+  const [mode, setMode] = useState("generate");
+  const [password, setPassword] = useState("");
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState("");
+  const [copied, setCopied] = useState(false);
+  const submit = async (event) => {
+    event.preventDefault();
+    setError("");
+    setResult(null);
+    setCopied(false);
+    const response = await onReset({
+      uid: user.uid,
+      mode,
+      ...(mode === "custom" ? { password } : {}),
+    });
+    if (!response) {
+      setError("Reset kata sandi gagal. Periksa pesan aplikasi lalu coba lagi.");
+      return;
+    }
+    setResult(response);
+    if (mode === "custom") setPassword("");
+  };
+  const copyPassword = async () => {
+    try {
+      await navigator.clipboard.writeText(result.password);
+      setCopied(true);
+      setError("");
+    } catch {
+      setError("Clipboard tidak tersedia. Pilih dan salin kata sandi secara manual.");
+    }
+  };
+  return <Modal title={`Reset kata sandi · ${user.nama}`} onClose={onClose}>
+    <form onSubmit={submit}>
+      <div className="modal-body form-grid">
+        <p className="span-two password-reset-description">Pilih kata sandi acak yang dibuat sistem atau masukkan kata sandi khusus untuk akun ini.</p>
+        <label className="password-reset-option span-two"><input type="radio" name="password-reset-mode" value="generate" checked={mode === "generate"} onChange={() => { setMode("generate"); setResult(null); setError(""); }} /> Buat kata sandi acak yang kuat</label>
+        <label className="password-reset-option span-two"><input type="radio" name="password-reset-mode" value="custom" checked={mode === "custom"} onChange={() => { setMode("custom"); setResult(null); setError(""); }} /> Tentukan kata sandi sendiri</label>
+        {mode === "custom" && <Field label="Kata sandi baru" required><input className="field" type="password" autoComplete="new-password" minLength={6} maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} required /></Field>}
+        {result?.password && <div className="password-reset-result span-two" role="status"><label className="field-label" htmlFor="generated-password">Kata sandi baru (tampilkan sekali dan simpan dengan aman)</label><div className="password-reset-copy"><input id="generated-password" className="field" value={result.password} readOnly onFocus={(event) => event.target.select()} /><button type="button" className="button button-quiet button-small" onClick={copyPassword}>{copied ? "Tersalin" : "Salin"}</button></div></div>}
+        {result?.reset && !result.password && <p className="photo-download-success span-two" role="status">Kata sandi khusus berhasil diperbarui.</p>}
+        {error && <div className="form-error span-two" role="alert">{error}</div>}
+      </div>
+      <footer className="modal-foot"><button type="button" className="button button-quiet" onClick={onClose} disabled={busy}>Tutup</button><button className="button button-primary" disabled={busy || (mode === "custom" && password.length < 6)}><KeyRound size={15} />{busy ? "Memproses..." : mode === "generate" ? "Buat & Reset" : "Reset Kata Sandi"}</button></footer>
+    </form>
+  </Modal>;
 }
 
 function UserModal({ record, classes, year, currentUid, busy, onClose, onSave }) {
@@ -4347,7 +4706,7 @@ function TrashManagementPanel({ busy, onLoad, onRestore, onPermanentlyDelete, on
     ? new Set(items.map((item) => item.id))
     : new Set());
   const itemTypeName = (type) => ({
-    siswa: "Siswa", nilai: "Nilai", foto: "Foto", absensi: "Absensi", users: "Pengguna",
+    siswa: "Siswa", nilai: "Nilai", foto: "Foto", absensi: "Absensi", riwayat_siswa: "Riwayat siswa", users: "Pengguna",
   }[type] || type);
   return <>
     <div className="settings-panel-heading"><div><h3>Kotak Sampah</h3><p>Pulihkan data yang terhapus atau hapus permanen.</p></div><div className="settings-trash-actions"><span className="trash-count">{items.length} data</span>{selectedIds.size > 0 && <button className="button button-danger button-small" disabled={busy} onClick={() => setBulkDeleteTarget({ ids: [...selectedIds], all: false })}><Trash2 size={14} /> Hapus Terpilih ({selectedIds.size})</button>}<button className="button button-danger button-small" disabled={busy || !items.length} onClick={() => setBulkDeleteTarget({ ids: items.map((item) => item.id), all: true })}><Trash2 size={14} /> Hapus Semua</button></div></div>

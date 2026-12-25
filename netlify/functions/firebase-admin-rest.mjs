@@ -172,6 +172,10 @@ function encodedWrite(reference, data, { merge = false, create = false, update =
   return write;
 }
 
+export function createDocumentSetWrite(reference, data) {
+  return encodedWrite(reference, data);
+}
+
 class DocumentSnapshot {
   constructor(reference, document) {
     this.ref = reference;
@@ -494,6 +498,7 @@ class FirebaseAuthRest {
     const result = await this.request("update", {
       localId: uid,
       ...(changes.email !== undefined ? { email: changes.email } : {}),
+      ...(changes.password !== undefined ? { password: changes.password } : {}),
       ...(changes.displayName !== undefined ? { displayName: changes.displayName } : {}),
       ...(changes.disabled !== undefined ? { disableUser: changes.disabled } : {}),
     });

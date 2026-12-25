@@ -1,16 +1,43 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { DeleteObjectCommand, S3Client } from "@aws-sdk/client-s3";
-import { createFirebaseAdminServices, FieldValue, FirebaseRestError } from "./firebase-admin-rest.mjs";
+import { createDocumentSetWrite, createFirebaseAdminServices, FieldValue, FirebaseRestError } from "./firebase-admin-rest.mjs";
 import { FirebaseTokenVerificationError, verifyFirebaseIdToken } from "./firebase-token.mjs";
 
-const TRASHABLE_COLLECTIONS = new Set(["siswa", "alumni", "nilai", "foto", "absensi"]);
+const TRASHABLE_COLLECTIONS = new Set(["siswa", "alumni", "nilai", "foto", "absensi", "riwayat_siswa"]);
+const BACKUP_COLLECTIONS = new Set(["siswa", "alumni", "nilai", "foto", "absensi", "penempatan_siswa", "riwayat_siswa", "kelas", "tahun_pelajaran", "users", "konfigurasi", "mata_pelajaran", "activity_logs", "sampah"]);
 const ALLOWED_ROLES = new Set(["Admin", "Guru"]);
 const ALLOWED_SCHOOL_LEVELS = new Set(["PAUD", "SD", "MI", "SMP", "MTs", "SMA", "MA", "SMK"]);
 const ALLOWED_GRADE_LEVELS = new Set(["Kelompok A", "Kelompok B", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"]);
-const ALLOWED_ACTIVITY_TYPES = new Set(["login", "logout", "create", "update", "delete", "move", "move-class", "restore", "permanent-delete", "deactivate", "import", "rollover", "transfer", "exit", "reactivate", "graduate"]);
-const ALLOWED_ACTIVITY_RESOURCES = new Set(["account", "profile", "student", "alumni", "grade", "attendance", "photo", "subject", "class", "academic-year", "school-identity", "trash"]);
+const ALLOWED_ACTIVITY_TYPES = new Set(["login", "logout", "create", "update", "delete", "move", "move-class", "restore", "permanent-delete", "deactivate", "import", "rollover", "transfer", "exit", "reactivate", "graduate", "backup"]);
+const ALLOWED_ACTIVITY_RESOURCES = new Set(["account", "profile", "student", "alumni", "grade", "attendance", "photo", "subject", "class", "academic-year", "school-identity", "trash", "backup"]);
 const MAX_REQUEST_BYTES = 500 * 1024;
 const MAX_IMAGE_DATA_LENGTH = 220000;
+
+function serializeBackupValue(value) {
+  if (value && typeof value.toDate === "function") {
+    return { __bukuIndukTimestamp: value.toDate().toISOString() };
+  }
+  if (value instanceof Date) return { __bukuIndukTimestamp: value.toISOString() };
+  if (Array.isArray(value)) return value.map(serializeBackupValue);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, serializeBackupValue(child)]));
+  }
+  return value;
+}
+
+function deserializeBackupValue(value) {
+  if (Array.isArray(value)) return value.map(deserializeBackupValue);
+  if (value && typeof value === "object") {
+    const keys = Object.keys(value);
+    if (keys.length === 1 && keys[0] === "__bukuIndukTimestamp"
+      && typeof value.__bukuIndukTimestamp === "string"
+      && Number.isFinite(Date.parse(value.__bukuIndukTimestamp))) {
+      return new Date(value.__bukuIndukTimestamp);
+    }
+    return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, deserializeBackupValue(child)]));
+  }
+  return value;
+}
 
 class RequestError extends Error {
   constructor(status, message) {
@@ -111,6 +138,78 @@ export function validateActivity(body) {
     throw new RequestError(400, "Aktivitas masuk dan keluar harus terkait akun.");
   }
   return { activityType, resourceType, count };
+}
+
+export function validatePasswordReset(body) {
+  const uid = validateId(body.uid, "ID pengguna");
+  if (body.mode === "generate") return { uid, mode: "generate" };
+  if (body.mode !== "custom") throw new RequestError(400, "Pilih cara reset kata sandi.");
+  const password = typeof body.password === "string" ? body.password : "";
+  if (password.length < 6 || password.length > 128) {
+    throw new RequestError(400, "Kata sandi harus berisi 6 sampai 128 karakter.");
+  }
+  return { uid, mode: "custom", password };
+}
+
+async function exportBackup(actor) {
+  const entries = await Promise.all([...BACKUP_COLLECTIONS].map(async (collectionName) => {
+    const snapshot = await actor.db.collection(collectionName).get();
+    return [collectionName, snapshot.docs.map((item) => ({
+      id: item.id,
+      data: serializeBackupValue(item.data()),
+    }))];
+  }));
+  return jsonResponse(200, {
+    format: "buku-induk-digital-backup",
+    version: 1,
+    projectId: actor.projectId,
+    exportedAt: new Date().toISOString(),
+    collections: Object.fromEntries(entries),
+  });
+}
+
+async function restoreBackupChunk(body, actor) {
+  const collectionName = body.collectionName;
+  if (typeof collectionName !== "string" || !BACKUP_COLLECTIONS.has(collectionName)) {
+    throw new RequestError(400, "Koleksi backup tidak valid.");
+  }
+  if (!Array.isArray(body.documents) || !body.documents.length || body.documents.length > 100) {
+    throw new RequestError(400, "Pilih antara 1 sampai 100 dokumen backup per bagian.");
+  }
+  const seenIds = new Set();
+  const writes = body.documents.map((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) throw new RequestError(400, "Dokumen backup tidak valid.");
+    const id = validateId(item.id, "ID dokumen backup");
+    if (seenIds.has(id)) throw new RequestError(400, "ID dokumen backup duplikat.");
+    seenIds.add(id);
+    if (!item.data || typeof item.data !== "object" || Array.isArray(item.data)) {
+      throw new RequestError(400, "Data dokumen backup tidak valid.");
+    }
+    const data = deserializeBackupValue(item.data);
+    if (collectionName === "users" && id === actor.uid) {
+      data.role = actor.role;
+      data.aktif = true;
+      delete data.deletedAt;
+      delete data.deletedBy;
+    }
+    return createDocumentSetWrite(actor.db.collection(collectionName).doc(id), data);
+  });
+  await actor.db.commit(writes);
+  return jsonResponse(200, { restored: writes.length });
+}
+
+async function resetUserPassword(body, actor) {
+  const values = validatePasswordReset(body);
+  const profileSnapshot = await actor.db.collection("users").doc(values.uid).get();
+  if (!profileSnapshot.exists || profileSnapshot.data()?.deletedAt) throw new RequestError(404, "Pengguna tidak ditemukan.");
+  const password = values.mode === "generate"
+    ? randomBytes(18).toString("base64url")
+    : values.password;
+  await actor.auth.updateUser(values.uid, { password });
+  return jsonResponse(200, {
+    reset: true,
+    ...(values.mode === "generate" ? { password } : {}),
+  });
 }
 
 async function recordActivity(body, actor) {
@@ -578,15 +677,16 @@ async function softDeleteUser(body, actor) {
   return jsonResponse(200, { deleted: true });
 }
 
-export async function findStudentRelatedRecords(db, studentId, studentName) {
+export async function findStudentRelatedRecords(db, studentId, studentName, collectionNames = ["nilai", "foto", "absensi", "riwayat_siswa"]) {
   const sameNameStudents = studentName
     ? await db.collection("siswa").where("nama", "==", studentName).get()
     : { docs: [] };
-  const related = await Promise.all(["nilai", "foto", "absensi"].map(async (collectionName) => {
+  const related = await Promise.all(collectionNames.map(async (collectionName) => {
     const collectionRef = db.collection(collectionName);
+    const legacyNameField = collectionName === "riwayat_siswa" ? "studentNama" : "siswa";
     const [byId, byName] = await Promise.all([
       collectionRef.where("studentId", "==", studentId).get(),
-      studentName ? collectionRef.where("siswa", "==", studentName).get() : Promise.resolve({ docs: [] }),
+      studentName ? collectionRef.where(legacyNameField, "==", studentName).get() : Promise.resolve({ docs: [] }),
     ]);
     const docs = new Map(byId.docs.map((item) => [item.id, { collectionName, recordId: item.id }]));
     byName.docs.forEach((item) => {
@@ -659,6 +759,25 @@ export async function moveRecordToTrash(actor, collectionName, recordId) {
       if (remainingRecords.length) {
         throw new RequestError(409, `Masih ada ${remainingRecords.length} nilai, foto, atau absensi terkait yang belum dapat dipindahkan.`);
       }
+    } else if (collectionName === "alumni") {
+      const alumniSnapshot = await sourceRef.get();
+      if (!alumniSnapshot.exists) throw new RequestError(404, "Data alumni tidak ditemukan.");
+      const alumni = alumniSnapshot.data();
+      const studentId = alumni.sourceStudentId || recordId;
+      const relatedHistory = await findStudentRelatedRecords(
+        actor.db,
+        studentId,
+        alumni.nama || "",
+        ["riwayat_siswa"],
+      );
+      const ambiguousLegacyHistory = relatedHistory.filter((item) => item.ambiguous);
+      if (ambiguousLegacyHistory.length) {
+        throw new RequestError(409, `Ada ${ambiguousLegacyHistory.length} riwayat lama dengan nama alumni yang ambigu. Periksa data tersebut sebelum menghapus alumni.`);
+      }
+      for (const related of relatedHistory) {
+        await moveRecordToTrash(actor, related.collectionName, related.recordId);
+        relatedMoved += 1;
+      }
     }
 
     await actor.db.runTransaction(async (transaction) => {
@@ -688,7 +807,8 @@ export async function moveRecordToTrash(actor, collectionName, recordId) {
   } catch (error) {
     if (studentLockSet) await clearStudentDeleteLock(sourceRef);
     if (relatedMoved) {
-      throw new RequestError(409, `${relatedMoved} data terkait sudah dipindahkan ke kotak sampah; siswa belum dihapus. Coba hapus siswa lagi. ${error.message}`);
+      const recordLabel = collectionName === "alumni" ? "alumni" : "siswa";
+      throw new RequestError(409, `${relatedMoved} data terkait sudah dipindahkan ke kotak sampah; ${recordLabel} belum dihapus. Coba lagi. ${error.message}`);
     }
     throw error;
   }
@@ -909,6 +1029,9 @@ export default async function adminHandler(request) {
     const actor = await requireAdmin(request);
     switch (body?.action) {
       case "save-school-identity": return await saveSchoolIdentity(body, actor);
+      case "export-backup": return await exportBackup(actor);
+      case "restore-backup-chunk": return await restoreBackupChunk(body, actor);
+      case "reset-user-password": return await resetUserPassword(body, actor);
       case "list-activity-logs": return await listActivityLogs(actor);
       case "clear-activity-logs": return await clearActivityLogs(actor);
       case "list-users": return await listUsers(actor);

@@ -16,6 +16,7 @@ export const SETTINGS_ROUTES = Object.freeze({
   users: "/pengaturan/manajemen-pengguna",
   trash: "/pengaturan/kotak-sampah",
   activity: "/pengaturan/log-aktivitas",
+  backup: "/pengaturan/backup-restore",
 });
 
 const SETTINGS_TAB_BY_ROUTE = new Map(

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import adminHandler, { findStudentRelatedRecords, moveRecordToTrash, permanentlyDeleteTrashEntries, validateActivity, validateOwnProfile, validateSchoolIdentity, validateStudentNis, validateSubject, validateUser } from "../functions/admin.mjs";
+import adminHandler, { findStudentRelatedRecords, moveRecordToTrash, permanentlyDeleteTrashEntries, validateActivity, validateOwnProfile, validatePasswordReset, validateSchoolIdentity, validateStudentNis, validateSubject, validateUser } from "../functions/admin.mjs";
 
 test("admin handler rejects methods other than POST", async () => {
   const response = await adminHandler(new Request("http://localhost/.netlify/functions/admin"));
@@ -46,11 +46,27 @@ test("activity validation accepts bounded events and rejects invalid actors or c
     resourceType: "account",
     count: 1,
   });
+  assert.deepEqual(validateActivity({ activityType: "backup", resourceType: "backup", count: 5 }), {
+    activityType: "backup",
+    resourceType: "backup",
+    count: 5,
+  });
   assert.deepEqual(validateActivity({ activityType: "update", resourceType: "student", count: 12 }).count, 12);
   assert.equal(validateActivity({ activityType: "rollover", resourceType: "academic-year", count: 0 }).count, 0);
   assert.throws(() => validateActivity({ activityType: "login", resourceType: "student" }), /harus terkait akun/);
   assert.throws(() => validateActivity({ activityType: "open-page", resourceType: "account" }), /Jenis aktivitas tidak valid/);
   assert.throws(() => validateActivity({ activityType: "delete", resourceType: "trash", count: -1 }), /Jumlah data aktivitas tidak valid/);
+});
+
+test("password reset validation supports generated and bounded custom passwords", () => {
+  assert.deepEqual(validatePasswordReset({ uid: "user-1", mode: "generate" }), { uid: "user-1", mode: "generate" });
+  assert.deepEqual(validatePasswordReset({ uid: "user-1", mode: "custom", password: "custom-pass" }), {
+    uid: "user-1",
+    mode: "custom",
+    password: "custom-pass",
+  });
+  assert.throws(() => validatePasswordReset({ uid: "user-1", mode: "custom", password: "short" }), /6 sampai 128/);
+  assert.throws(() => validatePasswordReset({ uid: "user-1", mode: "custom", password: "p".repeat(129) }), /6 sampai 128/);
 });
 
 test("subject validation trims fields, normalizes code, and generates a normalized name", () => {
@@ -202,6 +218,10 @@ test("finds linked and legacy student records across collections without year fi
     ],
     foto: [{ id: "photo-old-year", data: { studentId: "student-1", tahunPelajaran: "2019/2020" } }],
     absensi: [],
+    riwayat_siswa: [
+      { id: "event-linked", data: { studentId: "student-1", studentNama: "Siswa Contoh", jenis: "Keluar" } },
+      { id: "event-legacy", data: { studentNama: "Siswa Contoh", jenis: "Pindah" } },
+    ],
   };
   const db = {
     collection: (collectionName) => ({
@@ -219,6 +239,8 @@ test("finds linked and legacy student records across collections without year fi
     { collectionName: "nilai", recordId: "grade-old-year" },
     { collectionName: "nilai", recordId: "grade-legacy" },
     { collectionName: "foto", recordId: "photo-old-year" },
+    { collectionName: "riwayat_siswa", recordId: "event-linked" },
+    { collectionName: "riwayat_siswa", recordId: "event-legacy" },
   ]);
 });
 
@@ -231,6 +253,7 @@ test("marks name-only legacy records ambiguous when student names are duplicated
     nilai: [{ id: "grade-legacy", data: { siswa: "Siswa Contoh" } }],
     foto: [],
     absensi: [],
+    riwayat_siswa: [{ id: "event-legacy", data: { studentNama: "Siswa Contoh" } }],
   };
   const db = {
     collection: (collectionName) => ({
@@ -245,6 +268,7 @@ test("marks name-only legacy records ambiguous when student names are duplicated
 
   assert.deepEqual(await findStudentRelatedRecords(db, "student-1", "Siswa Contoh"), [
     { collectionName: "nilai", recordId: "grade-legacy", ambiguous: true },
+    { collectionName: "riwayat_siswa", recordId: "event-legacy", ambiguous: true },
   ]);
 });
 
@@ -254,6 +278,7 @@ test("moves a student and all linked records to trash together", async () => {
     nilai: new Map([["grade-1", { studentId: "student-1", tahunPelajaran: "2020/2021" }]]),
     foto: new Map([["photo-1", { studentId: "student-1", tahunPelajaran: "2021/2022" }]]),
     absensi: new Map([["attendance-1", { studentId: "student-1", tanggal: "2022-01-01" }]]),
+    riwayat_siswa: new Map([["event-1", { studentId: "student-1", studentNama: "Siswa Contoh", jenis: "Keluar" }]]),
     sampah: new Map(),
   }));
   const snapshot = (id, value) => ({ id, exists: value !== undefined, data: () => value && { ...value } });
@@ -298,8 +323,51 @@ test("moves a student and all linked records to trash together", async () => {
   assert.equal(collections.get("nilai").size, 0);
   assert.equal(collections.get("foto").size, 0);
   assert.equal(collections.get("absensi").size, 0);
+  assert.equal(collections.get("riwayat_siswa").size, 0);
   assert.deepEqual([...collections.get("sampah").values()].map((item) => item.originalCollection).sort(), [
-    "absensi", "foto", "nilai", "siswa",
+    "absensi", "foto", "nilai", "riwayat_siswa", "siswa",
+  ]);
+});
+
+test("moves an alumnus and its status history to trash together", async () => {
+  const collections = new Map(Object.entries({
+    siswa: new Map(),
+    alumni: new Map([["alumni-1", { sourceStudentId: "student-1", nama: "Siswa Contoh" }]]),
+    riwayat_siswa: new Map([["event-1", { studentId: "student-1", studentNama: "Siswa Contoh", jenis: "Lulus" }]]),
+    sampah: new Map(),
+  }));
+  const snapshot = (id, value) => ({ id, exists: value !== undefined, data: () => value && { ...value } });
+  const db = {
+    collection: (collectionName) => ({
+      doc: (id) => ({
+        id,
+        collectionName,
+        get: async () => snapshot(id, collections.get(collectionName).get(id)),
+        update: async (values) => collections.get(collectionName).set(id, {
+          ...collections.get(collectionName).get(id), ...values,
+        }),
+      }),
+      where: (field, operator, value) => ({
+        get: async () => ({
+          docs: [...(collections.get(collectionName) || new Map()).entries()]
+            .filter(([, record]) => record[field] === value)
+            .map(([id, record]) => snapshot(id, record)),
+        }),
+      }),
+    }),
+    runTransaction: async (callback) => callback({
+      get: (reference) => reference.get(),
+      create: (reference, value) => collections.get(reference.collectionName).set(reference.id, value),
+      delete: (reference) => collections.get(reference.collectionName).delete(reference.id),
+    }),
+  };
+
+  await moveRecordToTrash({ db, uid: "admin-1" }, "alumni", "alumni-1");
+
+  assert.equal(collections.get("alumni").size, 0);
+  assert.equal(collections.get("riwayat_siswa").size, 0);
+  assert.deepEqual([...collections.get("sampah").values()].map((item) => item.originalCollection).sort(), [
+    "alumni", "riwayat_siswa",
   ]);
 });
 

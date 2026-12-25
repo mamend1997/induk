@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { importSPKI, jwtVerify } from "jose";
-import { createFirebaseAdminServices, FieldValue } from "../functions/firebase-admin-rest.mjs";
+import { createDocumentSetWrite, createFirebaseAdminServices, FieldValue } from "../functions/firebase-admin-rest.mjs";
 
 function createServiceAccount() {
   const { privateKey, publicKey } = generateKeyPairSync("rsa", {
@@ -127,6 +127,28 @@ test("encodes Firestore update masks, deletes, and server timestamps", async () 
   assert.equal("obsoleteField" in commit.writes[0].update.fields, false);
 });
 
+test("encodes backup document writes with Firestore timestamps", () => {
+  const services = createFirebaseAdminServices({
+    projectId: "test-project",
+    serviceAccount: createServiceAccount(),
+    fetchImpl: async () => response({}),
+  });
+  const write = createDocumentSetWrite(
+    services.db.collection("siswa").doc("student-1"),
+    { nama: "Siswa", createdAt: new Date("2025-01-02T03:04:05.000Z") },
+  );
+
+  assert.deepEqual(write, {
+    update: {
+      name: "projects/test-project/databases/(default)/documents/siswa/student-1",
+      fields: {
+        nama: { stringValue: "Siswa" },
+        createdAt: { timestampValue: "2025-01-02T03:04:05.000Z" },
+      },
+    },
+  });
+});
+
 test("creates Auth users through the public sign-up endpoint with the target project", async (context) => {
   const account = createServiceAccount();
   const originalApiKey = process.env.VITE_FIREBASE_API_KEY;
@@ -171,6 +193,35 @@ test("creates Auth users through the public sign-up endpoint with the target pro
     displayName: "Guru",
     disabled: true,
   });
+});
+
+test("updates a Firebase Auth password without returning it", async () => {
+  const account = createServiceAccount();
+  let updateRequest;
+  const fetchImpl = async (input, options = {}) => {
+    if (String(input) === "https://oauth2.googleapis.com/token") {
+      return response({ access_token: "test-access-token", expires_in: 3600 });
+    }
+    updateRequest = { url: String(input), body: JSON.parse(options.body) };
+    return response({ users: [{ localId: "user-1", email: "teacher@example.test" }] });
+  };
+  const services = createFirebaseAdminServices({
+    projectId: "test-project",
+    serviceAccount: account,
+    fetchImpl,
+  });
+
+  const result = await services.auth.updateUser("user-1", { password: "new-secure-password" });
+
+  assert.equal(updateRequest.url, "https://identitytoolkit.googleapis.com/v1/projects/test-project/accounts:update");
+  assert.deepEqual(updateRequest.body, { localId: "user-1", password: "new-secure-password" });
+  assert.deepEqual(result, {
+    uid: "user-1",
+    email: "teacher@example.test",
+    displayName: "",
+    disabled: false,
+  });
+  assert.equal(Object.prototype.hasOwnProperty.call(result, "password"), false);
 });
 
 test("identifies Auth IAM permission failures for actionable handling", async () => {

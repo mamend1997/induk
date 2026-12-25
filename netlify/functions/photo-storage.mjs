@@ -5,6 +5,7 @@ import { createFirebaseAdminServices, FieldValue } from "./firebase-admin-rest.m
 import { FirebaseTokenVerificationError, verifyFirebaseIdToken } from "./firebase-token.mjs";
 
 const MAX_PHOTO_BYTES = 250 * 1024;
+const MAX_BACKUP_PHOTO_BYTES = 5 * 1024 * 1024;
 const SIGNED_URL_SECONDS = 3600;
 
 class RequestError extends Error {
@@ -317,6 +318,107 @@ async function handleDownloadPhoto(body, actor) {
   });
 }
 
+async function getBackupPhotoRecord(body, actor) {
+  if (actor.role !== "Admin") throw new RequestError(403, "Hanya Admin yang dapat memproses foto backup.");
+  const targetType = body.targetType;
+  const targetId = typeof body.targetId === "string" ? body.targetId.trim() : "";
+  if (!["foto", "sampah"].includes(targetType) || !targetId || targetId.includes("/") || targetId.length > 1500) {
+    throw new RequestError(400, "Referensi foto backup tidak valid.");
+  }
+  const snapshot = await actor.db.collection(targetType).doc(targetId).get();
+  if (!snapshot.exists) throw new RequestError(404, "Foto backup tidak ditemukan.");
+  const entry = snapshot.data();
+  if (targetType === "sampah" && entry.originalCollection !== "foto") {
+    throw new RequestError(400, "Data kotak sampah bukan foto.");
+  }
+  const photo = targetType === "foto" ? entry : entry.data;
+  if (photo?.storageProvider !== "r2" || typeof photo.storagePath !== "string" || !photo.storagePath) {
+    throw new RequestError(400, "Foto ini tidak tersimpan di R2.");
+  }
+  return { targetType, targetId, entry, photo };
+}
+
+async function handleBackupDownloadPhoto(body, actor) {
+  const { photo } = await getBackupPhotoRecord(body, actor);
+  const { bucket, client } = getR2Resources();
+  const metadata = await client.send(new HeadObjectCommand({
+    Bucket: bucket,
+    Key: photo.storagePath,
+  }));
+  if (metadata.ContentLength > MAX_BACKUP_PHOTO_BYTES) {
+    throw new RequestError(413, "Foto backup melebihi batas maksimal 5 MB.");
+  }
+  const object = await client.send(new GetObjectCommand({
+    Bucket: bucket,
+    Key: photo.storagePath,
+  }));
+  if (!object.Body) throw new RequestError(502, "Berkas foto backup kosong.");
+  return new Response(await object.Body.transformToByteArray(), {
+    status: 200,
+    headers: {
+      "Cache-Control": "no-store",
+      "Content-Type": object.ContentType || photo.contentType || "image/jpeg",
+    },
+  });
+}
+
+async function handleRestoreBackupPhoto(body, actor) {
+  if (actor.role !== "Admin") throw new RequestError(403, "Hanya Admin yang dapat memulihkan foto backup.");
+  const targetType = body.targetType;
+  const targetId = typeof body.targetId === "string" ? body.targetId.trim() : "";
+  const contentType = typeof body.contentType === "string" ? body.contentType : "";
+  const encoded = typeof body.data === "string" ? body.data : "";
+  if (!["foto", "sampah"].includes(targetType) || !targetId || targetId.includes("/") || targetId.length > 1500) {
+    throw new RequestError(400, "Referensi foto backup tidak valid.");
+  }
+  if (!["image/jpeg", "image/png", "image/webp", "image/gif"].includes(contentType)) {
+    throw new RequestError(400, "Format foto backup tidak didukung.");
+  }
+  if (!encoded || encoded.length > Math.ceil(MAX_BACKUP_PHOTO_BYTES / 3) * 4
+    || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) {
+    throw new RequestError(400, "Isi foto backup tidak valid.");
+  }
+  const bytes = Buffer.from(encoded, "base64");
+  if (!bytes.length || bytes.length > MAX_BACKUP_PHOTO_BYTES) {
+    throw new RequestError(413, "Ukuran foto backup melebihi batas maksimal 5 MB.");
+  }
+  const reference = actor.db.collection(targetType).doc(targetId);
+  const snapshot = await reference.get();
+  if (!snapshot.exists) throw new RequestError(404, "Data foto tujuan tidak ditemukan.");
+  const entry = snapshot.data();
+  if (targetType === "sampah" && entry.originalCollection !== "foto") {
+    throw new RequestError(400, "Data kotak sampah bukan foto.");
+  }
+  const photo = targetType === "foto" ? entry : entry.data;
+  if (!photo || typeof photo !== "object") throw new RequestError(400, "Metadata foto backup tidak valid.");
+  const extension = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" }[contentType];
+  const { bucket, client } = getR2Resources();
+  const backupId = createHash("sha256").update(`${targetType}/${targetId}`).digest("hex").slice(0, 20);
+  const contentHash = createHash("sha256").update(bytes).digest("hex").slice(0, 20);
+  const objectKey = photo.storageProvider === "r2"
+    && isStudentPhotoObjectKey(photo.storagePath, photo.studentId, photo.tahunPelajaran)
+    ? photo.storagePath
+    : `fotos/${actor.uid}/backup/${backupId}-${contentHash}.${extension}`;
+  await client.send(new PutObjectCommand({
+    Bucket: bucket,
+    Key: objectKey,
+    Body: bytes,
+    ContentType: contentType,
+  }));
+  try {
+    const restoredPhoto = { ...photo, storageProvider: "r2", storagePath: objectKey, contentType };
+    if (targetType === "foto") await reference.update(restoredPhoto);
+    else await reference.update({ data: restoredPhoto });
+  } catch (error) {
+    try { await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: objectKey })); }
+    catch (cleanupError) {
+      console.error("Could not clean up restored backup photo", cleanupError);
+    }
+    throw error;
+  }
+  return jsonResponse(200, { restored: true });
+}
+
 async function handleDeletePhoto(body, actor) {
   if (actor.role !== "Admin") throw new RequestError(403, "Hanya Admin yang dapat menghapus foto.");
   const photoId = typeof body.photoId === "string" ? body.photoId.trim() : "";
@@ -336,7 +438,13 @@ async function handleDeletePhoto(body, actor) {
 export default async function photoStorageHandler(request) {
   if (request.method !== "POST") return jsonResponse(405, { error: "Metode tidak diizinkan." });
   let body;
-  try { body = await request.json(); }
+  try {
+    const text = await request.text();
+    if (Buffer.byteLength(text, "utf8") > 8 * 1024 * 1024) {
+      return jsonResponse(413, { error: "Ukuran permintaan melebihi batas." });
+    }
+    body = JSON.parse(text);
+  }
   catch { return jsonResponse(400, { error: "Isi permintaan tidak valid." }); }
 
   try {
@@ -347,6 +455,8 @@ export default async function photoStorageHandler(request) {
       case "cleanup-upload": return await handleCleanupUpload(body, actor);
       case "read": return await handleReadPhoto(body, actor);
       case "download": return await handleDownloadPhoto(body, actor);
+      case "backup-download": return await handleBackupDownloadPhoto(body, actor);
+      case "restore-backup-photo": return await handleRestoreBackupPhoto(body, actor);
       case "delete": return await handleDeletePhoto(body, actor);
       default: throw new RequestError(400, "Aksi penyimpanan foto tidak dikenal.");
     }
