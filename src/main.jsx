@@ -23,6 +23,7 @@ import { auth, db, isFirebaseConfigured, storage } from "./firebase";
 import { photoStorageRequest, uploadPhotoToR2 } from "./photo-storage";
 import { adminRequest } from "./admin";
 import { parseAppRoute, routeForPage } from "./routes";
+import { getPortraitCropRect } from "./photo-crop";
 import { OPTIONAL_STUDENT_FIELD_GROUPS, STUDENT_TEMPLATE_FIELDS } from "./student-fields";
 import {
   academicYearForDate, aggregateGradesByStudentSubject, average, buildEnrollmentBackfill, buildStudentReports, createStudentResolver, filterAttendanceByYear, filterByYear, getCalendarDays,
@@ -3182,7 +3183,6 @@ function ReportsPage({ students, subjects, grades, year, isAdmin, busy, onBackfi
   return <><PageTitle eyebrow="REKAPITULASI" title="Laporan Akademik" description={`Ringkasan capaian siswa tahun pelajaran ${year}.`} action={<div className="page-actions">{isAdmin && <button className="button button-quiet" onClick={() => setBackfillOpen(true)}><RotateCcw size={15} /> Siapkan Riwayat</button>}<button className="button button-quiet" onClick={onExport}><ArrowDownToLine size={16} /> Ekspor Excel</button><button className="button button-primary" onClick={() => window.print()}><ArrowDownToLine size={16} /> Cetak / Simpan PDF</button></div>} />
     {!students.length && <div className="inline-error" role="status">Riwayat daftar siswa untuk {year} belum tersedia. Jalankan “Siapkan Riwayat” sebagai Admin untuk membangun hanya data yang dapat diverifikasi.</div>}
     <div className="report-stats"><div className="panel report-stat"><span>Total siswa</span><b>{students.length}</b><small>Peserta didik terdaftar</small></div><div className="panel report-stat"><span>Rata-rata sekolah</span><b>{schoolAverage === undefined ? "—" : formatNumber(schoolAverage)}</b><small>Hanya nilai Ujian Semester</small></div><div className="panel report-stat"><span>Nilai ujian masuk</span><b>{examGradeCount}</b><small>Dari {students.length * subjects.length * 2} nilai yang diharapkan</small></div></div>
-    <p className="muted">Rata-rata resmi hanya memakai nilai “Ujian Semester”. Cakupan menunjukkan jumlah nilai yang tersedia dibanding 2 semester untuk setiap mata pelajaran; nilai yang belum diisi tidak dihitung sebagai nol.</p>
     <div className="panel page-panel print-panel"><PanelHeading title="Rekap Nilai Siswa" /><div className="table-scroll">{reportTable}</div></div>
     {createPortal(<div className="report-print-document"><h1>Laporan Akademik</h1><p>Tahun Pelajaran {year}</p><h2>Rekap Nilai Siswa</h2>{reportTable}</div>, document.body)}
     {backfillOpen && <ConfirmModal title="Siapkan riwayat penempatan?" text="Riwayat dibuat dari kelas yang tercatat pada nilai, foto, absensi bertanggal dalam rentang tahun, alumni, dan roster aktif. Data dengan kelas yang bertentangan dilewati, tidak ditebak. Proses aman dijalankan ulang." onCancel={() => setBackfillOpen(false)} onConfirm={async () => { if (await onBackfillEnrollments()) setBackfillOpen(false); }} busy={busy} confirmLabel="Bangun Riwayat" />}
@@ -3634,6 +3634,7 @@ function StudentModal({ record, photos, year, classes, isAdmin, focusPhoto, busy
   const [photoFiles, setPhotoFiles] = useState({ "Semester 1": null, "Semester 2": null });
   const [photoPreviews, setPhotoPreviews] = useState({});
   const [removedPhotoIds, setRemovedPhotoIds] = useState([]);
+  const [cropTarget, setCropTarget] = useState(null);
   const [photoError, setPhotoError] = useState("");
   const photoFileInputs = useRef({});
   const photoPreviewUrls = useRef({});
@@ -3672,6 +3673,23 @@ function StudentModal({ record, photos, year, classes, isAdmin, focusPhoto, busy
     const savedPhoto = savedPhotoBySemester[semester];
     if (savedPhoto) setRemovedPhotoIds((current) => [...new Set([...current, savedPhoto.id])]);
   };
+  const acceptCroppedPhoto = (file) => {
+    const semester = cropTarget.semester;
+    const preview = URL.createObjectURL(file);
+    if (photoPreviewUrls.current[semester]) URL.revokeObjectURL(photoPreviewUrls.current[semester]);
+    photoPreviewUrls.current = { ...photoPreviewUrls.current, [semester]: preview };
+    setPhotoFiles((current) => ({ ...current, [semester]: file }));
+    setPhotoPreviews((current) => ({ ...current, [semester]: preview }));
+    if (photoFileInputs.current[semester]) photoFileInputs.current[semester].value = "";
+    setPhotoError("");
+    setCropTarget(null);
+  };
+  const cancelPhotoCrop = () => {
+    if (cropTarget && photoFileInputs.current[cropTarget.semester]) {
+      photoFileInputs.current[cropTarget.semester].value = "";
+    }
+    setCropTarget(null);
+  };
   const handlePhotoFile = (semester) => (event) => {
     const selected = event.target.files?.[0];
     if (!selected) return;
@@ -3681,18 +3699,17 @@ function StudentModal({ record, photos, year, classes, isAdmin, focusPhoto, busy
     if (selected.size > 12 * 1024 * 1024) {
       clearPhoto(semester); setPhotoError(`${semester}: ukuran file maksimal 12 MB sebelum kompresi.`); return;
     }
-    const preview = URL.createObjectURL(selected);
-    if (photoPreviewUrls.current[semester]) URL.revokeObjectURL(photoPreviewUrls.current[semester]);
-    photoPreviewUrls.current = { ...photoPreviewUrls.current, [semester]: preview };
-    setPhotoFiles((current) => ({ ...current, [semester]: selected }));
-    setPhotoPreviews((current) => ({ ...current, [semester]: preview }));
     setPhotoError("");
+    setCropTarget({ file: selected, semester });
   };
   const submit = (event) => {
     event.preventDefault();
     onSave(form, photoFiles, removedPhotoIds, photoToReplaceBySemester);
   };
-  return <Modal title={record ? "Edit data siswa" : "Tambah siswa baru"} onClose={onClose} wide><form onSubmit={submit}><div className="modal-body form-grid">
+  return <Modal title={cropTarget ? `Crop Foto ${cropTarget.semester}` : record ? "Edit data siswa" : "Tambah siswa baru"} onClose={cropTarget ? cancelPhotoCrop : onClose} wide>
+    {cropTarget
+      ? <StudentPhotoCropContent file={cropTarget.file} semester={cropTarget.semester} onClose={cancelPhotoCrop} onCrop={acceptCroppedPhoto} />
+      : <form onSubmit={submit}><div className="modal-body form-grid">
     <Field label="NIS" required><input className="field" type="text" inputMode="numeric" autoComplete="off" maxLength={10} pattern="[0-9]{1,10}" value={form.nis} onChange={changeDigits("nis")} required /></Field><Field label="Nama lengkap" required><input className="field" value={form.nama} onChange={change("nama")} required /></Field>
     <Field label="Kelas" required>{classes.length ? <CustomSelect className="field" value={form.kelas} onChange={change("kelas")} required ariaLabel="Kelas" placeholder="Pilih kelas" disabled={Boolean(record) && !isAdmin} options={[{ value: "", label: "Pilih kelas", disabled: true }, ...classNames]} /> : <input className="field" value={form.kelas} onChange={change("kelas")} required disabled={Boolean(record) && !isAdmin} />}</Field><Field label="Jenis kelamin" required><CustomSelect className="field" value={form.jenis_kelamin} onChange={change("jenis_kelamin")} required ariaLabel="Jenis kelamin" placeholder="Pilih jenis kelamin" options={[{ value: "", label: "Pilih jenis kelamin", disabled: true }, "Laki-laki", "Perempuan"]} /></Field>
     <Field label="Tempat lahir" required><input className="field" value={form.tempat_lahir} onChange={change("tempat_lahir")} required /></Field><Field label="Tanggal lahir" required><DatePicker ariaLabel="Tanggal lahir" value={form.tanggal_lahir} onChange={change("tanggal_lahir")} required /></Field>
@@ -3736,7 +3753,123 @@ function StudentModal({ record, photos, year, classes, isAdmin, focusPhoto, busy
       </div>
       {photoError && <div className="form-error">{photoError}</div>}
     </section>
-  </div><footer className="modal-foot"><button type="button" className="button button-quiet" onClick={onClose}>Batal</button><button className="button button-primary" disabled={busy}>{busy ? "Menyimpan..." : "Simpan Data"}</button></footer></form></Modal>;
+  </div><footer className="modal-foot"><button type="button" className="button button-quiet" onClick={onClose}>Batal</button><button className="button button-primary" disabled={busy}>{busy ? "Menyimpan..." : "Simpan Data"}</button></footer></form>}
+  </Modal>;
+}
+
+function StudentPhotoCropContent({ file, semester, onClose, onCrop }) {
+  const canvasRef = useRef(null);
+  const imageRef = useRef(null);
+  const dragRef = useRef(null);
+  const [imageSize, setImageSize] = useState(null);
+  const [cropRect, setCropRect] = useState(null);
+  const [zoom, setZoom] = useState(1);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    createImageBitmap(file).then((image) => {
+      if (!active) {
+        image.close();
+        return;
+      }
+      imageRef.current = image;
+      setImageSize({ width: image.width, height: image.height });
+    }).catch((cropError) => {
+      if (active) setError(getError(cropError));
+    });
+    return () => {
+      active = false;
+      imageRef.current?.close();
+      imageRef.current = null;
+    };
+  }, [file]);
+
+  useEffect(() => {
+    if (imageSize) setCropRect(getPortraitCropRect(imageSize.width, imageSize.height, zoom));
+  }, [imageSize, zoom]);
+
+  useEffect(() => {
+    const image = imageRef.current;
+    const canvas = canvasRef.current;
+    if (!image || !canvas || !cropRect) return;
+    const context = canvas.getContext("2d");
+    if (!context) {
+      setError("Peramban tidak dapat menampilkan pratinjau crop.");
+      return;
+    }
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, cropRect.x, cropRect.y, cropRect.width, cropRect.height, 0, 0, canvas.width, canvas.height);
+  }, [cropRect, imageSize]);
+
+  const startCropDrag = (event) => {
+    if (!cropRect || !imageSize) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    dragRef.current = {
+      pointerX: event.clientX,
+      pointerY: event.clientY,
+      boundsWidth: bounds.width,
+      boundsHeight: bounds.height,
+      crop: cropRect,
+    };
+  };
+  const moveCrop = (event) => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    const x = drag.crop.x - ((event.clientX - drag.pointerX) * drag.crop.width) / drag.boundsWidth;
+    const y = drag.crop.y - ((event.clientY - drag.pointerY) * drag.crop.height) / drag.boundsHeight;
+    setCropRect({
+      ...drag.crop,
+      x: Math.max(0, Math.min(imageSize.width - drag.crop.width, x)),
+      y: Math.max(0, Math.min(imageSize.height - drag.crop.height, y)),
+    });
+  };
+  const finishCropDrag = () => { dragRef.current = null; };
+
+  const useCroppedPhoto = async () => {
+    const image = imageRef.current;
+    if (!image || !cropRect) return;
+    setError("");
+    try {
+      const units = Math.max(1, Math.floor(Math.min(cropRect.width / 3, cropRect.height / 4, 1440 / 4)));
+      const output = document.createElement("canvas");
+      output.width = units * 3;
+      output.height = units * 4;
+      const context = output.getContext("2d");
+      if (!context) throw new Error("Peramban tidak dapat memproses crop foto.");
+      context.drawImage(image, cropRect.x, cropRect.y, cropRect.width, cropRect.height, 0, 0, output.width, output.height);
+      const blob = await new Promise((resolve, reject) => output.toBlob(
+        (result) => result ? resolve(result) : reject(new Error("Crop foto gagal diproses.")),
+        "image/jpeg",
+        0.92,
+      ));
+      const baseName = file.name.replace(/\.[^.]+$/, "") || "foto-siswa";
+      onCrop(new File([blob], `${baseName}-3x4.jpg`, { type: "image/jpeg", lastModified: Date.now() }));
+    } catch (cropError) {
+      setError(getError(cropError));
+    }
+  };
+
+  return <>
+    <div className="modal-body student-photo-crop-body">
+      <p className="muted">Atur posisi foto dalam bingkai 3×4. Seret foto untuk menggeser, lalu gunakan penggeser untuk memperbesar.</p>
+      <div className="student-photo-crop-frame">
+        {imageSize
+          ? <canvas ref={canvasRef} width="300" height="400" aria-label={`Pratinjau crop foto ${semester}`} onPointerDown={startCropDrag} onPointerMove={moveCrop} onPointerUp={finishCropDrag} onPointerCancel={finishCropDrag} />
+          : <span>{error || "Memuat foto..."}</span>}
+      </div>
+      <label className="student-photo-crop-zoom">
+        <span>Perbesar foto · {zoom.toFixed(1)}×</span>
+        <input type="range" min="1" max="3" step="0.05" value={zoom} disabled={!imageSize} onChange={(event) => setZoom(Number(event.target.value))} />
+      </label>
+      {error && imageSize && <div className="form-error">{error}</div>}
+    </div>
+    <footer className="modal-foot">
+      <button type="button" className="button button-quiet" onClick={onClose}>Batal</button>
+      <button type="button" className="button button-primary" disabled={!cropRect || Boolean(error)} onClick={useCroppedPhoto}>Gunakan Foto 3×4</button>
+    </footer>
+  </>;
 }
 
 function AttendanceModal({ record, students, busy, onClose, onSave }) {
@@ -3840,10 +3973,10 @@ async function compressImage(file) {
     const qualities = [0.82, 0.72, 0.62, 0.52, 0.42, 0.32];
     let maxDimension = Math.min(1440, Math.max(image.width, image.height));
     while (true) {
-      const scale = Math.min(1, maxDimension / Math.max(image.width, image.height));
+      const cropUnits = Math.max(1, Math.floor(maxDimension / 4));
       const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(image.width * scale));
-      canvas.height = Math.max(1, Math.round(image.height * scale));
+      canvas.width = cropUnits * 3;
+      canvas.height = cropUnits * 4;
       const context = canvas.getContext("2d");
       if (!context) throw new Error("Peramban tidak dapat memproses foto.");
       context.drawImage(image, 0, 0, canvas.width, canvas.height);
