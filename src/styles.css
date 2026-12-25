@@ -907,6 +907,7 @@ body { font-variant-numeric: tabular-nums; }
 .panel-heading > .text-link, .panel-heading .text-link { font-size: max(var(--text-min), calc(7px * var(--text-scale))); }
 .profile-summary { height: calc(100% - 27px); display: flex; align-items: center; gap: 11px; }
 .dashboard-carousel-slide { animation: dashboard-slide-in .65s cubic-bezier(.22,.61,.36,1) both; }
+.dashboard-fade-content { animation: dashboard-fade-in .55s cubic-bezier(.22,.61,.36,1) both; will-change: opacity, transform; }
 .student-portrait { width: 96px; height: 120px; flex: 0 0 96px; object-fit: cover; border: 1px solid #e4e9f2; border-radius: 9px; background: #f0f4fb; }
 .portrait-placeholder { display: grid; place-items: center; color: #8da2bf; }
 .profile-info { min-width: 0; flex: 1; display: grid; align-content: center; gap: 4px; }
@@ -1133,6 +1134,10 @@ body { font-variant-numeric: tabular-nums; }
 @keyframes dashboard-slide-in {
   from { opacity: 0; transform: translate3d(14px,0,0); }
   to { opacity: 1; transform: translate3d(0,0,0); }
+}
+@keyframes dashboard-fade-in {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 button:not(.sidebar-scrim) { position: relative; isolation: isolate; overflow: hidden; transition: transform .15s ease, background-color .15s ease, color .15s ease, box-shadow .15s ease, filter .15s ease; }
 button:not(.sidebar-scrim) > * { position: relative; z-index: 1; }
