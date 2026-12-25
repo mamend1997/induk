@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { STUDENT_TEMPLATE_FIELDS } from "./student-fields.js";
 import {
-  academicYearForDate, aggregateGradesByStudentSubject, attendanceSemesterForDate, average, buildEnrollmentBackfill, buildStudentReports, compareClassThenName, createStudentResolver, filterAttendanceByYear, filterByYear, formatDateId, getCalendarDays, getClassesForYear, getNextClassName, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput,
-  getActiveTeacherNames, getAvailableYears, getClassGradeLevels, getStudentPhotoRecords, getStudentRecordsToRename, getStudentsForAcademicYear, isStudentInFinalGrade, planStudentRollover, recordBelongsToStudent, resolveStudentForRecord, semesterDraftScore, semesterPrimaryRecord,
+  academicYearForDate, aggregateGradesByStudentSubject, attendanceSemesterForDate, average, buildEnrollmentBackfill, buildStudentReports, compareClassThenName, createStudentResolver, filterAttendanceByYear, filterByYear, formatDateId, getCalendarDays, getClassesForYear, getNextClassName, getStudentProfileValidationError, getStudentPhotoRecords, groupStudentSemesterPhotos, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput,
+  getActiveTeacherNames, getAvailableYears, getClassGradeLevels, getStudentRecordsToRename, getStudentsForAcademicYear, isStudentInFinalGrade, planStudentRollover, recordBelongsToStudent, resolveStudentForRecord, semesterDraftScore, semesterPrimaryRecord,
   semesterSubjectAverage, sanitizeNumericInput, reconcileImportedStudentClasses, getStudentGradeHistory, excludeTransferredExitedAndAlumniPhotos,
 } from "./data.js";
 
@@ -388,6 +388,48 @@ test("sanitizes and validates numeric student fields up to ten digits", () => {
   assert.equal(isValidNumericField("001234"), true);
   assert.equal(isValidNumericField("12345678901"), false);
   assert.equal(isValidNumericField("12-34"), false);
+});
+
+test("validates profile number lengths, email, decimals, and formatted income", () => {
+  const validProfile = {
+    nisn: "0123456789",
+    nik_siswa: "1234567890123456",
+    no_kk: "2234567890123456",
+    nik_ayah: "3234567890123456",
+    nik_ibu: "4234567890123456",
+    npsn_sekolah_asal: "00123456",
+    no_whatsapp_siswa: "081234567890",
+    email_siswa_orang_tua: "orangtua@example.com",
+    anak_ke: "2",
+    jumlah_saudara: "3",
+    berat_badan: "35.5",
+    penghasilan_ayah_per_bulan: "1.000.000",
+    no_telepon_ibu: "08123456789",
+  };
+
+  assert.equal(getStudentProfileValidationError(validProfile), "");
+  assert.match(getStudentProfileValidationError({ ...validProfile, nik_siswa: "123456789012345" }), /tepat 16 digit/);
+  assert.match(getStudentProfileValidationError({ ...validProfile, nisn: "123456789" }), /tepat 10 digit/);
+  assert.match(getStudentProfileValidationError({ ...validProfile, email_siswa_orang_tua: "invalid@email" }), /format email/);
+  assert.match(getStudentProfileValidationError({ ...validProfile, no_telepon_ibu: "0812-345" }), /hanya boleh berisi angka/);
+  assert.match(getStudentProfileValidationError({ ...validProfile, penghasilan_ayah_per_bulan: "1.00.000" }), /pemisah ribuan titik/);
+});
+
+test("groups dashboard semester photos per student and ignores empty or orphan photos", () => {
+  const students = [
+    { id: "s2", nama: "Budi", kelas: "II A" },
+    { id: "s1", nama: "Alya", kelas: "I A" },
+  ];
+  const slides = groupStudentSemesterPhotos([
+    { id: "s1-sem1", studentId: "s1", semester: "Semester 1 (2025/2026)", storagePath: "one.jpg" },
+    { id: "s1-sem2", studentId: "s1", semester: "Semester 2 (2025/2026)", url: "two.jpg" },
+    { id: "s2-no-source", studentId: "s2", semester: "Semester 1 (2025/2026)" },
+    { id: "orphan", studentId: "missing", semester: "Semester 1 (2025/2026)", url: "orphan.jpg" },
+    { id: "wrong-term", studentId: "s2", semester: "Semester 3", url: "three.jpg" },
+  ], students);
+
+  assert.deepEqual(slides.map((entry) => entry.student.id), ["s1"]);
+  assert.deepEqual(Object.keys(slides[0].photos), ["Semester 1", "Semester 2"]);
 });
 
 test("keeps score input within 0–100 and at most three integer digits", () => {

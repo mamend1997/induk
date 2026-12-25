@@ -1,4 +1,4 @@
-import { STUDENT_TEMPLATE_FIELDS } from "./student-fields.js";
+import { LEGACY_STUDENT_FIELDS, STUDENT_TEMPLATE_FIELDS } from "./student-fields.js";
 
 export const COMPLETE_STUDENT_FIELDS = [
   ...STUDENT_TEMPLATE_FIELDS.map(({ key }) => key),
@@ -165,6 +165,30 @@ export function isValidNumericField(value) {
   return /^\d{1,10}$/.test(String(value ?? ""));
 }
 
+export function getStudentProfileValidationError(student) {
+  const fields = [...STUDENT_TEMPLATE_FIELDS, ...LEGACY_STUDENT_FIELDS];
+  for (const field of fields) {
+    const value = String(student?.[field.key] ?? "").trim();
+    if (!value) continue;
+    if (field.exactLength && !new RegExp(`^\\d{${field.exactLength}}$`).test(value)) {
+      return `${field.label} harus terdiri dari tepat ${field.exactLength} digit angka.`;
+    }
+    if (field.numericOnly && !/^\d+$/.test(value)) {
+      return `${field.label} hanya boleh berisi angka.`;
+    }
+    if (field.numericFormat === "decimal" && !/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(value)) {
+      return `${field.label} harus berupa angka.`;
+    }
+    if (field.numericFormat === "thousands" && !/^(?:\d+|\d{1,3}(?:\.\d{3})+)$/.test(value)) {
+      return `${field.label} harus berupa angka dengan pemisah ribuan titik.`;
+    }
+    if (field.type === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+      return `${field.label} harus menggunakan format email yang valid.`;
+    }
+  }
+  return "";
+}
+
 export function isValidScoreInput(value, decimals = 2) {
   const input = String(value ?? "");
   if (input === "") return true;
@@ -281,6 +305,21 @@ export function resolveStudentForRecord(record, students) {
   if (!record.siswa) return null;
   const matches = students.filter((student) => student.nama === record.siswa);
   return matches.length === 1 ? matches[0] : null;
+}
+
+export function groupStudentSemesterPhotos(photos, students, terms = ["Semester 1", "Semester 2"]) {
+  const grouped = new Map();
+  photos.forEach((photo) => {
+    if (!photo.storagePath && !photo.url) return;
+    const student = resolveStudentForRecord(photo, students);
+    const semester = terms.find((term) => String(photo.semester || "").startsWith(term));
+    if (!student || !semester) return;
+    if (!grouped.has(student.id)) grouped.set(student.id, { student, photos: {} });
+    const entry = grouped.get(student.id);
+    if (!entry.photos[semester]) entry.photos[semester] = photo;
+  });
+  return [...grouped.values()]
+    .sort((left, right) => compareClassThenName(left.student, right.student));
 }
 
 export function createStudentResolver(students) {

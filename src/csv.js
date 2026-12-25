@@ -1,4 +1,4 @@
-import { isValidIsoDate, isValidNumericField } from "./data.js";
+import { getStudentProfileValidationError, isValidIsoDate, isValidNumericField } from "./data.js";
 import {
   LEGACY_STUDENT_FIELDS, OPTIONAL_STUDENT_FIELD_GROUPS, REQUIRED_STUDENT_FIELDS, STUDENT_TEMPLATE_FIELDS,
 } from "./student-fields.js";
@@ -97,8 +97,12 @@ export function parseStudentRows(rows) {
     if (!isValidNumericField(student.nis)) {
       throw new Error(`Baris ${line}: nis harus berisi 1–10 digit angka.`);
     }
-    if (student.no_hp_wali && !isValidNumericField(student.no_hp_wali)) {
-      throw new Error(`Baris ${line}: no_hp_wali harus berisi 1–10 digit angka.`);
+    if (student.no_hp_wali && !/^\d+$/.test(student.no_hp_wali)) {
+      throw new Error(`Baris ${line}: no_hp_wali harus hanya berisi angka.`);
+    }
+    const profileError = getStudentProfileValidationError(student);
+    if (profileError) {
+      throw new Error(`Baris ${line}: ${profileError}`);
     }
     if (!isValidIsoDate(student.tanggal_lahir)) {
       throw new Error(`Baris ${line}: tanggal_lahir harus berformat YYYY-MM-DD.`);

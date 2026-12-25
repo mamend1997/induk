@@ -28,7 +28,7 @@ import { getPortraitCropRect } from "./photo-crop";
 import { OPTIONAL_STUDENT_FIELD_GROUPS, STUDENT_TEMPLATE_FIELDS } from "./student-fields";
 import {
   academicYearForDate, aggregateGradesByStudentSubject, attendanceSemesterForDate, average, buildEnrollmentBackfill, buildStudentReports, compareClassThenName, createStudentResolver, filterAttendanceByYear, filterByYear, getCalendarDays,
-  getClassesForYear, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isStudentInFinalGrade, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput, planStudentRollover, reconcileImportedStudentClasses, sanitizeNumericInput,
+  getClassesForYear, getStudentProfileValidationError, groupStudentSemesterPhotos, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isStudentInFinalGrade, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput, planStudentRollover, reconcileImportedStudentClasses,
   getActiveTeacherNames, getAvailableYears, getClassGradeLevels, getStudentPhotoRecords, getStudentRecordsToRename, getStudentsForAcademicYear, recordBelongsToStudent, resolveStudentForRecord, formatDateId, SCHOOL_EDUCATION_LEVELS, semesterDraftScore,
   semesterPrimaryRecord, semesterSubjectAverage, getStudentGradeHistory, excludeTransferredExitedAndAlumniPhotos,
 } from "./data";
@@ -993,6 +993,8 @@ function App() {
       if (reconciled.missingClasses.length) {
         throw new Error(`Tambahkan kelas berikut pada Data Kelas sebelum menyimpan: ${reconciled.missingClasses.join(", ")}.`);
       }
+      const profileError = reconciled.students.map(getStudentProfileValidationError).find(Boolean);
+      if (profileError) throw new Error(profileError);
       await checkStudentImportDuplicates(reconciled.students);
       for (let start = 0; start < reconciled.students.length; start += 200) {
         const batch = writeBatch(db);
@@ -1671,8 +1673,10 @@ function App() {
           throw new Error("Semester foto tidak valid.");
         }
         if (!isValidNumericField(normalizedValues.nis)) throw new Error("NIS harus berisi 1–10 digit angka.");
-        if (normalizedValues.no_hp_wali && !isValidNumericField(normalizedValues.no_hp_wali)) {
-          throw new Error("Nomor HP wali harus berisi 1–10 digit angka.");
+        const profileError = getStudentProfileValidationError(normalizedValues);
+        if (profileError) throw new Error(profileError);
+        if (normalizedValues.no_hp_wali && !/^\d+$/.test(normalizedValues.no_hp_wali)) {
+          throw new Error("Nomor HP wali hanya boleh berisi angka.");
         }
         if (!isValidIsoDate(normalizedValues.tanggal_lahir)) throw new Error("Tanggal lahir tidak valid.");
         if (normalizedValues.tanggal_masuk && !isValidIsoDate(normalizedValues.tanggal_masuk)) {
@@ -1794,6 +1798,8 @@ function App() {
           kelas: String(normalizedValues.kelasTerakhir || normalizedValues.kelas || "").trim(),
           kelasTerakhir: String(normalizedValues.kelasTerakhir || normalizedValues.kelas || "").trim(),
         };
+        const profileError = getStudentProfileValidationError(alumniValues);
+        if (profileError) throw new Error(profileError);
         if (!isValidNumericField(alumniValues.nis)) throw new Error("NIS alumni harus berisi 1–10 digit angka.");
         if (!alumniValues.nama || !alumniValues.kelasTerakhir) throw new Error("Nama dan kelas terakhir wajib diisi.");
         if (!isValidAcademicYear(alumniValues.tahunLulus)) throw new Error("Tahun lulus harus berupa rentang tahun pelajaran yang valid.");
@@ -2539,16 +2545,18 @@ function Dashboard({ data, subjects, year, classCount, student, teacherName, sch
   const photos = filterByYear(data.foto, year);
   const resolveStudent = createStudentResolver(data.siswa);
   const profileStudent = data.siswa[profileSlideIndex % Math.max(data.siswa.length, 1)] || student || null;
-  const slideshowPhotos = photos.filter((photo) => resolveStudentForRecord(photo, data.siswa) && Boolean(photo.storagePath || photo.url));
-  const slideshowPhoto = slideshowPhotos[photoSlideIndex % Math.max(slideshowPhotos.length, 1)] || null;
-  const slideshowPhotoStudent = slideshowPhoto ? resolveStudentForRecord(slideshowPhoto, data.siswa) : null;
+  const terms = ["Semester 1", "Semester 2"];
+  const slideshowStudents = groupStudentSemesterPhotos(photos, data.siswa, terms);
+  const slideshowStudent = slideshowStudents[photoSlideIndex % Math.max(slideshowStudents.length, 1)] || null;
+  const slideshowStudentKey = slideshowStudents.map((entry) => entry.student.id).join("|");
+  useEffect(() => setPhotoSlideIndex(0), [year, slideshowStudentKey]);
   useEffect(() => {
-    if (slideshowPhotos.length < 2) return undefined;
+    if (slideshowStudents.length < 2) return undefined;
     const timer = window.setInterval(() => {
-      setPhotoSlideIndex((index) => (index + 1) % slideshowPhotos.length);
+      setPhotoSlideIndex((index) => (index + 1) % slideshowStudents.length);
     }, 5000);
     return () => window.clearInterval(timer);
-  }, [slideshowPhotos.length]);
+  }, [slideshowStudentKey]);
   const completeCount = data.siswa.filter(isStudentComplete).length;
   const fullData = data.siswa.length ? Math.round(completeCount / data.siswa.length * 100) : 0;
   const photoStudentCount = new Set(photos.map((item) => resolveStudentForRecord(item, data.siswa)?.id).filter(Boolean)).size;
@@ -2560,7 +2568,6 @@ function Dashboard({ data, subjects, year, classCount, student, teacherName, sch
   }).filter((item) => item.scores.length > 0);
   const overall = average(subjectAverages.map((item) => item.value));
   const studentPhotos = photos.filter((item) => recordBelongsToStudent(item, profileStudent, data.siswa));
-  const terms = ["Semester 1", "Semester 2"];
   const semesterData = terms.map((semester) => {
     const records = selectedGrades.filter((item) => item.semester?.startsWith(semester));
     const scores = subjectNames.map((subject) => {
@@ -2670,15 +2677,19 @@ function Dashboard({ data, subjects, year, classCount, student, teacherName, sch
       </article>
       <article className="panel photo-panel">
         <PanelHeading icon={Album} title="Foto Semester" trailing={<button className="text-link compact-link" onClick={() => onTab("foto")}>Lihat Semua <ArrowRight size={12} /></button>} />
-        {slideshowPhoto ? <div className="semester-photos photo-carousel"><div className="semester-photo has-photo dashboard-carousel-slide" key={slideshowPhoto.id}>
-          <div className="semester-label"><b>{displaySemester(slideshowPhoto.semester)}</b><span>{slideshowPhotoStudent?.nama || slideshowPhoto.siswa || "Siswa"}</span></div>
-          <PhotoImage photo={slideshowPhoto} alt={`${displaySemester(slideshowPhoto.semester)} ${slideshowPhotoStudent?.nama || "siswa"}`} />
-          <div className="semester-caption"><PhotoAnchor photo={slideshowPhoto}>Lihat Foto</PhotoAnchor><button onClick={() => onPhoto(displaySemester(slideshowPhoto.semester), slideshowPhotoStudent?.id)}>Kelola</button></div>
-        </div></div> : <div className="semester-photos">{terms.map((term) => {
-          const item = studentPhotos.find((photo) => photo.semester?.startsWith(term));
-          const hasPhoto = Boolean(item?.storagePath || isExternalPhotoUrl(item?.url));
-          return <div className={`semester-photo ${hasPhoto ? "has-photo" : ""}`} key={term}><div className="semester-label"><b>{term}</b></div>{hasPhoto ? <PhotoImage photo={item} alt={`${term} ${profileStudent?.nama || "siswa"}`} /> : <button className="photo-placeholder" onClick={() => onPhoto(term, profileStudent?.id)}><Upload size={19} /><span>Unggah foto</span></button>}<div className="semester-caption">{hasPhoto ? <PhotoAnchor photo={item}>Lihat Foto</PhotoAnchor> : <button onClick={() => onPhoto(term, profileStudent?.id)}>Lihat Foto</button>}{hasPhoto && <CheckCircle2 size={16} className="photo-check" />}</div></div>;
-        })}</div>}
+        {slideshowStudent ? <div className="semester-photos photo-carousel">
+          <div className="dashboard-photo-slide dashboard-carousel-slide" key={slideshowStudent.student.id}>
+            <div className="dashboard-photo-student-label"><b>{slideshowStudent.student.nama}</b><span>{slideshowStudent.student.kelas || "Kelas belum ditentukan"}</span></div>
+            <div className={`dashboard-semester-pair ${Object.keys(slideshowStudent.photos).length === 1 ? "single-semester" : ""}`}>{terms.filter((term) => slideshowStudent.photos[term]).map((term) => {
+              const photo = slideshowStudent.photos[term];
+              return <div className="semester-photo has-photo" key={term}>
+                <div className="semester-label"><b>{term}</b></div>
+                <PhotoImage photo={photo} alt={`${term} ${slideshowStudent.student.nama}`} />
+                <div className="semester-caption"><PhotoAnchor photo={photo}>Lihat Foto</PhotoAnchor><button onClick={() => onPhoto(term, slideshowStudent.student.id)}>Kelola</button></div>
+              </div>;
+            })}</div>
+          </div>
+        </div> : <EmptyState text="Belum ada foto semester yang dapat ditampilkan." />}
       </article>
     </section>
     <section className="dashboard-lower">
@@ -2981,10 +2992,14 @@ function AlumniModal({ record, busy, onClose, onSave }) {
     tanggal_lahir: record?.tanggal_lahir || "",
     tahunLulus: record?.tahunLulus || "",
     ...Object.fromEntries(OPTIONAL_STUDENT_FIELD_GROUPS.flatMap((group) => group.fields.map((field) => [
-      field.key, String(record?.[field.key] ?? ""),
+      field.key, getStudentProfileFieldValue(field, record),
     ]))),
   });
   const change = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }));
+  const changeProfileField = (field) => (event) => setForm((current) => ({
+    ...current,
+    [field.key]: sanitizeStudentProfileInput(field, event.target.value),
+  }));
   return <Modal title={record ? "Edit data alumni" : "Tambah alumni"} onClose={onClose} wide>
     <form onSubmit={(event) => { event.preventDefault(); onSave(form); }}><div className="modal-body form-grid">
       <Field label="NIS" required><input className="field" type="text" inputMode="numeric" maxLength={10} pattern="[0-9]{1,10}" value={form.nis} onChange={change("nis")} required /></Field>
@@ -2997,11 +3012,11 @@ function AlumniModal({ record, busy, onClose, onSave }) {
       {OPTIONAL_STUDENT_FIELD_GROUPS.map((group) => <section className="student-extra-section span-two" key={group.title}>
         <div className="student-photo-heading"><h3>{group.title}</h3><small>{group.fields.filter((field) => String(form[field.key] || "").trim()).length}/{group.fields.length} data terisi</small></div>
         <div className="form-grid">{group.fields.map((field) => <Field label={field.label} key={field.key}>
-          {field.multiline
-            ? <textarea className="field field-textarea" rows={3} value={form[field.key]} onChange={change(field.key)} />
-            : field.type === "date"
-              ? <DatePicker ariaLabel={field.label} value={form[field.key]} onChange={change(field.key)} />
-              : <input className="field" type={field.type || "text"} inputMode={field.inputMode} value={form[field.key]} onChange={change(field.key)} />}
+          <StudentProfileFieldInput
+            field={field}
+            value={form[field.key]}
+            onChange={field.numericOnly || field.numericFormat ? changeProfileField(field) : change(field.key)}
+          />
         </Field>)}</div>
       </section>)}
     </div><footer className="modal-foot"><button type="button" className="button button-quiet" onClick={onClose}>Batal</button><button className="button button-primary" disabled={busy}>{busy ? "Menyimpan..." : record ? "Simpan Perubahan" : "Tambah Alumni"}</button></footer></form>
@@ -4151,9 +4166,9 @@ function StudentModal({ record, photos, year, classes, isAdmin, focusPhoto, busy
     nis: record?.nis || "", nama: record?.nama || "", kelas: record?.kelas || "",
     jenis_kelamin: record?.jenis_kelamin || "", tempat_lahir: record?.tempat_lahir || "",
     tanggal_lahir: record?.tanggal_lahir || "", nama_wali: record?.nama_wali || "",
-    no_hp_wali: record?.no_hp_wali || "",
+    no_hp_wali: String(record?.no_hp_wali || "").replace(/\D/g, ""),
     ...Object.fromEntries(OPTIONAL_STUDENT_FIELD_GROUPS.flatMap((group) => group.fields.map((field) => [
-      field.key, String(record?.[field.key] ?? ""),
+      field.key, getStudentProfileFieldValue(field, record),
     ]))),
   });
   const [photoFiles, setPhotoFiles] = useState({ "Semester 1": null, "Semester 2": null });
@@ -4165,7 +4180,15 @@ function StudentModal({ record, photos, year, classes, isAdmin, focusPhoto, busy
   const photoPreviewUrls = useRef({});
   const photoSection = useRef(null);
   const change = (key) => (event) => setForm({ ...form, [key]: event.target.value });
-  const changeDigits = (key) => (event) => setForm({ ...form, [key]: sanitizeNumericInput(event.target.value) });
+  const changeDigits = (key, maxLength) => (event) => {
+    let value = String(event.target.value ?? "").replace(/\D/g, "");
+    if (Number.isFinite(maxLength)) value = value.slice(0, maxLength);
+    setForm((current) => ({ ...current, [key]: value }));
+  };
+  const changeProfileField = (field) => (event) => setForm((current) => ({
+    ...current,
+    [field.key]: sanitizeStudentProfileInput(field, event.target.value),
+  }));
   const classNames = [...new Set([...classes.map((item) => item.nama), form.kelas].filter(Boolean))];
   const removedIds = new Set(removedPhotoIds);
   const photoToReplaceBySemester = Object.fromEntries(["Semester 1", "Semester 2"].map((semester) => [
@@ -4235,17 +4258,17 @@ function StudentModal({ record, photos, year, classes, isAdmin, focusPhoto, busy
     {cropTarget
       ? <StudentPhotoCropContent file={cropTarget.file} semester={cropTarget.semester} onClose={cancelPhotoCrop} onCrop={acceptCroppedPhoto} />
       : <form onSubmit={submit}><div className="modal-body form-grid">
-    <Field label="NIS" required><input className="field" type="text" inputMode="numeric" autoComplete="off" maxLength={10} pattern="[0-9]{1,10}" value={form.nis} onChange={changeDigits("nis")} required /></Field><Field label="Nama lengkap" required><input className="field" value={form.nama} onChange={change("nama")} required /></Field>
+    <Field label="NIS" required><input className="field" type="text" inputMode="numeric" autoComplete="off" maxLength={10} pattern="[0-9]{1,10}" value={form.nis} onChange={changeDigits("nis", 10)} required /></Field><Field label="Nama lengkap" required><input className="field" value={form.nama} onChange={change("nama")} required /></Field>
     <Field label="Kelas" required>{classes.length ? <CustomSelect className="field" value={form.kelas} onChange={change("kelas")} required ariaLabel="Kelas" placeholder="Pilih kelas" disabled={Boolean(record) && !isAdmin} options={[{ value: "", label: "Pilih kelas", disabled: true }, ...classNames]} /> : <input className="field" value={form.kelas} onChange={change("kelas")} required disabled={Boolean(record) && !isAdmin} />}</Field><Field label="Jenis kelamin" required><CustomSelect className="field" value={form.jenis_kelamin} onChange={change("jenis_kelamin")} required ariaLabel="Jenis kelamin" placeholder="Pilih jenis kelamin" options={[{ value: "", label: "Pilih jenis kelamin", disabled: true }, "Laki-laki", "Perempuan"]} /></Field>
     <Field label="Tempat lahir" required><input className="field" value={form.tempat_lahir} onChange={change("tempat_lahir")} required /></Field><Field label="Tanggal lahir" required><DatePicker ariaLabel="Tanggal lahir" value={form.tanggal_lahir} onChange={change("tanggal_lahir")} required /></Field>
     {OPTIONAL_STUDENT_FIELD_GROUPS.map((group) => <section className="student-extra-section span-two" key={group.title}>
       <div className="student-photo-heading"><h3>{group.title}</h3><small>{group.fields.filter((field) => String(form[field.key] || "").trim()).length}/{group.fields.length} data terisi</small></div>
       <div className="form-grid">{group.fields.map((field) => <Field label={field.label} key={field.key}>
-        {field.multiline
-          ? <textarea className="field field-textarea" rows={3} value={form[field.key]} onChange={change(field.key)} />
-          : field.type === "date"
-            ? <DatePicker ariaLabel={field.label} value={form[field.key]} onChange={change(field.key)} />
-            : <input className="field" type={field.type || "text"} inputMode={field.inputMode} value={form[field.key]} onChange={change(field.key)} />}
+        <StudentProfileFieldInput
+          field={field}
+          value={form[field.key]}
+          onChange={field.numericOnly || field.numericFormat ? changeProfileField(field) : change(field.key)}
+        />
       </Field>)}</div>
     </section>)}
     <section className="student-photo-section span-two" ref={photoSection}>
@@ -4489,6 +4512,67 @@ function GradeModal({ record, students, subjects, year, busy, onClose, onSave })
 
 function Field({ label, required, children }) {
   return <label className="field-wrap"><span className="field-label">{label}{required && <i> *</i>}</span>{children}</label>;
+}
+
+function formatThousandsInput(value) {
+  const digits = String(value ?? "").replace(/\D/g, "");
+  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+}
+
+function getStudentProfileFieldValue(field, record) {
+  const value = String(record?.[field.key] ?? "");
+  return field.numericFormat === "thousands" ? formatThousandsInput(value) : value;
+}
+
+function sanitizeStudentProfileInput(field, value) {
+  const input = String(value ?? "");
+  if (field.numericOnly) {
+    const digits = input.replace(/\D/g, "");
+    return field.exactLength ? digits.slice(0, field.exactLength) : digits;
+  }
+  if (field.numericFormat === "decimal") {
+    const [integer, ...fraction] = input.replace(/,/g, ".").replace(/[^\d.]/g, "").split(".");
+    return fraction.length ? `${integer}.${fraction.join("")}` : integer;
+  }
+  if (field.numericFormat === "thousands") return formatThousandsInput(input);
+  return input;
+}
+
+function StudentProfileFieldInput({ field, value, onChange }) {
+  if (field.multiline) {
+    return <textarea className="field field-textarea" rows={3} value={value} onChange={onChange} />;
+  }
+  if (field.type === "date") {
+    return <DatePicker ariaLabel={field.label} value={value} onChange={onChange} />;
+  }
+  if (field.options) {
+    return <CustomSelect
+      className="field"
+      value={value}
+      onChange={onChange}
+      ariaLabel={field.label}
+      placeholder={`Pilih ${field.label.toLocaleLowerCase("id")}`}
+      options={[{ value: "", label: `Pilih ${field.label.toLocaleLowerCase("id")}`, disabled: true }, ...field.options]}
+    />;
+  }
+  const pattern = field.exactLength
+    ? `[0-9]{${field.exactLength}}`
+    : field.numericOnly
+      ? "[0-9]*"
+      : field.numericFormat === "decimal"
+        ? "[0-9]+([.,][0-9]+)?"
+        : field.numericFormat === "thousands"
+          ? "[0-9.]*"
+          : field.pattern;
+  return <input
+    className="field"
+    type={field.type || "text"}
+    inputMode={field.inputMode}
+    maxLength={field.exactLength}
+    pattern={pattern}
+    value={value}
+    onChange={onChange}
+  />;
 }
 
 async function compressImage(file) {

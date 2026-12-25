@@ -792,6 +792,14 @@ body { font-variant-numeric: tabular-nums; }
 .semester-photos.photo-carousel { grid-template-columns: minmax(0,1fr); }
 .photo-panel .semester-photos.photo-carousel .semester-photo { display: grid; grid-template-columns: minmax(0,1fr); align-content: start; }
 .photo-panel .semester-photos.photo-carousel .semester-caption { flex-direction: row; align-items: center; padding: 4px 0 0; }
+.dashboard-photo-slide { display: grid; min-width: 0; gap: 5px; }
+.dashboard-photo-student-label { display: flex; justify-content: space-between; gap: 8px; color: #213450; font-size: max(var(--text-min), calc(8px * var(--text-scale))); }
+.dashboard-photo-student-label b, .dashboard-photo-student-label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dashboard-photo-student-label span { color: #64748b; }
+.dashboard-semester-pair { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 6px; }
+.dashboard-semester-pair.single-semester { grid-template-columns: minmax(0,1fr); }
+.dashboard-semester-pair .semester-caption { gap: 4px; }
+.dashboard-semester-pair .semester-caption > * { flex: 1; min-width: 0; }
 .semester-photo { position: relative; min-width: 0; padding: 5px; border-color: #e3eaf4; border-radius: 8px; background: #fbfcff; }
 .semester-label { display: flex; flex-direction: column; align-items: center; min-height: 24px; color: #213450; font-size: max(var(--text-min), calc(7px * var(--text-scale))); line-height: 1.2; text-align: center; }
 .semester-label b { font-size: max(var(--text-min), calc(7px * var(--text-scale))); }
