@@ -1,26 +1,24 @@
 import ExcelJS from "exceljs";
 import { isValidIsoDate } from "./data.js";
-import { parseStudentRows, STUDENT_HEADERS } from "./csv.js";
+import {
+  normalizeStudentHeader, parseStudentRows, STUDENT_REQUIRED_HEADERS,
+} from "./csv.js";
+import { STUDENT_TEMPLATE_FIELDS } from "./student-fields.js";
 
 const STUDENT_DATE_COLUMN = "tanggal_lahir";
-const STUDENT_TEMPLATE_LABELS = [
-  "NIS", "Nama Siswa", "Kelas", "Jenis Kelamin", "Tempat Lahir", "Tanggal Lahir", "Nama Wali", "No. HP Wali",
-];
-const STUDENT_HEADER_ALIASES = new Map([
-  ["nis", "nis"],
-  ["nama", "nama"],
-  ["nama siswa", "nama"],
-  ["kelas", "kelas"],
-  ["jenis kelamin", "jenis_kelamin"],
-  ["tempat lahir", "tempat_lahir"],
-  ["tanggal lahir", "tanggal_lahir"],
-  ["nama wali", "nama_wali"],
-  ["no hp wali", "no_hp_wali"],
-]);
 
 function studentHeader(value) {
-  const normalized = String(value ?? "").trim().toLocaleLowerCase("id").replace(/[._]/g, " ").replace(/\s+/g, " ");
-  return STUDENT_HEADER_ALIASES.get(normalized) || "";
+  return normalizeStudentHeader(value);
+}
+
+function excelColumnName(number) {
+  let name = "";
+  while (number > 0) {
+    const remainder = (number - 1) % 26;
+    name = String.fromCharCode(65 + remainder) + name;
+    number = Math.floor((number - 1) / 26);
+  }
+  return name;
 }
 
 function normalizeCell(value, rowNumber, fieldName) {
@@ -59,7 +57,7 @@ export async function parseStudentExcel(buffer) {
   });
   const headerIndex = sourceRows.findIndex(({ values }) => {
     const headers = values.map(studentHeader);
-    return STUDENT_HEADERS.every((header) => headers.includes(header));
+    return STUDENT_REQUIRED_HEADERS.every((header) => headers.includes(header));
   });
   if (headerIndex < 0) {
     const rows = sourceRows.map(({ rowNumber, values }) => values.map((value) => normalizeCell(value, rowNumber, "")));
@@ -67,10 +65,14 @@ export async function parseStudentExcel(buffer) {
   }
   const headerRow = sourceRows[headerIndex];
   const fieldNames = headerRow.values.map(studentHeader);
+  const unknownHeaders = headerRow.values.filter((value, index) => String(value ?? "").trim() && !fieldNames[index]);
+  if (unknownHeaders.length) {
+    throw new Error(`Kolom tidak dikenali: ${unknownHeaders.map((value) => String(value).trim()).join(", ")}.`);
+  }
   const rows = sourceRows.slice(headerIndex + 1).map(({ rowNumber, values }) => values.map((value, index) =>
     normalizeCell(value, rowNumber, fieldNames[index] || ""),
   ));
-  return parseStudentRows([STUDENT_HEADERS, ...rows]);
+  return parseStudentRows([fieldNames, ...rows]);
 }
 
 export async function createExcelBuffer(rows, sheetName = "Data") {
@@ -101,15 +103,16 @@ export async function createStudentTemplateBuffer() {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "Buku Induk Digital";
   const sheet = workbook.addWorksheet("Data Siswa");
+  const lastColumn = excelColumnName(STUDENT_TEMPLATE_FIELDS.length);
   sheet.addRow(["TEMPLATE IMPORT DATA SISWA"]);
-  sheet.addRow(["Isi semua kolom wajib. Jangan mengubah urutan kolom; tanggal lahir menggunakan format YYYY-MM-DD."]);
+  sheet.addRow(["Isi kolom wajib. Kolom lainnya opsional. Tanggal lahir menggunakan format YYYY-MM-DD."]);
   sheet.addRow([]);
-  sheet.addRow(STUDENT_TEMPLATE_LABELS);
+  sheet.addRow(STUDENT_TEMPLATE_FIELDS.map((field) => field.label));
   sheet.addRow([]);
-  sheet.mergeCells("A1:H1");
-  sheet.mergeCells("A2:H2");
+  sheet.mergeCells(`A1:${lastColumn}1`);
+  sheet.mergeCells(`A2:${lastColumn}2`);
   sheet.views = [{ state: "frozen", ySplit: 4 }];
-  sheet.autoFilter = { from: "A4", to: "H4" };
+  sheet.autoFilter = { from: "A4", to: `${lastColumn}4` };
   sheet.getRow(1).height = 28;
   sheet.getRow(1).font = { bold: true, size: 16, color: { argb: "FFFFFFFF" } };
   sheet.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1D4ED8" } };
@@ -119,8 +122,14 @@ export async function createStudentTemplateBuffer() {
   sheet.getRow(4).height = 24;
   sheet.getRow(4).font = { bold: true, color: { argb: "FF23344E" } };
   sheet.getRow(4).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFEAF1FC" } };
-  sheet.columns = [13, 24, 14, 20, 18, 18, 24, 18].map((width) => ({ width }));
-  [1, 8].forEach((column) => { sheet.getColumn(column).numFmt = "@"; });
-  sheet.getColumn(6).numFmt = "@";
+  sheet.columns = STUDENT_TEMPLATE_FIELDS.map((field) => ({
+    width: Math.min(36, Math.max(14, field.label.length + 2)),
+  }));
+  STUDENT_TEMPLATE_FIELDS.forEach((field, index) => {
+    if (field.key === "nis" || field.inputMode === "numeric" || field.type === "tel") {
+      sheet.getColumn(index + 1).numFmt = "@";
+    }
+    if (field.key === STUDENT_DATE_COLUMN) sheet.getColumn(index + 1).numFmt = "yyyy-mm-dd";
+  });
   return workbook.xlsx.writeBuffer();
 }

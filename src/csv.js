@@ -1,8 +1,37 @@
 import { isValidIsoDate, isValidNumericField } from "./data.js";
+import {
+  LEGACY_STUDENT_FIELDS, OPTIONAL_STUDENT_FIELD_GROUPS, REQUIRED_STUDENT_FIELDS, STUDENT_TEMPLATE_FIELDS,
+} from "./student-fields.js";
 
-const STUDENT_HEADERS = [
-  "nis", "nama", "kelas", "jenis_kelamin", "tempat_lahir", "tanggal_lahir", "nama_wali", "no_hp_wali",
-];
+export const STUDENT_REQUIRED_HEADERS = REQUIRED_STUDENT_FIELDS.map((field) => field.key);
+export const STUDENT_TEMPLATE_HEADERS = STUDENT_TEMPLATE_FIELDS.map((field) => field.key);
+const STUDENT_LEGACY_HEADERS = LEGACY_STUDENT_FIELDS.map((field) => field.key);
+const STUDENT_HEADERS = [...STUDENT_TEMPLATE_HEADERS, ...STUDENT_LEGACY_HEADERS];
+
+const normalizeHeaderText = (value) => String(value ?? "")
+  .trim()
+  .toLocaleLowerCase("id")
+  .replace(/[._]/g, " ")
+  .replace(/[()]/g, " ")
+  .replace(/[/-]/g, " ")
+  .replace(/\s+/g, " ")
+  .trim();
+
+const studentHeaderAliases = new Map();
+[
+  ...REQUIRED_STUDENT_FIELDS,
+  ...OPTIONAL_STUDENT_FIELD_GROUPS.flatMap((group) => group.fields),
+  ...LEGACY_STUDENT_FIELDS,
+].forEach((field) => {
+  studentHeaderAliases.set(normalizeHeaderText(field.key), field.key);
+  studentHeaderAliases.set(normalizeHeaderText(field.label), field.key);
+});
+studentHeaderAliases.set("nama", "nama");
+studentHeaderAliases.set("nama lengkap", "nama");
+
+export function normalizeStudentHeader(value) {
+  return studentHeaderAliases.get(normalizeHeaderText(value)) || "";
+}
 
 export function parseCsv(text) {
   const input = String(text).replace(/^\uFEFF/, "");
@@ -43,9 +72,12 @@ export function parseStudentCsv(text) {
 
 export function parseStudentRows(rows) {
   if (rows.length < 2) throw new Error("File belum berisi baris siswa.");
-  const headers = rows[0].map((header) => String(header ?? "").trim().toLowerCase());
+  const headers = rows[0].map(normalizeStudentHeader);
+  const unknown = rows[0].map((header, index) => normalizeStudentHeader(header) ? "" : String(header ?? "").trim())
+    .filter(Boolean);
+  if (unknown.length) throw new Error(`Kolom tidak dikenali: ${unknown.join(", ")}.`);
   if (new Set(headers).size !== headers.length) throw new Error("File memiliki nama kolom duplikat.");
-  const missing = STUDENT_HEADERS.filter((header) => !headers.includes(header));
+  const missing = STUDENT_REQUIRED_HEADERS.filter((header) => !headers.includes(header));
   if (missing.length) throw new Error(`Kolom wajib tidak ditemukan: ${missing.join(", ")}.`);
   const columnIndex = new Map(headers.map((header, index) => [header, index]));
 
@@ -56,7 +88,7 @@ export function parseStudentRows(rows) {
       String(cells[columnIndex.get(header)] ?? "").trim(),
     ]));
     const line = index + 2;
-    const invalid = ["nis", "nama", "kelas", "jenis_kelamin", "tempat_lahir", "tanggal_lahir", "nama_wali", "no_hp_wali"]
+    const invalid = STUDENT_REQUIRED_HEADERS
       .filter((key) => !student[key]);
     if (invalid.length) throw new Error(`Baris ${line}: kolom wajib kosong (${invalid.join(", ")}).`);
     if (!["Laki-laki", "Perempuan"].includes(student.jenis_kelamin)) {
@@ -65,7 +97,7 @@ export function parseStudentRows(rows) {
     if (!isValidNumericField(student.nis)) {
       throw new Error(`Baris ${line}: nis harus berisi 1–10 digit angka.`);
     }
-    if (!isValidNumericField(student.no_hp_wali)) {
+    if (student.no_hp_wali && !isValidNumericField(student.no_hp_wali)) {
       throw new Error(`Baris ${line}: no_hp_wali harus berisi 1–10 digit angka.`);
     }
     if (!isValidIsoDate(student.tanggal_lahir)) {
