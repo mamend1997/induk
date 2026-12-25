@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   academicYearForDate, aggregateGradesByStudentSubject, average, buildEnrollmentBackfill, buildStudentReports, createStudentResolver, filterAttendanceByYear, filterByYear, formatDateId, getCalendarDays, getClassesForYear, getNextClassName, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput,
-  getAvailableYears, getClassGradeLevels, isStudentInFinalGrade, planStudentRollover, recordBelongsToStudent, resolveStudentForRecord, semesterDraftScore, semesterPrimaryRecord,
+  getAvailableYears, getClassGradeLevels, getStudentRecordsToRename, isStudentInFinalGrade, planStudentRollover, recordBelongsToStudent, resolveStudentForRecord, semesterDraftScore, semesterPrimaryRecord,
   semesterSubjectAverage, sanitizeNumericInput,
 } from "./data.js";
 
@@ -76,6 +76,37 @@ test("uses a legacy copied name only when it identifies one student", () => {
 
   assert.equal(resolveStudentForRecord({ siswa: "Legacy Name" }, students), student);
   assert.equal(resolveStudentForRecord({ siswa: "Legacy Name" }, [...students, { id: "s2", nama: "Legacy Name" }]), null);
+});
+
+test("only updates linked records when a student name actually changes", () => {
+  const student = { id: "s1", nama: "Old Name" };
+  const students = [student];
+  const records = [
+    { collection: "nilai", record: { id: "g1", studentId: "s1", siswa: "Old Name" } },
+    { collection: "foto", record: { id: "p1", studentId: "s1", siswa: "Old Name" } },
+    { collection: "nilai", record: { id: "g2", siswa: "Old Name" } },
+    { collection: "nilai", record: { id: "g3", studentId: "s1", siswa: "Already Renamed" } },
+  ];
+
+  assert.deepEqual(getStudentRecordsToRename(records, student, students, "Old Name"), []);
+  assert.deepEqual(
+    getStudentRecordsToRename(records, student, students, "New Name").map(({ record }) => record.id),
+    ["g1", "p1", "g2", "g3"],
+  );
+});
+
+test("does not rename ambiguous legacy records when names are duplicated", () => {
+  const student = { id: "s1", nama: "Same Name" };
+  const records = [
+    { collection: "nilai", record: { id: "legacy", siswa: "Same Name" } },
+    { collection: "nilai", record: { id: "linked", studentId: "s1", siswa: "Same Name" } },
+  ];
+
+  assert.deepEqual(
+    getStudentRecordsToRename(records, student, [student, { id: "s2", nama: "Same Name" }], "New Name")
+      .map(({ record }) => record.id),
+    ["linked"],
+  );
 });
 
 test("filters records by explicit or legacy semester year", () => {

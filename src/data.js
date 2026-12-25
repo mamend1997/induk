@@ -345,3 +345,14 @@ export function buildEnrollmentBackfill({ students, grades, photos, attendance, 
 export function recordBelongsToStudent(record, student, students) {
   return Boolean(student && resolveStudentForRecord(record, students)?.id === student.id);
 }
+
+export function getStudentRecordsToRename(records, student, students, nextName) {
+  if (!student || nextName === student.nama) return [];
+  const legacyNameIsUnique = students.filter((item) => item.nama === student.nama).length === 1;
+  return records.filter(({ record }) => (
+    (record.studentId === student.id
+      && Object.prototype.hasOwnProperty.call(record, "siswa")
+      && record.siswa !== nextName)
+    || (legacyNameIsUnique && !record.studentId && record.siswa === student.nama)
+  ));
+}

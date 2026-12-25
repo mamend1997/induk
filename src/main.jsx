@@ -27,7 +27,7 @@ import { OPTIONAL_STUDENT_FIELD_GROUPS, STUDENT_TEMPLATE_FIELDS } from "./studen
 import {
   academicYearForDate, aggregateGradesByStudentSubject, average, buildEnrollmentBackfill, buildStudentReports, createStudentResolver, filterAttendanceByYear, filterByYear, getCalendarDays,
   getClassesForYear, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isStudentInFinalGrade, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput, planStudentRollover, sanitizeNumericInput,
-  getAvailableYears, getClassGradeLevels, recordBelongsToStudent, resolveStudentForRecord, formatDateId, SCHOOL_EDUCATION_LEVELS, semesterDraftScore,
+  getAvailableYears, getClassGradeLevels, getStudentRecordsToRename, recordBelongsToStudent, resolveStudentForRecord, formatDateId, SCHOOL_EDUCATION_LEVELS, semesterDraftScore,
   semesterPrimaryRecord, semesterSubjectAverage,
 } from "./data";
 import "./styles.css";
@@ -1549,8 +1549,7 @@ function App() {
     }
     const classChanged = String(values.kelas || "").trim() !== String(previousStudent.kelas || "").trim();
 
-    const recordsToUpdate = allRelatedRecords.filter(({ record }) => record.studentId === id
-      || (legacyNameIsUnique && !record.studentId && record.siswa === previousStudent.nama));
+    const recordsToUpdate = getStudentRecordsToRename(allRelatedRecords, previousStudent, data.siswa, values.nama);
     if (!recordsToUpdate.length) {
       const batch = writeBatch(db);
       batch.update(doc(db, "siswa", id), { ...values, updatedAt: serverTimestamp() });
