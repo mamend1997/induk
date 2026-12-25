@@ -144,6 +144,23 @@ test("backfills enrollment only from a single reliable class per student and yea
   assert.equal(result.conflicts, 1);
 });
 
+test("backfills exited students with the exit lifecycle status", () => {
+  const result = buildEnrollmentBackfill({
+    students: [{ id: "s1", nis: "001", nama: "A", kelas: "VII A", statusSiswa: "Keluar" }],
+    grades: [],
+    photos: [],
+    attendance: [],
+    alumni: [],
+    events: [{ studentId: "s1", tahunPelajaran: "2025/2026", kelas: "VII A", jenis: "Keluar" }],
+    academicYears: [],
+    currentYear: "2025/2026",
+  });
+
+  assert.deepEqual(result.entries, [
+    { studentId: "s1", tahunPelajaran: "2025/2026", kelas: "VII A", status: "Keluar", sumber: "rekaman-terverifikasi" },
+  ]);
+});
+
 test("adds historic years found in records to the selectable year list", () => {
   assert.deepEqual(getAvailableYears([{ tahunPelajaran: "2019/2020" }, { semester: "Semester 2 (2018/2019)" }], ["2025/2026"]), [
     "2025/2026", "2019/2020", "2018/2019",
@@ -178,6 +195,7 @@ test("only active and legacy students remain in the active roster", () => {
   assert.equal(isActiveStudent({ statusSiswa: "Aktif" }), true);
   assert.equal(isActiveStudent({}), true);
   assert.equal(isActiveStudent({ statusSiswa: "Pindah" }), false);
+  assert.equal(isActiveStudent({ statusSiswa: "Keluar" }), false);
   assert.equal(isActiveStudent({ statusSiswa: "Lulus" }), false);
 });
 

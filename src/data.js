@@ -328,8 +328,9 @@ export function buildEnrollmentBackfill({ students, grades, photos, attendance, 
       .sort((left, right) => Number(right.createdAt?.seconds || 0) - Number(left.createdAt?.seconds || 0))[0];
     const currentActive = year === currentYear && isActiveStudent(student);
     const eventStatus = latestEvent?.jenis === "Pindah" ? "Pindah"
-      : latestEvent?.jenis === "Lulus" ? "Lulus"
-        : latestEvent ? "Aktif" : "Terdaftar";
+      : latestEvent?.jenis === "Keluar" ? "Keluar"
+        : latestEvent?.jenis === "Lulus" ? "Lulus"
+          : latestEvent ? "Aktif" : "Terdaftar";
     entries.push({
       studentId,
       tahunPelajaran: year,

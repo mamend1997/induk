@@ -104,6 +104,10 @@ service cloud.firestore {
           && data.pindahTanggal.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
           && nonBlank(data.sekolahTujuan)
           && nonBlank(data.alasanPindah))
+        || (data.statusSiswa == 'Keluar'
+          && data.keluarTanggal is string
+          && data.keluarTanggal.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && nonBlank(data.alasanKeluar))
         || (data.statusSiswa == 'Lulus'
           && validAcademicYear(data.tahunLulus));
     }
@@ -123,7 +127,7 @@ service cloud.firestore {
         && data.studentId.size() > 0
         && validAcademicYear(data.tahunPelajaran)
         && nonBlank(data.kelas)
-        && data.status in ['Aktif', 'Pindah', 'Lulus', 'Terdaftar'];
+        && data.status in ['Aktif', 'Pindah', 'Keluar', 'Lulus', 'Terdaftar'];
     }
 
     function validStudentEvent(data) {
@@ -136,7 +140,7 @@ service cloud.firestore {
         && nonBlank(data.studentNama)
         && validAcademicYear(data.tahunPelajaran)
         && nonBlank(data.kelas)
-        && data.jenis in ['Pindah', 'Aktif Kembali', 'Perubahan Kelas', 'Naik Kelas', 'Lulus']
+        && data.jenis in ['Pindah', 'Keluar', 'Aktif Kembali', 'Perubahan Kelas', 'Naik Kelas', 'Lulus']
         && data.createdBy == request.auth.uid
         && data.createdAt == request.time
         && (!('detail' in data) || data.detail is string);

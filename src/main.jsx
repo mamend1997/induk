@@ -644,6 +644,7 @@ function App() {
   const classes = getClassesForYear(classRecords, activeYear);
   const activeStudents = displayData.siswa.filter(isActiveStudent);
   const transferredStudents = displayData.siswa.filter((student) => student.statusSiswa === "Pindah");
+  const exitedStudents = displayData.siswa.filter((student) => student.statusSiswa === "Keluar");
   const activeDisplayData = { ...displayData, siswa: activeStudents };
   const subjectRecords = useMemo(() => subjects
     .map((subject) => ({ ...subject, nama: String(subject.nama || "").trim() }))
@@ -1911,6 +1912,95 @@ function App() {
     } finally { setBusy(false); }
   };
 
+  const saveStudentExit = async (student, values) => {
+    if (preventDemoMutation()) return false;
+    setBusy(true);
+    try {
+      assertDataSynced();
+      if (!activeStudents.some((item) => item.id === student.id)) throw new Error("Siswa ini sudah tidak aktif.");
+      const keluarTanggal = String(values.keluarTanggal || "").trim();
+      const alasanKeluar = String(values.alasanKeluar || "").trim();
+      if (!isValidIsoDate(keluarTanggal)) throw new Error("Tanggal keluar tidak valid.");
+      if (!alasanKeluar) throw new Error("Alasan keluar wajib diisi.");
+      const batch = writeBatch(db);
+      batch.update(doc(db, "siswa", student.id), {
+        statusSiswa: "Keluar",
+        keluarTanggal,
+        alasanKeluar,
+        updatedAt: serverTimestamp(),
+      });
+      batch.set(doc(db, "penempatan_siswa", placementDocumentId(activeYear, student.id)), {
+        studentId: student.id,
+        tahunPelajaran: activeYear,
+        kelas: student.kelas,
+        status: "Keluar",
+        updatedAt: serverTimestamp(),
+        updatedBy: user.uid,
+      }, { merge: true });
+      batch.set(doc(collection(db, "riwayat_siswa")), {
+        studentId: student.id,
+        studentNama: student.nama || "",
+        tahunPelajaran: activeYear,
+        kelas: student.kelas || "",
+        jenis: "Keluar",
+        detail: `${formatDateId(keluarTanggal)} · ${alasanKeluar}`,
+        createdAt: serverTimestamp(),
+        createdBy: user.uid,
+      });
+      await batch.commit();
+      if (selectedId === student.id) setSelectedId(activeStudents.find((item) => item.id !== student.id)?.id || "");
+      setModal(null);
+      toastMessage(`${student.nama} dipindahkan ke arsip siswa keluar.`);
+      return true;
+    } catch (error) {
+      toastMessage(getError(error));
+      return false;
+    } finally { setBusy(false); }
+  };
+
+  const reactivateExitedStudent = async (student) => {
+    if (preventDemoMutation()) return false;
+    setBusy(true);
+    try {
+      assertDataSynced();
+      if (!data.siswa.some((item) => item.id === student.id && item.statusSiswa === "Keluar")) {
+        throw new Error("Siswa ini tidak ditemukan di arsip siswa keluar.");
+      }
+      const batch = writeBatch(db);
+      batch.update(doc(db, "siswa", student.id), {
+        statusSiswa: "Aktif",
+        keluarTanggal: deleteField(),
+        alasanKeluar: deleteField(),
+        updatedAt: serverTimestamp(),
+      });
+      batch.set(doc(db, "penempatan_siswa", placementDocumentId(activeYear, student.id)), {
+        studentId: student.id,
+        tahunPelajaran: activeYear,
+        kelas: student.kelas,
+        status: "Aktif",
+        updatedAt: serverTimestamp(),
+        updatedBy: user.uid,
+      }, { merge: true });
+      batch.set(doc(collection(db, "riwayat_siswa")), {
+        studentId: student.id,
+        studentNama: student.nama || "",
+        tahunPelajaran: activeYear,
+        kelas: student.kelas || "",
+        jenis: "Aktif Kembali",
+        detail: "Diaktifkan kembali dari arsip siswa keluar",
+        createdAt: serverTimestamp(),
+        createdBy: user.uid,
+      });
+      await batch.commit();
+      setModal(null);
+      toastMessage(`${student.nama} berhasil diaktifkan kembali.`);
+      return true;
+    } catch (error) {
+      toastMessage(getError(error));
+      return false;
+    } finally { setBusy(false); }
+  };
+
   const graduateStudent = async (student) => {
     if (preventDemoMutation()) return false;
     setBusy(true);
@@ -2217,7 +2307,7 @@ function App() {
       {schoolIdentityLoadError && <div className="inline-error">Identitas sekolah: {schoolIdentityLoadError}<button onClick={() => setSchoolIdentitySyncAttempt((attempt) => attempt + 1)}>Coba lagi</button></div>}
       {subjectLoadError && <div className="inline-error">Mata pelajaran: {subjectLoadError}<button onClick={() => setSubjectSyncAttempt((attempt) => attempt + 1)}>Coba lagi</button></div>}
       {tab === "dashboard" && <Dashboard data={activeDisplayData} subjects={subjectRecords} year={year} classCount={classCount} student={activeStudent} teacherName={teacherName} schoolIdentity={schoolIdentity} setSelectedId={setSelectedId} onStudent={() => setTab("siswa")} onGrade={openGrade} onSemester={openSemesterEditor} onViewSemester={openSemesterView} onDeleteSemester={openSemesterDelete} onPhoto={openPhoto} onTab={setTab} onDelete={openDelete} isAdmin={isAdmin} />}
-      {tab === "siswa" && <StudentsPage students={activeStudents} transferRecords={transferredStudents} photos={yearPhotos} busy={busy} onImport={importStudents} onAcademicYears={() => setTab("tahun")} onClasses={openClasses} onAdd={() => openStudent()} onPreview={previewStudent} onEdit={openStudent} onDelete={(record) => openDelete("siswa", record, record.nama)} onDeleteTransfer={(record) => openDelete("siswa", record, record.nama)} onReactivateTransfer={(record) => setModal({ type: "confirm-reactivate-transfer", record })} onDeleteMany={removeStudents} onTransfer={(record) => setModal({ type: "transfer", record })} onGraduate={openGraduateStudent} isAdmin={isAdmin} />}
+      {tab === "siswa" && <StudentsPage students={activeStudents} transferRecords={transferredStudents} exitedRecords={exitedStudents} photos={yearPhotos} busy={busy} onImport={importStudents} onAcademicYears={() => setTab("tahun")} onClasses={openClasses} onAdd={() => openStudent()} onPreview={previewStudent} onEdit={openStudent} onDelete={(record) => openDelete("siswa", record, record.nama)} onDeleteTransfer={(record) => openDelete("siswa", record, record.nama)} onReactivateTransfer={(record) => setModal({ type: "confirm-reactivate-transfer", record })} onDeleteMany={removeStudents} onTransfer={(record) => setModal({ type: "transfer", record })} onExit={(record) => setModal({ type: "student-exit", record })} onReactivateExit={(record) => setModal({ type: "confirm-reactivate-exit", record })} onDeleteExit={(record) => openDelete("siswa", record, record.nama)} onGraduate={openGraduateStudent} isAdmin={isAdmin} />}
       {tab === "alumni" && <AlumniPage alumni={displayData.alumni} busy={busy} isAdmin={isAdmin} onAdd={() => setModal({ type: "alumni", record: null })} onEdit={(record) => setModal({ type: "alumni", record })} onPreview={previewAlumni} onReactivate={(record) => setModal({ type: "confirm-reactivate-alumni", record })} onDelete={(record) => openDelete("alumni", record, record.nama)} />}
       {tab === "tahun" && <AcademicYearsPage years={availableYears} registeredYears={academicYears} activeYear={activeYear} onAdd={openAcademicYear} onEdit={(record) => setModal({ type: "academic-year", record })} onDelete={(record) => setModal({ type: "delete-academic-year", record })} isAdmin={isAdmin} busy={busy} />}
       {tab === "absensi" && <AttendancePage students={displayData.siswa} records={displayData.absensi} year={year} academicYears={academicYears} canAdd={year === activeYear} onAdd={() => openAttendance()} onPreview={previewAttendance} onEdit={openAttendance} onDelete={(record) => openDelete("absensi", record, `absensi ${record.siswa || "siswa"} tanggal ${record.tanggal || "—"}`)} isAdmin={isAdmin} />}
@@ -2260,6 +2350,7 @@ function App() {
     {modal?.type === "alumni" && <AlumniModal key={modal.record?.id || "new-alumni"} record={modal.record} busy={busy} onClose={() => setModal(null)} onSave={(values) => saveRecord("alumni", modal.record?.id, values)} />}
     {modal?.type === "graduate" && <GraduateStudentModal student={modal.record} year={activeYear} busy={busy} onClose={() => setModal(null)} onSave={() => graduateStudent(modal.record)} />}
     {modal?.type === "transfer" && <TransferStudentModal student={modal.record} busy={busy} onClose={() => setModal(null)} onSave={(values) => saveStudentTransfer(modal.record, values)} />}
+    {modal?.type === "student-exit" && <StudentExitModal student={modal.record} busy={busy} onClose={() => setModal(null)} onSave={(values) => saveStudentExit(modal.record, values)} />}
     {modal?.type === "classes" && <ClassesModal classes={classes} gradeLevels={getClassGradeLevels(schoolIdentity.jenjangPendidikan)} isAdmin={isAdmin} busy={busy} year={activeYear} onLoadUsers={loadManagedUsers} onClose={() => setModal(null)} onSave={saveClass} onDelete={deleteClass} />}
     {modal?.type === "subjects" && <SubjectsModal subjects={subjectRecords} busy={busy} loading={subjectsLoading} loadError={subjectLoadError} isAdmin={isAdmin} onRetry={() => setSubjectSyncAttempt((attempt) => attempt + 1)} onClose={() => setModal(null)} onSave={saveSubject} onDelete={deleteSubject} />}
     {modal?.type === "academic-year" && <AcademicYearModal key={modal.record?.id || "new"} record={modal.record} years={academicYears} activeYear={activeYear} busy={busy} onClose={() => setModal(null)} onSave={(values, options) => modal.record ? updateAcademicYear(modal.record, values) : addAcademicYear(values, options)} />}
@@ -2271,6 +2362,7 @@ function App() {
     {modal?.type === "semester-view" && <SemesterViewModal student={modal.student} subjects={subjectRecords} semester={modal.semester} rows={modal.rows} onClose={() => setModal(null)} />}
     {modal?.type === "confirm" && <ConfirmModal title="Pindahkan ke kotak sampah?" text={`Data ${modal.label} akan dipindahkan ke kotak sampah dan masih dapat dipulihkan.`} onCancel={() => setModal(null)} onConfirm={() => removeRecord(modal.name, modal.record)} busy={busy} confirmLabel="Pindahkan" />}
     {modal?.type === "confirm-reactivate-transfer" && <ConfirmModal title="Aktifkan kembali siswa?" text={`Siswa ${modal.record.nama} akan dipindahkan kembali ke daftar siswa aktif. Lanjutkan?`} onCancel={() => setModal(null)} onConfirm={() => reactivateTransferredStudent(modal.record)} busy={busy} confirmLabel="Aktifkan Kembali" confirmClass="button-primary" />}
+    {modal?.type === "confirm-reactivate-exit" && <ConfirmModal title="Aktifkan kembali siswa keluar?" text={`Siswa ${modal.record.nama} akan kembali ke daftar siswa aktif. Lanjutkan?`} onCancel={() => setModal(null)} onConfirm={() => reactivateExitedStudent(modal.record)} busy={busy} confirmLabel="Aktifkan Kembali" confirmClass="button-primary" />}
     {modal?.type === "confirm-reactivate-alumni" && <ConfirmModal title="Aktifkan kembali alumni?" text={`Data ${modal.record.nama} akan dipindahkan dari Data Alumni ke daftar Data Siswa dengan kelas terakhirnya. Lanjutkan?`} onCancel={() => setModal(null)} onConfirm={() => reactivateAlumni(modal.record)} busy={busy} confirmLabel="Aktifkan Kembali" confirmClass="button-primary" />}
     {modal?.type === "delete-academic-year" && <ConfirmModal title={`Hapus tahun pelajaran ${modal.record.tahun}?`} text="Tahun aktif tidak dapat dihapus. Tahun yang masih memiliki nilai, foto, absensi, atau riwayat penempatan akan ditolak; kelas untuk tahun kosong ini juga akan dihapus." onCancel={() => setModal(null)} onConfirm={() => deleteAcademicYear(modal.record)} busy={busy} confirmLabel="Hapus Tahun" />}
     {modal?.type === "confirm-semester" && <ConfirmModal title="Pindahkan nilai ke kotak sampah?" text={`Semua nilai ${modal.semester} untuk ${activeStudent?.nama} dapat dipulihkan dari kotak sampah.`} onCancel={() => setModal(null)} onConfirm={() => removeSemester(modal.rows)} busy={busy} confirmLabel="Pindahkan" />}
@@ -2449,7 +2541,7 @@ function PageTitle({ title, action }) {
   return <div className="page-title-row"><div><h2>{title}</h2></div>{action}</div>;
 }
 
-function StudentsPage({ students, transferRecords, photos, busy, onImport, onAcademicYears, onClasses, onAdd, onPreview, onEdit, onDelete, onDeleteTransfer, onReactivateTransfer, onDeleteMany, onTransfer, onGraduate, isAdmin }) {
+function StudentsPage({ students, transferRecords, exitedRecords, photos, busy, onImport, onAcademicYears, onClasses, onAdd, onPreview, onEdit, onDelete, onDeleteTransfer, onReactivateTransfer, onDeleteMany, onTransfer, onExit, onReactivateExit, onDeleteExit, onGraduate, isAdmin }) {
   const [search, setSearch] = useState("");
   const [classFilter, setClassFilter] = useState("Semua kelas");
   const [genderFilter, setGenderFilter] = useState("Semua jenis kelamin");
@@ -2461,6 +2553,8 @@ function StudentsPage({ students, transferRecords, photos, busy, onImport, onAca
   const [deleteSelectedOpen, setDeleteSelectedOpen] = useState(false);
   const [transferArchiveOpen, setTransferArchiveOpen] = useState(false);
   const [transferSelectOpen, setTransferSelectOpen] = useState(false);
+  const [exitArchiveOpen, setExitArchiveOpen] = useState(false);
+  const [exitSelectOpen, setExitSelectOpen] = useState(false);
   useEffect(() => {
     setSelectedIds((current) => new Set([...current].filter((id) => students.some((student) => student.id === id))));
   }, [students]);
@@ -2515,7 +2609,7 @@ function StudentsPage({ students, transferRecords, photos, busy, onImport, onAca
     setImportOpen(false);
     setImportFile(null);
   };
-  return <><PageTitle eyebrow="DATA MASTER" title="Data Siswa" description="Kelola identitas dan informasi dasar seluruh siswa." action={<div className="page-actions"><button className="button button-quiet" onClick={() => setImportOpen(true)}><Upload size={15} /> Import</button><button className="button button-quiet" onClick={onAcademicYears}><CalendarDays size={15} /> Tahun Pelajaran</button><button className="button button-quiet" onClick={onClasses}>Data Kelas</button><button className="button button-quiet" onClick={() => setTransferArchiveOpen(true)}><ArrowLeftRight size={15} /> Siswa Pindah{transferRecords.length > 0 && <span className="filter-count">{transferRecords.length}</span>}</button><button className="button button-primary" onClick={onAdd}><Plus size={17} /> Tambah Siswa</button></div>} />
+  return <><PageTitle eyebrow="DATA MASTER" title="Data Siswa" description="Kelola identitas dan informasi dasar seluruh siswa." action={<div className="page-actions"><button className="button button-quiet" onClick={() => setImportOpen(true)}><Upload size={15} /> Import</button><button className="button button-quiet" onClick={onAcademicYears}><CalendarDays size={15} /> Tahun Pelajaran</button><button className="button button-quiet" onClick={onClasses}>Data Kelas</button><button className="button button-quiet" onClick={() => setTransferArchiveOpen(true)}><ArrowLeftRight size={15} /> Siswa Pindah{transferRecords.length > 0 && <span className="filter-count">{transferRecords.length}</span>}</button><button className="button button-quiet" onClick={() => setExitArchiveOpen(true)}><LogOut size={15} /> Siswa Keluar{exitedRecords.length > 0 && <span className="filter-count">{exitedRecords.length}</span>}</button><button className="button button-primary" onClick={onAdd}><Plus size={17} /> Tambah Siswa</button></div>} />
     <div className="panel page-panel"><div className="toolbar student-toolbar"><div className="search-field"><Search size={16} /><input placeholder="Cari nama, NIS, atau kelas..." value={search} onChange={(event) => setSearch(event.target.value)} /></div><button type="button" className={`button ${activeFilters ? "button-primary" : "button-quiet"} student-filter-toggle`} aria-expanded={filtersOpen} aria-controls="student-filter-fields" onClick={() => setFiltersOpen((open) => !open)}><Filter size={15} /> Filter{activeFilters > 0 && <span className="filter-count">{activeFilters}</span>}</button><span className="result-count">{filtered.length} siswa</span></div>
       {filtersOpen && <div id="student-filter-fields" className="student-filter-fields">
         <Field label="Kelas"><CustomSelect className="filter-select" value={classFilter} onChange={(event) => setClassFilter(event.target.value)} ariaLabel="Filter kelas" options={["Semua kelas", ...classOptions]} /></Field>
@@ -2532,12 +2626,14 @@ function StudentsPage({ students, transferRecords, photos, busy, onImport, onAca
           if (event.target.checked) next.add(student.id);
           else next.delete(student.id);
           return next;
-        })} disabled={busy} /></td>}<td><div className="student-cell"><StudentPhotoAvatar name={student.nama} photo={studentPhoto || (student.fotoProfil ? { url: student.fotoProfil } : null)} src={directPhoto} /><b>{student.nama}</b></div></td><td>{student.nis || "—"}</td><td><span className="class-tag">{student.kelas || "—"}</span></td><td>{student.jenis_kelamin || "—"}</td><td><div className="row-actions"><button className="row-icon" title="Pratinjau siswa" aria-label={`Pratinjau data ${student.nama}`} onClick={() => onPreview(student)}><Eye size={15} /></button><button className="row-icon" title="Edit siswa" onClick={() => onEdit(student)}><Pencil size={15} /></button><button className="row-icon" title="Catat siswa pindah" aria-label={`Catat ${student.nama} pindah`} disabled={busy} onClick={() => onTransfer(student)}><ArrowLeftRight size={15} /></button><button className="row-icon" title="Tandai lulus" aria-label={`Tandai ${student.nama} lulus`} disabled={busy} onClick={() => onGraduate(student)}><GraduationCap size={15} /></button>{isAdmin && <button className="row-icon danger-icon" title="Hapus siswa" onClick={() => onDelete(student)}><Trash2 size={15} /></button>}</div></td></tr>;
+        })} disabled={busy} /></td>}<td><div className="student-cell"><StudentPhotoAvatar name={student.nama} photo={studentPhoto || (student.fotoProfil ? { url: student.fotoProfil } : null)} src={directPhoto} /><b>{student.nama}</b></div></td><td>{student.nis || "—"}</td><td><span className="class-tag">{student.kelas || "—"}</span></td><td>{student.jenis_kelamin || "—"}</td><td><div className="row-actions"><button className="row-icon" title="Pratinjau siswa" aria-label={`Pratinjau data ${student.nama}`} onClick={() => onPreview(student)}><Eye size={15} /></button><button className="row-icon" title="Edit siswa" onClick={() => onEdit(student)}><Pencil size={15} /></button><button className="row-icon" title="Catat siswa pindah" aria-label={`Catat ${student.nama} pindah`} disabled={busy} onClick={() => onTransfer(student)}><ArrowLeftRight size={15} /></button><button className="row-icon" title="Catat siswa keluar" aria-label={`Catat ${student.nama} keluar`} disabled={busy} onClick={() => onExit(student)}><LogOut size={15} /></button><button className="row-icon" title="Tandai lulus" aria-label={`Tandai ${student.nama} lulus`} disabled={busy} onClick={() => onGraduate(student)}><GraduationCap size={15} /></button>{isAdmin && <button className="row-icon danger-icon" title="Hapus siswa" onClick={() => onDelete(student)}><Trash2 size={15} /></button>}</div></td></tr>;
       })}</tbody></table>{!filtered.length && <EmptyState text={students.length ? "Tidak ada siswa yang cocok dengan pencarian atau filter." : "Belum ada data siswa."} action={!students.length ? "+ Tambah Siswa" : null} onClick={onAdd} />}</div>
     </div>
     {isAdmin && selectedIds.size > 0 && <div className="bulk-selection-bar" role="region" aria-label="Aksi siswa terpilih"><span><b>{selectedIds.size}</b> siswa dipilih</span>{selectedIds.size > 200 && <small>Pilih maksimal 200 siswa sekali hapus.</small>}<button className="button button-danger button-small" onClick={() => setDeleteSelectedOpen(true)} disabled={busy || selectedIds.size > 200}><Trash2 size={15} /> Hapus Terpilih</button><button className="bulk-clear-button" onClick={() => setSelectedIds(new Set())} disabled={busy}>Batal pilih</button></div>}
     {transferArchiveOpen && <TransferArchiveModal records={transferRecords} busy={busy} isAdmin={isAdmin} onReactivate={onReactivateTransfer} onDelete={onDeleteTransfer} onClose={() => setTransferArchiveOpen(false)} onAdd={() => { setTransferArchiveOpen(false); setTransferSelectOpen(true); }} />}
-    {transferSelectOpen && <TransferStudentSelectModal students={students} busy={busy} onClose={() => setTransferSelectOpen(false)} onSelect={(student) => { setTransferSelectOpen(false); onTransfer(student); }} />}
+    {transferSelectOpen && <TransferStudentSelectModal title="Pilih siswa yang pindah" students={students} busy={busy} onClose={() => setTransferSelectOpen(false)} onSelect={(student) => { setTransferSelectOpen(false); onTransfer(student); }} />}
+    {exitArchiveOpen && <ExitArchiveModal records={exitedRecords} busy={busy} isAdmin={isAdmin} onReactivate={onReactivateExit} onDelete={onDeleteExit} onClose={() => setExitArchiveOpen(false)} onAdd={() => { setExitArchiveOpen(false); setExitSelectOpen(true); }} />}
+    {exitSelectOpen && <TransferStudentSelectModal title="Pilih siswa yang keluar" students={students} busy={busy} onClose={() => setExitSelectOpen(false)} onSelect={(student) => { setExitSelectOpen(false); onExit(student); }} />}
     {deleteSelectedOpen && <ConfirmModal title="Pindahkan siswa terpilih?" text={`Sebanyak ${selectedIds.size} siswa akan dipindahkan ke kotak sampah. Siswa yang masih memiliki nilai, foto, atau absensi terkait tidak dapat dipindahkan; proses dapat berhenti setelah sebagian data berhasil.`} onCancel={() => setDeleteSelectedOpen(false)} onConfirm={confirmDeleteSelected} busy={busy} confirmLabel="Pindahkan" />}
     {importOpen && <Modal title="Import Data Siswa" onClose={() => { setImportOpen(false); setImportFile(null); setTemplateError(""); }} wide><form onSubmit={submitImport}><div className="modal-body form-grid">
       <div className="import-template-card span-two"><span>Unduh template Excel berjudul dengan kolom yang mudah dipahami untuk menyiapkan data siswa.</span><button type="button" className="button button-quiet button-small" onClick={downloadTemplate}><ArrowDownToLine size={15} /> Template Excel</button></div>
@@ -2627,6 +2723,18 @@ function TransferStudentModal({ student, busy, onClose, onSave }) {
   </Modal>;
 }
 
+function StudentExitModal({ student, busy, onClose, onSave }) {
+  const [form, setForm] = useState({ keluarTanggal: "", alasanKeluar: "" });
+  const change = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }));
+  return <Modal title="Catat siswa keluar" onClose={onClose}>
+    <form onSubmit={(event) => { event.preventDefault(); onSave(form); }}><div className="modal-body form-grid">
+      <p className="muted span-two">Data {student.nama} akan dipindahkan ke arsip siswa keluar dan tidak lagi tampil di daftar siswa aktif.</p>
+      <Field label="Tanggal keluar" required><DatePicker ariaLabel="Tanggal keluar" value={form.keluarTanggal} onChange={change("keluarTanggal")} required /></Field>
+      <Field label="Alasan keluar" required><textarea className="field field-textarea" rows={3} value={form.alasanKeluar} onChange={change("alasanKeluar")} required /></Field>
+    </div><footer className="modal-foot"><button type="button" className="button button-quiet" onClick={onClose}>Batal</button><button className="button button-primary" disabled={busy}>{busy ? "Menyimpan..." : "Simpan Siswa Keluar"}</button></footer></form>
+  </Modal>;
+}
+
 function TransferArchiveModal({ records, busy, isAdmin, onReactivate, onDelete, onClose, onAdd }) {
   const sorted = [...records].sort((left, right) => String(right.pindahTanggal || "").localeCompare(String(left.pindahTanggal || "")));
   return <Modal title="Arsip siswa pindah" onClose={onClose} wide>
@@ -2637,14 +2745,24 @@ function TransferArchiveModal({ records, busy, isAdmin, onReactivate, onDelete, 
   </Modal>;
 }
 
-function TransferStudentSelectModal({ students, busy, onClose, onSelect }) {
+function ExitArchiveModal({ records, busy, isAdmin, onReactivate, onDelete, onClose, onAdd }) {
+  const sorted = [...records].sort((left, right) => String(right.keluarTanggal || "").localeCompare(String(left.keluarTanggal || "")));
+  return <Modal title="Arsip siswa keluar" onClose={onClose} wide>
+    <div className="modal-body"><div className="table-scroll"><table className="data-table full-table"><thead><tr><th>NIS</th><th>Nama</th><th>Kelas terakhir</th><th>Tanggal keluar</th><th>Alasan keluar</th><th>Aksi</th></tr></thead><tbody>{sorted.map((record) => <tr key={record.id}>
+      <td>{record.nis || "—"}</td><td><b>{record.nama || "—"}</b></td><td>{record.kelas || "—"}</td><td>{record.keluarTanggal ? formatDateId(record.keluarTanggal) : "—"}</td><td>{record.alasanKeluar || "—"}</td><td><div className="row-actions"><button className="row-icon" title="Aktifkan kembali siswa" aria-label={`Aktifkan kembali ${record.nama}`} disabled={busy} onClick={() => onReactivate(record)}><RotateCcw size={15} /></button>{isAdmin && <button className="row-icon danger-icon" title="Pindahkan siswa ke kotak sampah" aria-label={`Hapus arsip ${record.nama}`} disabled={busy} onClick={() => onDelete(record)}><Trash2 size={15} /></button>}</div></td>
+    </tr>)}</tbody></table>{!sorted.length && <EmptyState text="Belum ada siswa yang dicatat keluar." />}</div></div>
+    <footer className="modal-foot"><button type="button" className="button button-quiet" onClick={onClose}>Tutup</button><button type="button" className="button button-primary" onClick={onAdd}><Plus size={15} /> Catat Siswa Keluar</button></footer>
+  </Modal>;
+}
+
+function TransferStudentSelectModal({ title, students, busy, onClose, onSelect }) {
   const [studentId, setStudentId] = useState("");
   const studentOptions = students.map((student) => ({ value: student.id, label: `${student.nama} · ${student.nis || "Tanpa NIS"}` }));
   const selectStudent = () => {
     const student = students.find((item) => item.id === studentId);
     if (student) onSelect(student);
   };
-  return <Modal title="Pilih siswa yang pindah" onClose={onClose}>
+  return <Modal title={title} onClose={onClose}>
     <div className="modal-body form-grid">
       <Field label="Siswa" required><CustomSelect className="field" value={studentId} onChange={(event) => setStudentId(event.target.value)} ariaLabel="Pilih siswa" placeholder="Pilih siswa" options={[{ value: "", label: "Pilih siswa", disabled: true }, ...studentOptions]} /></Field>
     </div>
