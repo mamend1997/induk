@@ -27,7 +27,7 @@ import { parseAppRoute, routeForPage } from "./routes";
 import { getPortraitCropRect } from "./photo-crop";
 import { OPTIONAL_STUDENT_FIELD_GROUPS, STUDENT_TEMPLATE_FIELDS } from "./student-fields";
 import {
-  academicYearForDate, aggregateGradesByStudentSubject, average, buildEnrollmentBackfill, buildStudentReports, createStudentResolver, filterAttendanceByYear, filterByYear, getCalendarDays,
+  academicYearForDate, aggregateGradesByStudentSubject, attendanceSemesterForDate, average, buildEnrollmentBackfill, buildStudentReports, createStudentResolver, filterAttendanceByYear, filterByYear, getCalendarDays,
   getClassesForYear, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isStudentInFinalGrade, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput, planStudentRollover, sanitizeNumericInput,
   getActiveTeacherNames, getAvailableYears, getClassGradeLevels, getStudentPhotoRecords, getStudentRecordsToRename, recordBelongsToStudent, resolveStudentForRecord, formatDateId, SCHOOL_EDUCATION_LEVELS, semesterDraftScore,
   semesterPrimaryRecord, semesterSubjectAverage,
@@ -1843,6 +1843,23 @@ function App() {
       return false;
     } finally { setBusy(false); }
   };
+  const removeRecords = async (collectionName, recordIds, label) => {
+    if (preventDemoMutation()) return false;
+    if (!recordIds.length || recordIds.length > 200) {
+      toastMessage(`Pilih antara 1 sampai 200 ${label} untuk dihapus sekaligus.`);
+      return false;
+    }
+    setBusy(true);
+    try {
+      assertDataSynced();
+      const { moved } = await adminRequest("trash-records", { collectionName, recordIds });
+      toastMessage(`${moved} ${label} dipindahkan ke kotak sampah.`);
+      return true;
+    } catch (error) {
+      toastMessage(getError(error));
+      return false;
+    } finally { setBusy(false); }
+  };
   const removeGrades = async (gradeIds) => {
     if (preventDemoMutation()) return false;
     if (!gradeIds.length || gradeIds.length > 200) {
@@ -2344,9 +2361,9 @@ function App() {
       {subjectLoadError && <div className="inline-error">Mata pelajaran: {subjectLoadError}<button onClick={() => setSubjectSyncAttempt((attempt) => attempt + 1)}>Coba lagi</button></div>}
       {tab === "dashboard" && <Dashboard data={activeDisplayData} subjects={subjectRecords} year={year} classCount={classCount} student={activeStudent} teacherName={teacherName} schoolIdentity={schoolIdentity} setSelectedId={setSelectedId} onStudent={() => setTab("siswa")} onGrade={openGrade} onPhoto={openPhoto} onTab={setTab} onDelete={openDelete} isAdmin={isAdmin} />}
       {tab === "siswa" && <StudentsPage students={activeStudents} transferRecords={transferredStudents} exitedRecords={exitedStudents} photos={yearPhotos} busy={busy} onImport={importStudents} onAcademicYears={() => setTab("tahun")} onClasses={openClasses} onAdd={() => openStudent()} onPreview={previewStudent} onEdit={openStudent} onDelete={(record) => openDelete("siswa", record, record.nama)} onDeleteTransfer={(record) => openDelete("siswa", record, record.nama)} onReactivateTransfer={(record) => setModal({ type: "confirm-reactivate-transfer", record })} onDeleteMany={removeStudents} onTransfer={(record) => setModal({ type: "transfer", record })} onExit={(record) => setModal({ type: "student-exit", record })} onReactivateExit={(record) => setModal({ type: "confirm-reactivate-exit", record })} onDeleteExit={(record) => openDelete("siswa", record, record.nama)} onGraduate={openGraduateStudent} isAdmin={isAdmin} />}
-      {tab === "alumni" && <AlumniPage alumni={displayData.alumni} busy={busy} isAdmin={isAdmin} onAdd={() => setModal({ type: "alumni", record: null })} onEdit={(record) => setModal({ type: "alumni", record })} onPreview={previewAlumni} onReactivate={(record) => setModal({ type: "confirm-reactivate-alumni", record })} onDelete={(record) => openDelete("alumni", record, record.nama)} />}
+      {tab === "alumni" && <AlumniPage alumni={displayData.alumni} busy={busy} isAdmin={isAdmin} onAdd={() => setModal({ type: "alumni", record: null })} onEdit={(record) => setModal({ type: "alumni", record })} onPreview={previewAlumni} onReactivate={(record) => setModal({ type: "confirm-reactivate-alumni", record })} onDelete={(record) => openDelete("alumni", record, record.nama)} onDeleteMany={(ids) => removeRecords("alumni", ids, "alumni")} />}
       {tab === "tahun" && <AcademicYearsPage years={availableYears} registeredYears={academicYears} activeYear={activeYear} onAdd={openAcademicYear} onEdit={(record) => setModal({ type: "academic-year", record })} onDelete={(record) => setModal({ type: "delete-academic-year", record })} isAdmin={isAdmin} busy={busy} />}
-      {tab === "absensi" && <AttendancePage students={displayData.siswa} records={displayData.absensi} year={year} academicYears={academicYears} canAdd={year === activeYear} onAdd={() => openAttendance()} onPreview={previewAttendance} onEdit={openAttendance} onDelete={(record) => openDelete("absensi", record, `absensi ${record.siswa || "siswa"} tanggal ${record.tanggal || "—"}`)} isAdmin={isAdmin} />}
+      {tab === "absensi" && <AttendancePage students={displayData.siswa} records={displayData.absensi} year={year} academicYears={academicYears} canAdd={year === activeYear} onAdd={() => openAttendance()} onPreview={previewAttendance} onEdit={openAttendance} onDelete={(record) => openDelete("absensi", record, `absensi ${record.siswa || "siswa"} tanggal ${record.tanggal || "—"}`)} onDeleteMany={(ids) => removeRecords("absensi", ids, "catatan absensi")} isAdmin={isAdmin} />}
       {tab === "buku" && <BookPage students={activeStudents} selected={activeStudent} setSelectedId={setSelectedId} grades={yearGrades} photos={yearPhotos} year={year} schoolIdentity={schoolIdentity} onEdit={openStudent} />}
       {tab === "nilai" && <GradesPage students={displayData.siswa} grades={yearGrades} year={year} busy={busy} onAdd={() => openGrade()} onSubjects={openSubjects} onPreview={previewGrade} onEdit={openGrade} onDelete={(record) => openDelete("nilai", record, `${record.mata_pelajaran} · ${resolveStudentForRecord(record, displayData.siswa)?.nama || record.siswa || "siswa"}`)} onDeleteMany={removeGrades} isAdmin={isAdmin} />}
       {tab === "foto" && <PhotosPage students={displayData.siswa} photos={yearPhotos} year={year} onManageStudents={() => setTab("siswa")} onDelete={(record) => openDelete("foto", record, `foto ${resolveStudentForRecord(record, displayData.siswa)?.nama || record.siswa || "siswa"}`)} isAdmin={isAdmin} />}
@@ -2651,7 +2668,7 @@ function StudentsPage({ students, transferRecords, exitedRecords, photos, busy, 
         <Field label="Jenis kelamin"><CustomSelect className="filter-select" value={genderFilter} onChange={(event) => setGenderFilter(event.target.value)} ariaLabel="Filter jenis kelamin" options={["Semua jenis kelamin", ...genderOptions]} /></Field>
         {activeFilters > 0 && <button type="button" className="button button-quiet button-small clear-student-filters" onClick={() => { setClassFilter("Semua kelas"); setGenderFilter("Semua jenis kelamin"); }}>Reset filter</button>}
       </div>}
-      <div className="table-scroll"><table className="data-table full-table"><thead><tr>{isAdmin && <th className="selection-column"><input type="checkbox" aria-label="Pilih semua siswa yang tampil" checked={allFilteredSelected} ref={(element) => { if (element) element.indeterminate = someFilteredSelected && !allFilteredSelected; }} onChange={(event) => toggleAllFiltered(event.target.checked)} disabled={!filtered.length || busy} /></th>}<th>Siswa</th><th>NIS</th><th>Kelas</th><th>Jenis Kelamin</th><th>Aksi</th></tr></thead><tbody>{filtered.map((student) => {
+      <div className="table-scroll"><table className="data-table full-table"><thead><tr>{isAdmin && <th className="selection-column"><input type="checkbox" aria-label="Pilih semua siswa yang tampil" checked={allFilteredSelected} ref={(element) => { if (element) element.indeterminate = someFilteredSelected && !allFilteredSelected; }} onChange={(event) => toggleAllFiltered(event.target.checked)} disabled={!filtered.length || busy} /></th>}<th>No.</th><th>Siswa</th><th>NIS</th><th>Kelas</th><th>Jenis Kelamin</th><th>Aksi</th></tr></thead><tbody>{filtered.map((student, index) => {
         const studentPhoto = photosByStudent.get(student.id)?.[0];
         const directPhoto = student.fotoProfil && (/^data:image\//i.test(student.fotoProfil)
           || isExternalPhotoUrl(student.fotoProfil) || isFirebaseDownloadUrl(student.fotoProfil))
@@ -2661,7 +2678,7 @@ function StudentsPage({ students, transferRecords, exitedRecords, photos, busy, 
           if (event.target.checked) next.add(student.id);
           else next.delete(student.id);
           return next;
-        })} disabled={busy} /></td>}<td><div className="student-cell"><StudentPhotoAvatar name={student.nama} photo={studentPhoto || (student.fotoProfil ? { url: student.fotoProfil } : null)} src={directPhoto} /><b>{student.nama}</b></div></td><td>{student.nis || "—"}</td><td><span className="class-tag">{student.kelas || "—"}</span></td><td>{student.jenis_kelamin || "—"}</td><td><div className="row-actions"><button className="row-icon" title="Pratinjau siswa" aria-label={`Pratinjau data ${student.nama}`} onClick={() => onPreview(student)}><Eye size={15} /></button><button className="row-icon" title="Edit siswa" onClick={() => onEdit(student)}><Pencil size={15} /></button><button className="row-icon" title="Catat siswa pindah" aria-label={`Catat ${student.nama} pindah`} disabled={busy} onClick={() => onTransfer(student)}><ArrowLeftRight size={15} /></button><button className="row-icon" title="Catat siswa keluar" aria-label={`Catat ${student.nama} keluar`} disabled={busy} onClick={() => onExit(student)}><LogOut size={15} /></button><button className="row-icon" title="Tandai lulus" aria-label={`Tandai ${student.nama} lulus`} disabled={busy} onClick={() => onGraduate(student)}><GraduationCap size={15} /></button>{isAdmin && <button className="row-icon danger-icon" title="Hapus siswa" onClick={() => onDelete(student)}><Trash2 size={15} /></button>}</div></td></tr>;
+        })} disabled={busy} /></td>}<td className="tabular-nums">{index + 1}</td><td><div className="student-cell"><StudentPhotoAvatar name={student.nama} photo={studentPhoto || (student.fotoProfil ? { url: student.fotoProfil } : null)} src={directPhoto} /><b>{student.nama}</b></div></td><td className="tabular-nums">{student.nis || "—"}</td><td><span className="class-tag">{student.kelas || "—"}</span></td><td>{student.jenis_kelamin || "—"}</td><td><div className="row-actions"><button className="row-icon" title="Pratinjau siswa" aria-label={`Pratinjau data ${student.nama}`} onClick={() => onPreview(student)}><Eye size={15} /></button><button className="row-icon" title="Edit siswa" onClick={() => onEdit(student)}><Pencil size={15} /></button><button className="row-icon" title="Catat siswa pindah" aria-label={`Catat ${student.nama} pindah`} disabled={busy} onClick={() => onTransfer(student)}><ArrowLeftRight size={15} /></button><button className="row-icon" title="Catat siswa keluar" aria-label={`Catat ${student.nama} keluar`} disabled={busy} onClick={() => onExit(student)}><LogOut size={15} /></button><button className="row-icon" title="Tandai lulus" aria-label={`Tandai ${student.nama} lulus`} disabled={busy} onClick={() => onGraduate(student)}><GraduationCap size={15} /></button>{isAdmin && <button className="row-icon danger-icon" title="Hapus siswa" onClick={() => onDelete(student)}><Trash2 size={15} /></button>}</div></td></tr>;
       })}</tbody></table>{!filtered.length && <EmptyState text={students.length ? "Tidak ada siswa yang cocok dengan pencarian atau filter." : "Belum ada data siswa."} action={!students.length ? "+ Tambah Siswa" : null} onClick={onAdd} />}</div>
     </div>
     {isAdmin && selectedIds.size > 0 && <div className="bulk-selection-bar" role="region" aria-label="Aksi siswa terpilih"><span><b>{selectedIds.size}</b> siswa dipilih</span>{selectedIds.size > 200 && <small>Pilih maksimal 200 siswa sekali hapus.</small>}<button className="button button-danger button-small" onClick={() => setDeleteSelectedOpen(true)} disabled={busy || selectedIds.size > 200}><Trash2 size={15} /> Hapus Terpilih</button><button className="bulk-clear-button" onClick={() => setSelectedIds(new Set())} disabled={busy}>Batal pilih</button></div>}
@@ -2678,9 +2695,14 @@ function StudentsPage({ students, transferRecords, exitedRecords, photos, busy, 
   </>;
 }
 
-function AlumniPage({ alumni, busy, isAdmin, onAdd, onEdit, onPreview, onReactivate, onDelete }) {
+function AlumniPage({ alumni, busy, isAdmin, onAdd, onEdit, onPreview, onReactivate, onDelete, onDeleteMany }) {
   const [search, setSearch] = useState("");
   const [yearFilter, setYearFilter] = useState("Semua tahun");
+  const [selectedIds, setSelectedIds] = useState(new Set());
+  const [deleteSelectedOpen, setDeleteSelectedOpen] = useState(false);
+  useEffect(() => {
+    setSelectedIds((current) => new Set([...current].filter((id) => alumni.some((record) => record.id === id))));
+  }, [alumni]);
   const years = [...new Set(alumni.map((record) => record.tahunLulus).filter(Boolean))]
     .sort((left, right) => String(right).localeCompare(String(left)));
   const filtered = [...alumni]
@@ -2688,14 +2710,34 @@ function AlumniPage({ alumni, busy, isAdmin, onAdd, onEdit, onPreview, onReactiv
       && (yearFilter === "Semua tahun" || record.tahunLulus === yearFilter))
     .sort((left, right) => String(right.tahunLulus || "").localeCompare(String(left.tahunLulus || ""))
       || String(left.nama || "").localeCompare(String(right.nama || ""), "id"));
+  const allFilteredSelected = filtered.length > 0 && filtered.every((record) => selectedIds.has(record.id));
+  const someFilteredSelected = filtered.some((record) => selectedIds.has(record.id));
+  const toggleAllFiltered = (checked) => setSelectedIds((current) => {
+    const next = new Set(current);
+    filtered.forEach((record) => checked ? next.add(record.id) : next.delete(record.id));
+    return next;
+  });
+  const confirmDeleteSelected = async () => {
+    if (await onDeleteMany([...selectedIds])) {
+      setSelectedIds(new Set());
+      setDeleteSelectedOpen(false);
+    }
+  };
   return <>
     <PageTitle title="Data Alumni" action={<button className="button button-primary" onClick={onAdd}><Plus size={16} /> Tambah Alumni</button>} />
     <div className="panel page-panel">
       <div className="toolbar student-toolbar"><div className="search-field"><Search size={16} /><input placeholder="Cari nama, NIS, atau kelas terakhir..." value={search} onChange={(event) => setSearch(event.target.value)} /></div><CustomSelect className="filter-select" value={yearFilter} onChange={(event) => setYearFilter(event.target.value)} ariaLabel="Filter tahun pelajaran lulus" options={["Semua tahun", ...years]} /><span className="result-count">{filtered.length} alumni</span></div>
-      <div className="table-scroll"><table className="data-table full-table"><thead><tr><th>No.</th><th>NIS</th><th>Nama Alumni</th><th>Kelas Terakhir</th><th>Tahun Lulus</th><th>Sumber</th><th>Aksi</th></tr></thead><tbody>{filtered.map((record, index) => <tr key={record.id}>
-        <td>{index + 1}</td><td>{record.nis || "—"}</td><td><b>{record.nama || "—"}</b></td><td>{record.kelasTerakhir || record.kelas || "—"}</td><td>{record.tahunLulus || "—"}</td><td>{record.sumber === "kelulusan" ? "Siswa lulus" : "Ditambahkan manual"}</td><td><div className="row-actions"><button className="row-icon" title={`Pratinjau alumni ${record.nama}`} aria-label={`Pratinjau data ${record.nama}`} onClick={() => onPreview(record)}><Eye size={15} /></button><button className="row-icon" title={`Edit alumni ${record.nama}`} aria-label={`Edit alumni ${record.nama}`} onClick={() => onEdit(record)} disabled={busy}><Pencil size={15} /></button>{isAdmin && <><button className="row-icon" title={`Aktifkan kembali ${record.nama}`} aria-label={`Aktifkan kembali ${record.nama}`} onClick={() => onReactivate(record)} disabled={busy}><RotateCcw size={15} /></button><button className="row-icon danger-icon" title={`Hapus alumni ${record.nama}`} aria-label={`Hapus alumni ${record.nama}`} onClick={() => onDelete(record)} disabled={busy}><Trash2 size={15} /></button></>}</div></td>
+      <div className="table-scroll"><table className="data-table full-table"><thead><tr>{isAdmin && <th className="selection-column"><input type="checkbox" aria-label="Pilih semua alumni yang tampil" checked={allFilteredSelected} ref={(element) => { if (element) element.indeterminate = someFilteredSelected && !allFilteredSelected; }} onChange={(event) => toggleAllFiltered(event.target.checked)} disabled={!filtered.length || busy} /></th>}<th>No.</th><th>NIS</th><th>Nama Alumni</th><th>Kelas Terakhir</th><th>Tahun Lulus</th><th>Sumber</th><th>Aksi</th></tr></thead><tbody>{filtered.map((record, index) => <tr key={record.id}>
+        {isAdmin && <td className="selection-column"><input type="checkbox" aria-label={`Pilih alumni ${record.nama || record.nis}`} checked={selectedIds.has(record.id)} onChange={(event) => setSelectedIds((current) => {
+          const next = new Set(current);
+          if (event.target.checked) next.add(record.id);
+          else next.delete(record.id);
+          return next;
+        })} disabled={busy} /></td>}<td className="tabular-nums">{index + 1}</td><td className="tabular-nums">{record.nis || "—"}</td><td><b>{record.nama || "—"}</b></td><td>{record.kelasTerakhir || record.kelas || "—"}</td><td>{record.tahunLulus || "—"}</td><td>{record.sumber === "kelulusan" ? "Siswa lulus" : "Ditambahkan manual"}</td><td><div className="row-actions"><button className="row-icon" title={`Pratinjau alumni ${record.nama}`} aria-label={`Pratinjau data ${record.nama}`} onClick={() => onPreview(record)}><Eye size={15} /></button><button className="row-icon" title={`Edit alumni ${record.nama}`} aria-label={`Edit alumni ${record.nama}`} onClick={() => onEdit(record)} disabled={busy}><Pencil size={15} /></button>{isAdmin && <><button className="row-icon" title={`Aktifkan kembali ${record.nama}`} aria-label={`Aktifkan kembali ${record.nama}`} onClick={() => onReactivate(record)} disabled={busy}><RotateCcw size={15} /></button><button className="row-icon danger-icon" title={`Hapus alumni ${record.nama}`} aria-label={`Hapus alumni ${record.nama}`} onClick={() => onDelete(record)} disabled={busy}><Trash2 size={15} /></button></>}</div></td>
       </tr>)}</tbody></table>{!filtered.length && <EmptyState text={alumni.length ? "Tidak ada alumni yang cocok dengan pencarian." : "Belum ada data alumni."} action={!alumni.length ? "+ Tambah Alumni" : null} onClick={onAdd} />}</div>
     </div>
+    {isAdmin && selectedIds.size > 0 && <div className="bulk-selection-bar" role="region" aria-label="Aksi alumni terpilih"><span><b>{selectedIds.size}</b> alumni dipilih</span>{selectedIds.size > 200 && <small>Pilih maksimal 200 alumni sekali hapus.</small>}<button className="button button-danger button-small" onClick={() => setDeleteSelectedOpen(true)} disabled={busy || selectedIds.size > 200}><Trash2 size={15} /> Hapus Terpilih</button><button className="bulk-clear-button" onClick={() => setSelectedIds(new Set())} disabled={busy}>Batal pilih</button></div>}
+    {deleteSelectedOpen && <ConfirmModal title="Pindahkan alumni terpilih?" text={`Sebanyak ${selectedIds.size} alumni akan dipindahkan ke kotak sampah dan masih dapat dipulihkan dari Pengaturan.`} onCancel={() => setDeleteSelectedOpen(false)} onConfirm={confirmDeleteSelected} busy={busy} confirmLabel="Pindahkan" />}
   </>;
 }
 
@@ -2992,30 +3034,109 @@ function AcademicYearModal({ record, years, activeYear, busy, onClose, onSave })
   </Modal>;
 }
 
-function AttendancePage({ students, records, year, academicYears, canAdd, onAdd, onPreview, onEdit, onDelete, isAdmin }) {
+function AttendancePage({ students, records, year, academicYears, canAdd, onAdd, onPreview, onEdit, onDelete, onDeleteMany, isAdmin }) {
     const [search, setSearch] = useState("");
+    const [classFilter, setClassFilter] = useState("Semua kelas");
+    const [semesterFilter, setSemesterFilter] = useState("Semua semester");
+    const [statusFilter, setStatusFilter] = useState("Semua status");
+    const [filtersOpen, setFiltersOpen] = useState(false);
+    const [selectedIds, setSelectedIds] = useState(new Set());
+    const [deleteSelectedOpen, setDeleteSelectedOpen] = useState(false);
     const selectedYear = academicYears.find((item) => item.tahun === year);
     const hasDateRange = Boolean(selectedYear && isValidAcademicYearRange(selectedYear.tanggalMulai, selectedYear.tanggalAkhir));
     const yearRecords = filterAttendanceByYear(records, year, academicYears);
+    const resolveStudent = createStudentResolver(students);
+    const classNameForRecord = (record) => record.kelas || resolveStudent(record)?.kelas || "";
+    const semesterForRecord = (record) => {
+      const savedSemester = String(record.semester || "");
+      if (savedSemester.startsWith("Semester 1")) return "Semester 1";
+      if (savedSemester.startsWith("Semester 2")) return "Semester 2";
+      return attendanceSemesterForDate(record.tanggal);
+    };
+    useEffect(() => {
+      setSelectedIds((current) => new Set([...current].filter((id) => yearRecords.some((record) => record.id === id))));
+    }, [records, year]);
     const unmappedCount = hasDateRange
       ? records.filter((item) => !item.tahunPelajaran && !academicYearForDate(item.tanggal, academicYears)).length
       : 0;
-    const filtered = yearRecords.filter((item) => `${recordStudentName(item, students)} ${item.kelas || ""} ${item.tanggal || ""} ${item.status || ""}`
-      .toLowerCase().includes(search.toLowerCase()))
+    const classOptions = [...new Set(yearRecords.map(classNameForRecord).filter(Boolean))]
+      .sort((left, right) => String(left).localeCompare(String(right), "id"));
+    const activeFilters = Number(classFilter !== "Semua kelas")
+      + Number(semesterFilter !== "Semua semester")
+      + Number(statusFilter !== "Semua status");
+    const filtered = yearRecords.filter((item) => `${recordStudentName(item, students)} ${classNameForRecord(item)} ${item.tanggal || ""} ${item.status || ""}`
+      .toLowerCase().includes(search.toLowerCase())
+      && (classFilter === "Semua kelas" || classNameForRecord(item) === classFilter)
+      && (semesterFilter === "Semua semester" || semesterForRecord(item) === semesterFilter)
+      && (statusFilter === "Semua status" || item.status === statusFilter))
       .sort((left, right) => String(right.tanggal || "").localeCompare(String(left.tanggal || "")));
+    const allFilteredSelected = filtered.length > 0 && filtered.every((item) => selectedIds.has(item.id));
+    const someFilteredSelected = filtered.some((item) => selectedIds.has(item.id));
+    const toggleAllFiltered = (checked) => setSelectedIds((current) => {
+      const next = new Set(current);
+      filtered.forEach((item) => checked ? next.add(item.id) : next.delete(item.id));
+      return next;
+    });
+    const confirmDeleteSelected = async () => {
+      if (await onDeleteMany([...selectedIds])) {
+        setSelectedIds(new Set());
+        setDeleteSelectedOpen(false);
+      }
+    };
     const statusCounts = ["Hadir", "Izin", "Sakit", "Alpa"].map((status) => ({
       status, count: filtered.filter((item) => item.status === status).length,
     }));
-    return <><PageTitle eyebrow={`TAHUN PELAJARAN ${year}`} title="Absensi" description="Catat dan tinjau kehadiran siswa berdasarkan tanggal." action={canAdd && <button className="button button-primary" onClick={onAdd}><Plus size={17} /> Catat Absensi</button>} />
+    const printFilters = [
+      classFilter !== "Semua kelas" ? `Kelas: ${classFilter}` : "",
+      semesterFilter !== "Semua semester" ? semesterFilter : "",
+      statusFilter !== "Semua status" ? `Status: ${statusFilter}` : "",
+      search.trim() ? `Pencarian: ${search.trim()}` : "",
+    ].filter(Boolean);
+    return <><PageTitle eyebrow={`TAHUN PELAJARAN ${year}`} title="Absensi" description="Catat dan tinjau kehadiran siswa berdasarkan tanggal." action={<div className="page-actions"><button type="button" className="button button-quiet" onClick={() => window.print()}><Printer size={16} /> Cetak / Simpan PDF</button>{canAdd && <button className="button button-primary" onClick={onAdd}><Plus size={17} /> Catat Absensi</button>}</div>} />
       {!hasDateRange && <div className="inline-error" role="status">Rentang tanggal {year} belum diatur. Hanya absensi dengan penanda tahun pelajaran {year} yang ditampilkan.</div>}
       {unmappedCount > 0 && <div className="inline-error" role="status">{unmappedCount} absensi lama tidak dapat dipetakan ke tahun pelajaran karena tanggalnya di luar rentang yang tercatat.</div>}
       <div className="attendance-summary">{statusCounts.map(({ status, count }) => <article className="panel attendance-stat" key={status}><span>{status}</span><b>{count}</b></article>)}</div>
-      <div className="panel page-panel"><div className="toolbar"><div className="search-field"><Search size={16} /><input placeholder="Cari nama, kelas, tanggal, atau status..." value={search} onChange={(event) => setSearch(event.target.value)} /></div><span className="result-count">{filtered.length} catatan</span></div>
-        <div className="table-scroll"><table className="data-table full-table"><thead><tr><th>Tanggal</th><th>Kelas</th><th>Nama Siswa</th><th>Status Kehadiran</th><th>Aksi</th></tr></thead><tbody>{filtered.map((item) => <tr key={item.id}><td>{formatDateId(item.tanggal)}</td><td><span className="class-tag">{item.kelas || resolveStudentForRecord(item, students)?.kelas || "—"}</span></td><td><b>{recordStudentName(item, students)}</b></td><td><span className={`status-tag ${item.status === "Hadir" ? "status-ok" : "status-warn"}`}>{item.status || "Belum ditentukan"}</span></td><td><div className="row-actions"><button className="row-icon" title="Pratinjau absensi" aria-label={`Pratinjau absensi ${recordStudentName(item, students)}`} onClick={() => onPreview(item)}><Eye size={15} /></button><button className="row-icon" title="Edit absensi" onClick={() => onEdit(item)}><Pencil size={15} /></button>{isAdmin && <button className="row-icon danger-icon" title="Hapus absensi" onClick={() => onDelete(item)}><Trash2 size={15} /></button>}</div></td></tr>)}</tbody></table>
+      <div className="panel page-panel"><div className="toolbar student-toolbar"><div className="search-field"><Search size={16} /><input placeholder="Cari nama, kelas, tanggal, atau status..." value={search} onChange={(event) => setSearch(event.target.value)} /></div><button type="button" className={`button ${activeFilters ? "button-primary" : "button-quiet"} student-filter-toggle`} aria-expanded={filtersOpen} aria-controls="attendance-filter-fields" onClick={() => setFiltersOpen((open) => !open)}><Filter size={15} /> Filter{activeFilters > 0 && <span className="filter-count">{activeFilters}</span>}</button><span className="result-count">{filtered.length} catatan</span></div>
+        {filtersOpen && <div id="attendance-filter-fields" className="student-filter-fields attendance-filter-fields">
+          <Field label="Kelas"><CustomSelect className="filter-select" value={classFilter} onChange={(event) => setClassFilter(event.target.value)} ariaLabel="Filter kelas absensi" options={["Semua kelas", ...classOptions]} /></Field>
+          <Field label="Semester"><CustomSelect className="filter-select" value={semesterFilter} onChange={(event) => setSemesterFilter(event.target.value)} ariaLabel="Filter semester absensi" options={["Semua semester", "Semester 1", "Semester 2"]} /></Field>
+          <Field label="Status kehadiran"><CustomSelect className="filter-select" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} ariaLabel="Filter status kehadiran" options={["Semua status", "Hadir", "Izin", "Sakit", "Alpa"]} /></Field>
+          {activeFilters > 0 && <button type="button" className="button button-quiet button-small clear-student-filters" onClick={() => { setClassFilter("Semua kelas"); setSemesterFilter("Semua semester"); setStatusFilter("Semua status"); }}>Reset filter</button>}
+        </div>}
+        <div className="table-scroll"><table className="data-table full-table"><thead><tr>{isAdmin && <th className="selection-column"><input type="checkbox" aria-label="Pilih semua absensi yang tampil" checked={allFilteredSelected} ref={(element) => { if (element) element.indeterminate = someFilteredSelected && !allFilteredSelected; }} onChange={(event) => toggleAllFiltered(event.target.checked)} disabled={!filtered.length || busy} /></th>}<th>Tanggal</th><th>Kelas</th><th>Nama Siswa</th><th>Status Kehadiran</th><th>Aksi</th></tr></thead><tbody>{filtered.map((item) => <tr key={item.id}>{isAdmin && <td className="selection-column"><input type="checkbox" aria-label={`Pilih absensi ${recordStudentName(item, students)} tanggal ${formatDateId(item.tanggal)}`} checked={selectedIds.has(item.id)} onChange={(event) => setSelectedIds((current) => {
+          const next = new Set(current);
+          if (event.target.checked) next.add(item.id);
+          else next.delete(item.id);
+          return next;
+        })} disabled={busy} /></td>}<td>{formatDateId(item.tanggal)}</td><td><span className="class-tag">{item.kelas || resolveStudentForRecord(item, students)?.kelas || "—"}</span></td><td><b>{recordStudentName(item, students)}</b></td><td><span className={`status-tag ${item.status === "Hadir" ? "status-ok" : "status-warn"}`}>{item.status || "Belum ditentukan"}</span></td><td><div className="row-actions"><button className="row-icon" title="Pratinjau absensi" aria-label={`Pratinjau absensi ${recordStudentName(item, students)}`} onClick={() => onPreview(item)}><Eye size={15} /></button><button className="row-icon" title="Edit absensi" onClick={() => onEdit(item)}><Pencil size={15} /></button>{isAdmin && <button className="row-icon danger-icon" title="Hapus absensi" onClick={() => onDelete(item)}><Trash2 size={15} /></button>}</div></td></tr>)}</tbody></table>
           {!filtered.length && <EmptyState text={records.length ? "Tidak ada absensi yang cocok dengan pencarian." : "Belum ada data absensi."} action={!records.length ? "+ Catat Absensi" : null} onClick={onAdd} />}
         </div>
       </div>
+      {isAdmin && selectedIds.size > 0 && <div className="bulk-selection-bar" role="region" aria-label="Aksi absensi terpilih"><span><b>{selectedIds.size}</b> absensi dipilih</span>{selectedIds.size > 200 && <small>Pilih maksimal 200 absensi sekali hapus.</small>}<button className="button button-danger button-small" onClick={() => setDeleteSelectedOpen(true)} disabled={busy || selectedIds.size > 200}><Trash2 size={15} /> Hapus Terpilih</button><button className="bulk-clear-button" onClick={() => setSelectedIds(new Set())} disabled={busy}>Batal pilih</button></div>}
+      {deleteSelectedOpen && <ConfirmModal title="Pindahkan absensi terpilih?" text={`Sebanyak ${selectedIds.size} catatan absensi akan dipindahkan ke kotak sampah dan masih dapat dipulihkan dari Pengaturan.`} onCancel={() => setDeleteSelectedOpen(false)} onConfirm={confirmDeleteSelected} busy={busy} confirmLabel="Pindahkan" />}
+      {createPortal(<AttendancePrintDocument records={filtered} students={students} year={year} filters={printFilters} />, document.body)}
     </>;
+}
+
+function AttendancePrintDocument({ records, students, year, filters }) {
+  return <article className="attendance-print-document">
+    <h1>Rekap Absensi Siswa</h1>
+    <p>Tahun Pelajaran {year}</p>
+    <p>Filter: {filters.length ? filters.join(" · ") : "Semua data"}</p>
+    <p>Jumlah catatan: {records.length}</p>
+    {records.length
+      ? <table className="data-table attendance-print-table">
+        <thead><tr><th>No.</th><th>Tanggal</th><th>Kelas</th><th>Nama Siswa</th><th>Status Kehadiran</th></tr></thead>
+        <tbody>{records.map((record, index) => <tr key={record.id}>
+          <td>{index + 1}</td>
+          <td>{formatDateId(record.tanggal)}</td>
+          <td>{record.kelas || resolveStudentForRecord(record, students)?.kelas || "—"}</td>
+          <td>{recordStudentName(record, students)}</td>
+          <td>{record.status || "Belum ditentukan"}</td>
+        </tr>)}</tbody>
+      </table>
+      : <p>Tidak ada catatan absensi untuk filter ini.</p>}
+  </article>;
 }
 
 function BookPage({ students, selected, setSelectedId, grades, photos, year, schoolIdentity, onEdit }) {

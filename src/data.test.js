@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  academicYearForDate, aggregateGradesByStudentSubject, average, buildEnrollmentBackfill, buildStudentReports, createStudentResolver, filterAttendanceByYear, filterByYear, formatDateId, getCalendarDays, getClassesForYear, getNextClassName, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput,
+  academicYearForDate, aggregateGradesByStudentSubject, attendanceSemesterForDate, average, buildEnrollmentBackfill, buildStudentReports, createStudentResolver, filterAttendanceByYear, filterByYear, formatDateId, getCalendarDays, getClassesForYear, getNextClassName, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput,
   getActiveTeacherNames, getAvailableYears, getClassGradeLevels, getStudentPhotoRecords, getStudentRecordsToRename, isStudentInFinalGrade, planStudentRollover, recordBelongsToStudent, resolveStudentForRecord, semesterDraftScore, semesterPrimaryRecord,
   semesterSubjectAverage, sanitizeNumericInput,
 } from "./data.js";
@@ -163,6 +163,12 @@ test("maps attendance to exactly one configured academic-year date range", () =>
     ...years,
     { tahun: "2026/2027", tanggalMulai: "2025-07-01", tanggalAkhir: "2026-06-30" },
   ]), "");
+});
+
+test("maps attendance dates to semesters using the July academic-year boundary", () => {
+  assert.equal(attendanceSemesterForDate("2026-06-30"), "Semester 2");
+  assert.equal(attendanceSemesterForDate("2026-07-01"), "Semester 1");
+  assert.equal(attendanceSemesterForDate("not-a-date"), "");
 });
 
 test("uses explicit attendance year only when a configured date range is unavailable", () => {

@@ -173,6 +173,11 @@ export function isValidIsoDate(value) {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
+export function attendanceSemesterForDate(value) {
+  if (!isValidIsoDate(value)) return "";
+  return Number(value.slice(5, 7)) >= 7 ? "Semester 1" : "Semester 2";
+}
+
 export function semesterPrimaryRecord(rows, subject) {
   return rows.find((record) => record.mata_pelajaran === subject
     && (!record.jenis_nilai || record.jenis_nilai === "Ujian Semester")) || null;
