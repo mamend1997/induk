@@ -94,6 +94,9 @@ const displaySemester = (semester) => semester?.replace(/\s*\(.+$/, "") || "Seme
 const formatNumber = (value) => Number(value || 0).toLocaleString("id-ID", { maximumFractionDigits: 1 });
 const formatScore = (value) => Number(value || 0).toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const getError = (error) => error?.message || "Terjadi kesalahan. Silakan coba lagi.";
+const getGradeSaveError = (error) => error?.code === "permission-denied"
+  ? "Firestore menolak penyimpanan nilai. Publikasikan firestore.rules terbaru di Firebase, lalu pastikan akun staf berstatus aktif."
+  : getError(error);
 const recordStudentName = (record, students) => resolveStudentForRecord(record, students)?.nama || record.siswa || "—";
 async function downloadExcel(filename, rows, sheetName) {
   const { createExcelBuffer } = await import("./excel.js");
@@ -1243,7 +1246,7 @@ function App() {
       toastMessage(photoIncluded
         ? `Data siswa dan foto ${photoLabels.join(" dan ")} berhasil disimpan.`
         : id ? "Perubahan berhasil disimpan." : "Data berhasil ditambahkan.");
-    } catch (error) { toastMessage(getError(error)); }
+    } catch (error) { toastMessage(name === "nilai" ? getGradeSaveError(error) : getError(error)); }
     finally { setBusy(false); }
   };
   const removeRecord = async (name, record) => {
@@ -1309,7 +1312,7 @@ function App() {
       await batch.commit();
       setModal(null);
       toastMessage(`${semester} berhasil disimpan.`);
-    } catch (error) { toastMessage(getError(error)); }
+    } catch (error) { toastMessage(getGradeSaveError(error)); }
     finally { setBusy(false); }
   };
 
