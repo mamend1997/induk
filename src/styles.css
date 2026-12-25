@@ -799,7 +799,6 @@ body { font-variant-numeric: tabular-nums; }
 .dashboard-photo-student-label b, .dashboard-photo-student-label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dashboard-photo-student-label span { color: #64748b; }
 .dashboard-semester-pair { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 6px; }
-.dashboard-semester-pair.single-semester { grid-template-columns: minmax(0,1fr); }
 .dashboard-semester-pair .semester-caption { gap: 4px; }
 .dashboard-semester-pair .semester-caption > * { flex: 1; min-width: 0; }
 .semester-photo { position: relative; min-width: 0; padding: 5px; border-color: #e3eaf4; border-radius: 8px; background: #fbfcff; }

@@ -28,7 +28,7 @@ import { getPortraitCropRect } from "./photo-crop";
 import { OPTIONAL_STUDENT_FIELD_GROUPS, STUDENT_TEMPLATE_FIELDS } from "./student-fields";
 import {
   academicYearForDate, aggregateGradesByStudentSubject, attendanceSemesterForDate, average, buildStudentReports, compareClassThenName, createStudentResolver, filterAttendanceByYear, filterByYear, getCalendarDays,
-  getClassesForYear, getStudentProfileValidationError, groupStudentSemesterPhotos, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isStudentInFinalGrade, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput, planStudentRollover, reconcileImportedStudentClasses,
+  getClassesForYear, getStudentProfileValidationError, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isStudentInFinalGrade, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput, planStudentRollover, reconcileImportedStudentClasses,
   getActiveTeacherNames, getAvailableYears, getClassGradeLevels, getStudentPhotoRecords, getStudentRecordsToRename, getStudentsForAcademicYear, recordBelongsToStudent, resolveStudentForRecord, formatDateId, SCHOOL_EDUCATION_LEVELS, semesterDraftScore,
   semesterPrimaryRecord, semesterSubjectAverage, getStudentGradeHistory, excludeTransferredExitedAndAlumniPhotos,
 } from "./data";
@@ -2495,7 +2495,6 @@ function Dashboard({ data, subjects, year, classCount, student, teacherName, sch
     const selectedIndex = data.siswa.findIndex((item) => item.id === student?.id);
     return selectedIndex >= 0 ? selectedIndex : 0;
   });
-  const [photoSlideIndex, setPhotoSlideIndex] = useState(0);
   useEffect(() => {
     const selectedIndex = data.siswa.findIndex((item) => item.id === student?.id);
     if (selectedIndex >= 0) setProfileSlideIndex(selectedIndex);
@@ -2517,17 +2516,6 @@ function Dashboard({ data, subjects, year, classCount, student, teacherName, sch
   const resolveStudent = createStudentResolver(data.siswa);
   const profileStudent = data.siswa[profileSlideIndex % Math.max(data.siswa.length, 1)] || student || null;
   const terms = ["Semester 1", "Semester 2"];
-  const slideshowStudents = groupStudentSemesterPhotos(photos, data.siswa, terms);
-  const slideshowStudent = slideshowStudents[photoSlideIndex % Math.max(slideshowStudents.length, 1)] || null;
-  const slideshowStudentKey = slideshowStudents.map((entry) => entry.student.id).join("|");
-  useEffect(() => setPhotoSlideIndex(0), [year, slideshowStudentKey]);
-  useEffect(() => {
-    if (slideshowStudents.length < 2) return undefined;
-    const timer = window.setInterval(() => {
-      setPhotoSlideIndex((index) => (index + 1) % slideshowStudents.length);
-    }, 5000);
-    return () => window.clearInterval(timer);
-  }, [slideshowStudentKey]);
   const completeCount = data.siswa.filter(isStudentComplete).length;
   const fullData = data.siswa.length ? Math.round(completeCount / data.siswa.length * 100) : 0;
   const photoStudentCount = new Set(photos.map((item) => resolveStudentForRecord(item, data.siswa)?.id).filter(Boolean)).size;
@@ -2539,6 +2527,10 @@ function Dashboard({ data, subjects, year, classCount, student, teacherName, sch
   }).filter((item) => item.scores.length > 0);
   const overall = average(subjectAverages.map((item) => item.value));
   const studentPhotos = photos.filter((item) => recordBelongsToStudent(item, profileStudent, data.siswa));
+  const semesterPhotos = terms.map((term) => ({
+    term,
+    photo: studentPhotos.find((photo) => photo.semester?.startsWith(term)) || null,
+  }));
   const semesterData = terms.map((semester) => {
     const records = selectedGrades.filter((item) => item.semester?.startsWith(semester));
     const scores = subjectNames.map((subject) => {
@@ -2648,17 +2640,16 @@ function Dashboard({ data, subjects, year, classCount, student, teacherName, sch
       </article>
       <article className="panel photo-panel">
         <PanelHeading icon={Album} title="Foto Semester" trailing={<button className="text-link compact-link" onClick={() => onTab("foto")}>Lihat Semua <ArrowRight size={12} /></button>} />
-        {slideshowStudent ? <div className="semester-photos photo-carousel">
-          <div className="dashboard-photo-slide dashboard-carousel-slide" key={slideshowStudent.student.id}>
-            <div className="dashboard-photo-student-label"><b>{slideshowStudent.student.nama}</b><span>{slideshowStudent.student.kelas || "Kelas belum ditentukan"}</span></div>
-            <div className={`dashboard-semester-pair ${Object.keys(slideshowStudent.photos).length === 1 ? "single-semester" : ""}`}>{terms.filter((term) => slideshowStudent.photos[term]).map((term) => {
-              const photo = slideshowStudent.photos[term];
-              return <div className="semester-photo has-photo" key={term}>
-                <div className="semester-label"><b>{term}</b></div>
-                <PhotoImage photo={photo} alt={`${term} ${slideshowStudent.student.nama}`} />
-                <div className="semester-caption"><PhotoAnchor photo={photo}>Lihat Foto</PhotoAnchor><button onClick={() => onPhoto(term, slideshowStudent.student.id)}>Kelola</button></div>
-              </div>;
-            })}</div>
+        {profileStudent ? <div className="semester-photos photo-carousel">
+          <div className="dashboard-photo-slide dashboard-carousel-slide" key={profileStudent.id}>
+            <div className="dashboard-photo-student-label"><b>{profileStudent.nama}</b><span>{profileStudent.kelas || "Kelas belum ditentukan"}</span></div>
+            <div className="dashboard-semester-pair">{semesterPhotos.map(({ term, photo }) => <div className="semester-photo" key={term}>
+              <div className="semester-label"><b>{term}</b></div>
+              {photo
+                ? <PhotoImage photo={photo} alt={`${term} ${profileStudent.nama}`} />
+                : <div className="photo-placeholder" role="img" aria-label={`${term} belum diunggah`} />}
+              <div className="semester-caption">{photo && <PhotoAnchor photo={photo}>Lihat Foto</PhotoAnchor>}<button onClick={() => onPhoto(term, profileStudent.id)}>Kelola</button></div>
+            </div>)}</div>
           </div>
         </div> : <EmptyState text="Belum ada foto semester yang dapat ditampilkan." />}
       </article>
