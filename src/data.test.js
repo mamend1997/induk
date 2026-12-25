@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   academicYearForDate, aggregateGradesByStudentSubject, attendanceSemesterForDate, average, buildEnrollmentBackfill, buildStudentReports, compareClassThenName, createStudentResolver, filterAttendanceByYear, filterByYear, formatDateId, getCalendarDays, getClassesForYear, getNextClassName, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput,
-  getActiveTeacherNames, getAvailableYears, getClassGradeLevels, getStudentPhotoRecords, getStudentRecordsToRename, isStudentInFinalGrade, planStudentRollover, recordBelongsToStudent, resolveStudentForRecord, semesterDraftScore, semesterPrimaryRecord,
+  getActiveTeacherNames, getAvailableYears, getClassGradeLevels, getStudentPhotoRecords, getStudentRecordsToRename, getStudentsForAcademicYear, isStudentInFinalGrade, planStudentRollover, recordBelongsToStudent, resolveStudentForRecord, semesterDraftScore, semesterPrimaryRecord,
   semesterSubjectAverage, sanitizeNumericInput, reconcileImportedStudentClasses, getStudentGradeHistory, excludeTransferredExitedAndAlumniPhotos,
 } from "./data.js";
 
@@ -333,6 +333,37 @@ test("only active and legacy students remain in the active roster", () => {
   assert.equal(isActiveStudent({ statusSiswa: "Pindah" }), false);
   assert.equal(isActiveStudent({ statusSiswa: "Keluar" }), false);
   assert.equal(isActiveStudent({ statusSiswa: "Lulus" }), false);
+});
+
+test("builds each student roster from that academic year's placements", () => {
+  const students = [
+    { id: "old-student", nama: "Zahra", kelas: "II A" },
+    { id: "new-student", nama: "Andi", kelas: "I A" },
+    { id: "moved-student", nama: "Budi", kelas: "III A", statusSiswa: "Pindah" },
+  ];
+  const enrollments = [
+    { studentId: "old-student", tahunPelajaran: "2025/2026", kelas: "I A" },
+    { studentId: "old-student", tahunPelajaran: "2026/2027", kelas: "II A" },
+    { studentId: "new-student", tahunPelajaran: "2026/2027", kelas: "I A" },
+    { studentId: "moved-student", tahunPelajaran: "2025/2026", kelas: "III A" },
+  ];
+
+  assert.deepEqual(
+    getStudentsForAcademicYear(students, enrollments, "2025/2026", "2026/2027")
+      .map(({ id, kelas }) => [id, kelas]),
+    [["old-student", "I A"]],
+  );
+  assert.deepEqual(
+    getStudentsForAcademicYear(students, enrollments, "2026/2027", "2026/2027")
+      .map(({ id, kelas }) => [id, kelas]),
+    [["new-student", "I A"], ["old-student", "II A"]],
+  );
+});
+
+test("keeps unplaced legacy students only in the active academic year", () => {
+  const students = [{ id: "legacy", nama: "Alya", kelas: "IV A" }];
+  assert.deepEqual(getStudentsForAcademicYear(students, [], "2025/2026", "2026/2027"), []);
+  assert.deepEqual(getStudentsForAcademicYear(students, [], "2026/2027", "2026/2027"), students);
 });
 
 test("class homeroom options include active Guru accounts with normalized role text", () => {

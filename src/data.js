@@ -128,6 +128,24 @@ export function isActiveStudent(student) {
   return !student.statusSiswa || student.statusSiswa === "Aktif";
 }
 
+export function getStudentsForAcademicYear(students, enrollments, year, activeYear) {
+  const activeStudents = students.filter(isActiveStudent);
+  const studentsById = new Map(activeStudents.map((student) => [student.id, student]));
+  const rosterById = new Map();
+  enrollments.filter((item) => item.tahunPelajaran === year).forEach((enrollment) => {
+    const student = studentsById.get(enrollment.studentId);
+    if (student && !rosterById.has(student.id)) {
+      rosterById.set(student.id, { ...student, kelas: enrollment.kelas || student.kelas });
+    }
+  });
+  if (year === activeYear) {
+    activeStudents.forEach((student) => {
+      if (!rosterById.has(student.id)) rosterById.set(student.id, student);
+    });
+  }
+  return [...rosterById.values()].sort(compareClassThenName);
+}
+
 export function getActiveTeacherNames(users) {
   return [...new Set(users
     .filter((user) => user.aktif === true
