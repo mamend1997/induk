@@ -69,9 +69,7 @@ service cloud.firestore {
         && nonBlank(data.kelas)
         && nonBlank(data.jenis_kelamin)
         && nonBlank(data.tempat_lahir)
-        && nonBlank(data.tanggal_lahir)
-        && nonBlank(data.nama_wali)
-        && nonBlank(data.no_hp_wali);
+        && nonBlank(data.tanggal_lahir);
     }
 
     function hasSubjectReference(data) {
@@ -98,9 +96,7 @@ service cloud.firestore {
         && request.resource.data.tanggal_lahir is string
         && request.resource.data.tanggal_lahir.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && request.resource.data.nama_wali is string
-        && nonBlank(request.resource.data.nama_wali)
         && request.resource.data.no_hp_wali is string
-        && nonBlank(request.resource.data.no_hp_wali)
         && request.resource.data.status_data in ['Lengkap', 'Belum Lengkap']
         && request.resource.data.status_data
           == (studentIsComplete(request.resource.data) ? 'Lengkap' : 'Belum Lengkap');

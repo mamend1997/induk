@@ -1222,7 +1222,9 @@ function App() {
           throw new Error("Semester foto tidak valid.");
         }
         if (!isValidNumericField(normalizedValues.nis)) throw new Error("NIS harus berisi 1–10 digit angka.");
-        if (!isValidNumericField(normalizedValues.no_hp_wali)) throw new Error("Nomor HP wali harus berisi 1–10 digit angka.");
+        if (normalizedValues.no_hp_wali && !isValidNumericField(normalizedValues.no_hp_wali)) {
+          throw new Error("Nomor HP wali harus berisi 1–10 digit angka.");
+        }
         if (!isValidIsoDate(normalizedValues.tanggal_lahir)) throw new Error("Tanggal lahir tidak valid.");
         const duplicateNis = await getDocsFromServer(query(collection(db, "siswa"), where("nis", "==", normalizedValues.nis)));
         if (duplicateNis.docs.some((student) => student.id !== id)
@@ -1484,7 +1486,7 @@ function App() {
     <Toast message={toast} />
     {profileEditOpen && <ProfileEditModal profile={profile} email={user.email || ""} busy={busy} onClose={() => setProfileEditOpen(false)} onSave={saveOwnProfile} />}
     {logoutConfirmOpen && <ConfirmModal title="Keluar dari akun?" text="Anda yakin ingin keluar? Anda dapat masuk kembali dengan akun ini kapan saja." onCancel={() => setLogoutConfirmOpen(false)} onConfirm={logout} busy={logoutBusy} confirmLabel="Keluar" />}
-    {modal?.type === "student" && <StudentModal record={modal.record} classes={classes} year={year} focusPhoto={modal.focusPhoto} busy={busy} onClose={() => setModal(null)} onSave={(values, photos) => saveRecord("siswa", modal.record?.id, values, photos)} />}
+    {modal?.type === "student" && <StudentModal record={modal.record} classes={classes} focusPhoto={modal.focusPhoto} busy={busy} onClose={() => setModal(null)} onSave={(values, photos) => saveRecord("siswa", modal.record?.id, values, photos)} />}
     {modal?.type === "student-preview" && <StudentPreviewModal record={modal.record} onClose={() => setModal(null)} />}
     {modal?.type === "classes" && <ClassesModal classes={classes} gradeLevels={getClassGradeLevels(schoolIdentity.jenjangPendidikan)} busy={busy} onClose={() => setModal(null)} onSave={saveClass} />}
     {modal?.type === "subjects" && <SubjectsModal subjects={subjectRecords} busy={busy} loading={subjectsLoading} loadError={subjectLoadError} isAdmin={isAdmin} onRetry={() => setSubjectSyncAttempt((attempt) => attempt + 1)} onClose={() => setModal(null)} onSave={saveSubject} onDelete={deleteSubject} />}
@@ -2295,7 +2297,7 @@ function GradePreviewModal({ record, students, onClose }) {
   </Modal>;
 }
 
-function StudentModal({ record, classes, year, focusPhoto, busy, onClose, onSave }) {
+function StudentModal({ record, classes, focusPhoto, busy, onClose, onSave }) {
   const [form, setForm] = useState({
     nis: record?.nis || "", nama: record?.nama || "", kelas: record?.kelas || "",
     jenis_kelamin: record?.jenis_kelamin || "", tempat_lahir: record?.tempat_lahir || "",
@@ -2353,9 +2355,8 @@ function StudentModal({ record, classes, year, focusPhoto, busy, onClose, onSave
     <Field label="NIS" required><input className="field" type="text" inputMode="numeric" autoComplete="off" maxLength={10} pattern="[0-9]{1,10}" value={form.nis} onChange={changeDigits("nis")} required /></Field><Field label="Nama lengkap" required><input className="field" value={form.nama} onChange={change("nama")} required /></Field>
     <Field label="Kelas" required>{classes.length ? <CustomSelect className="field" value={form.kelas} onChange={change("kelas")} required ariaLabel="Kelas" placeholder="Pilih kelas" options={[{ value: "", label: "Pilih kelas", disabled: true }, ...classNames]} /> : <input className="field" value={form.kelas} onChange={change("kelas")} required />}</Field><Field label="Jenis kelamin" required><CustomSelect className="field" value={form.jenis_kelamin} onChange={change("jenis_kelamin")} required ariaLabel="Jenis kelamin" placeholder="Pilih jenis kelamin" options={[{ value: "", label: "Pilih jenis kelamin", disabled: true }, "Laki-laki", "Perempuan"]} /></Field>
     <Field label="Tempat lahir" required><input className="field" value={form.tempat_lahir} onChange={change("tempat_lahir")} required /></Field><Field label="Tanggal lahir" required><DatePicker ariaLabel="Tanggal lahir" value={form.tanggal_lahir} onChange={change("tanggal_lahir")} required /></Field>
-    <Field label="Nama wali" required><input className="field" value={form.nama_wali} onChange={change("nama_wali")} required /></Field><Field label="No. HP wali" required><input className="field" type="text" inputMode="numeric" autoComplete="tel-national" maxLength={10} pattern="[0-9]{1,10}" value={form.no_hp_wali} onChange={changeDigits("no_hp_wali")} required /></Field>
     {OPTIONAL_STUDENT_FIELD_GROUPS.map((group) => <section className="student-extra-section span-two" key={group.title}>
-      <div className="student-photo-heading"><h3>{group.title}</h3><span>Opsional - bisa dilengkapi kapan saja</span></div>
+      <div className="student-photo-heading"><h3>{group.title}</h3></div>
       <div className="form-grid">{group.fields.map((field) => <Field label={field.label} key={field.key}>
         {field.multiline
           ? <textarea className="field field-textarea" rows={3} value={form[field.key]} onChange={change(field.key)} />
@@ -2363,7 +2364,7 @@ function StudentModal({ record, classes, year, focusPhoto, busy, onClose, onSave
       </Field>)}</div>
     </section>)}
     <section className="student-photo-section span-two" ref={photoSection}>
-      <div className="student-photo-heading"><h3>Foto Semester</h3><span>Opsional · {year}</span></div>
+      <div className="student-photo-heading"><h3>Foto Semester</h3></div>
       <div className="student-photo-fields">
         {["Semester 1", "Semester 2"].map((semester) => <Field key={semester} label={`Unggah foto ${semester}`}><input ref={(element) => { photoFileInputs.current[semester] = element; }} className="field file-field" type="file" accept="image/*" onChange={handlePhotoFile(semester)} /></Field>)}
       </div>

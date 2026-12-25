@@ -1,5 +1,5 @@
 export const COMPLETE_STUDENT_FIELDS = [
-  "nis", "nama", "kelas", "jenis_kelamin", "tempat_lahir", "tanggal_lahir", "nama_wali", "no_hp_wali",
+  "nis", "nama", "kelas", "jenis_kelamin", "tempat_lahir", "tanggal_lahir",
 ];
 
 export const SCHOOL_EDUCATION_LEVELS = [

@@ -61,15 +61,16 @@ test("uses demo data only when every operational collection is empty", () => {
   assert.equal(isOperationalDataEmpty({}), false);
 });
 
-test("counts student data as complete only when all required fields are nonblank", () => {
+test("counts student data as complete without requiring duplicate guardian fields", () => {
   const student = {
     nis: "123", nama: "Name", kelas: "VI A", jenis_kelamin: "Laki-laki",
-    tempat_lahir: "Cilacap", tanggal_lahir: "2014-08-12", nama_wali: "Guardian", no_hp_wali: "08123",
+    tempat_lahir: "Cilacap", tanggal_lahir: "2014-08-12",
   };
 
   assert.equal(isStudentComplete(student), true);
   assert.equal(isStudentComplete({ ...student, tanggal_lahir: "  " }), false);
   assert.equal(isStudentComplete({ ...student, tempat_lahir: "" }), false);
+  assert.equal(isStudentComplete({ ...student, nama_wali: "", no_hp_wali: "" }), true);
 });
 
 test("formats ISO dates and Firestore Timestamp-compatible values safely", () => {
