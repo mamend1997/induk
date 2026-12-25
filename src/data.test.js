@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   aggregateGradesByStudentSubject, average, buildStudentReports, createStudentResolver, filterByYear, formatDateId, getCalendarDays, getClassesForYear, getNextClassName, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput,
-  getAvailableYears, getClassGradeLevels, planStudentRollover, recordBelongsToStudent, resolveStudentForRecord, semesterDraftScore, semesterPrimaryRecord,
+  getAvailableYears, getClassGradeLevels, isStudentInFinalGrade, planStudentRollover, recordBelongsToStudent, resolveStudentForRecord, semesterDraftScore, semesterPrimaryRecord,
   semesterSubjectAverage, sanitizeNumericInput,
 } from "./data.js";
 
@@ -15,6 +15,19 @@ test("maps school education levels to valid class grade options", () => {
   assert.deepEqual(getClassGradeLevels("SMK"), ["X", "XI", "XII"]);
   assert.deepEqual(getClassGradeLevels("PAUD"), ["Kelompok A", "Kelompok B"]);
   assert.deepEqual(getClassGradeLevels("unknown"), []);
+});
+
+test("only allows graduation for a student whose class is the school's final grade", () => {
+  const classes = [
+    { nama: "VIII A", tingkat: "VIII" },
+    { nama: "IX A", tingkat: "IX" },
+  ];
+  const gradeLevels = getClassGradeLevels("SMP");
+
+  assert.equal(isStudentInFinalGrade({ kelas: "IX A" }, classes, gradeLevels), true);
+  assert.equal(isStudentInFinalGrade({ kelas: "VIII A" }, classes, gradeLevels), false);
+  assert.equal(isStudentInFinalGrade({ kelas: "X A" }, classes, gradeLevels), false);
+  assert.equal(isStudentInFinalGrade({ kelas: "IX A" }, classes, []), false);
 });
 
 test("plans class promotion by preserving the rombel and graduates only the final level", () => {

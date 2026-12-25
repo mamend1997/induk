@@ -21,6 +21,13 @@ export function getClassesForYear(classes, academicYear) {
   return classes.filter((item) => !item.tahunPelajaran || item.tahunPelajaran === academicYear);
 }
 
+export function isStudentInFinalGrade(student, classes, gradeLevels) {
+  if (!gradeLevels.length) return false;
+  const className = String(student?.kelas || "").trim().toLocaleLowerCase();
+  const classRecord = classes.find((item) => String(item.nama || "").trim().toLocaleLowerCase() === className);
+  return Boolean(classRecord && classRecord.tingkat === gradeLevels[gradeLevels.length - 1]);
+}
+
 export function isNextAcademicYear(currentYear, nextYear) {
   const current = /^(\d{4})\/(\d{4})$/.exec(String(currentYear ?? ""));
   const next = /^(\d{4})\/(\d{4})$/.exec(String(nextYear ?? ""));

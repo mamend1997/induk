@@ -95,9 +95,6 @@ a { color: inherit; }
 .date-navigation-select .custom-select-trigger { min-height: 34px; padding: 5px 8px; border-color: #e6ebf3; background: #f9fbfe; font-size: max(var(--text-min), calc(10px * var(--text-scale))); }
 .date-picker-options-menu { z-index: 1500; }
 .import-template-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 12px; border: 1px solid #e8edf5; border-radius: 9px; color: #677790; background: #f9fbfe; font-size: max(var(--text-min), calc(10px * var(--text-scale))); }
-.active-year-banner { display: flex; align-items: center; gap: 9px; margin-bottom: 14px; padding: 12px 14px; border: 1px solid #dfeaf9; border-radius: 9px; color: #60728e; background: #f5f8fe; }
-.active-year-banner svg { color: #2863da; }
-.active-year-banner b { margin-left: auto; color: #245aba; font-variant-numeric: tabular-nums; }
 .academic-year-checkbox { display: flex; align-items: center; gap: 8px; color: #50617a; font-size: max(var(--text-min), calc(11px * var(--text-scale))); }
 .academic-year-checkbox input { width: 16px; height: 16px; accent-color: #2563eb; }
 .date-calendar-grid { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 3px; }
