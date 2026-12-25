@@ -1925,6 +1925,39 @@ function App() {
     }
     finally { setBusy(false); }
   };
+  const saveAttendanceBulk = async (rows) => {
+    if (!rows?.length) return;
+    setBusy(true);
+    try {
+      assertDataSynced();
+      for (const row of rows) {
+        if (!isValidIsoDate(row.tanggal)) throw new Error("Tanggal absensi tidak valid.");
+        if (data.absensi.some((item) => item.tanggal === row.tanggal
+          && recordBelongsToStudent(item, { id: row.studentId }, data.siswa))) {
+          throw new Error(`Absensi ${row.siswa} pada tanggal tersebut sudah tercatat.`);
+        }
+      }
+      for (let start = 0; start < rows.length; start += 450) {
+        const batch = writeBatch(db);
+        rows.slice(start, start + 450).forEach((row) => {
+          batch.set(doc(collection(db, "absensi")), {
+            ...row,
+            tahunPelajaran: year,
+            createdAt: serverTimestamp(),
+            createdBy: user.uid,
+            updatedAt: serverTimestamp(),
+          });
+        });
+        await batch.commit();
+      }
+      setModal(null);
+      toastSuccess(`${rows.length} absensi berhasil disimpan.`, { activityType: "create", resourceType: "attendance", count: rows.length });
+    } catch (error) {
+      toastMessage(getError(error));
+    } finally {
+      setBusy(false);
+    }
+  };
   const removeRecord = async (name, record) => {
     if (preventDemoMutation()) return;
     setBusy(true);
@@ -2611,7 +2644,7 @@ function App() {
     {modal?.type === "classes" && <ClassesModal classes={classes} gradeLevels={getClassGradeLevels(schoolIdentity.jenjangPendidikan)} isAdmin={isAdmin} busy={busy} year={activeYear} onLoadUsers={loadManagedUsers} onClose={() => setModal(null)} onSave={saveClass} onDelete={deleteClass} />}
     {modal?.type === "subjects" && <SubjectsModal subjects={subjectRecords} gradeLevels={getClassGradeLevels(schoolIdentity.jenjangPendidikan)} busy={busy} loading={subjectsLoading} loadError={subjectLoadError} isAdmin={isAdmin} onRetry={() => setSubjectSyncAttempt((attempt) => attempt + 1)} onClose={() => setModal(null)} onSave={saveSubject} onDelete={deleteSubject} />}
     {modal?.type === "academic-year" && <AcademicYearModal key={modal.record?.id || "new"} record={modal.record} years={academicYears} activeYear={activeYear} busy={busy} onClose={() => setModal(null)} onSave={(values, options) => modal.record ? updateAcademicYear(modal.record, values) : addAcademicYear(values, options)} />}
-    {modal?.type === "attendance" && <AttendanceModal record={modal.record} students={displayData.siswa} busy={busy} onClose={() => setModal(null)} onSave={(values) => saveRecord("absensi", modal.record?.id, values)} />}
+    {modal?.type === "attendance" && <AttendanceModal record={modal.record} students={displayData.siswa} classes={yearClasses} busy={busy} onClose={() => setModal(null)} onSave={(values) => saveRecord("absensi", modal.record?.id, values)} onBulkSave={saveAttendanceBulk} />}
     {modal?.type === "attendance-preview" && <AttendancePreviewModal record={modal.record} students={displayData.siswa} onClose={() => setModal(null)} />}
     {modal?.type === "grade" && <GradeModal record={modal.record} students={displayData.siswa} subjects={subjectRecords} classes={yearClasses} year={year} busy={busy} onClose={() => setModal(null)} onSave={(values) => saveRecord("nilai", modal.record?.id, values)} onBulkSave={saveSemester} />}
     {modal?.type === "grade-preview" && <GradePreviewModal record={modal.record} students={displayData.siswa} onClose={() => setModal(null)} />}
@@ -3517,6 +3550,10 @@ function AttendancePage({ students, records, year, academicYears, canAdd, busy, 
     const [classFilter, setClassFilter] = useState("Semua kelas");
     const [semesterFilter, setSemesterFilter] = useState("Semua semester");
     const [statusFilter, setStatusFilter] = useState("Semua status");
+    const [dateFilter, setDateFilter] = useState("");
+    const [monthFilter, setMonthFilter] = useState("");
+    const [rangeStart, setRangeStart] = useState("");
+    const [rangeEnd, setRangeEnd] = useState("");
     const [filtersOpen, setFiltersOpen] = useState(false);
     const [selectedIds, setSelectedIds] = useState(new Set());
     const [deleteSelectedOpen, setDeleteSelectedOpen] = useState(false);
@@ -3541,15 +3578,22 @@ function AttendancePage({ students, records, year, academicYears, canAdd, busy, 
       .sort((left, right) => String(left).localeCompare(String(right), "id"));
     const activeFilters = Number(classFilter !== "Semua kelas")
       + Number(semesterFilter !== "Semua semester")
-      + Number(statusFilter !== "Semua status");
+      + Number(statusFilter !== "Semua status")
+      + Number(Boolean(dateFilter))
+      + Number(Boolean(monthFilter))
+      + Number(Boolean(rangeStart || rangeEnd));
     const filtered = yearRecords.filter((item) => `${recordStudentName(item, students)} ${classNameForRecord(item)} ${item.tanggal || ""} ${item.status || ""}`
       .toLowerCase().includes(search.toLowerCase())
       && (classFilter === "Semua kelas" || classNameForRecord(item) === classFilter)
       && (semesterFilter === "Semua semester" || semesterForRecord(item) === semesterFilter)
-      && (statusFilter === "Semua status" || item.status === statusFilter))
+      && (statusFilter === "Semua status" || item.status === statusFilter)
+      && (!dateFilter || item.tanggal === dateFilter)
+      && (!monthFilter || String(item.tanggal || "").slice(0, 7) === monthFilter)
+      && (!rangeStart || String(item.tanggal || "") >= rangeStart)
+      && (!rangeEnd || String(item.tanggal || "") <= rangeEnd))
       .sort((left, right) => compareClassThenName(left, right, classNameForRecord, (record) => recordStudentName(record, students))
         || String(right.tanggal || "").localeCompare(String(left.tanggal || "")));
-    const pagination = usePaginatedItems(filtered, JSON.stringify([year, search, classFilter, semesterFilter, statusFilter]));
+    const pagination = usePaginatedItems(filtered, JSON.stringify([year, search, classFilter, semesterFilter, statusFilter, dateFilter, monthFilter, rangeStart, rangeEnd]));
     const allFilteredSelected = pagination.items.length > 0 && pagination.items.every((item) => selectedIds.has(item.id));
     const someFilteredSelected = pagination.items.some((item) => selectedIds.has(item.id));
     const toggleAllFiltered = (checked) => setSelectedIds((current) => {
@@ -3570,6 +3614,10 @@ function AttendancePage({ students, records, year, academicYears, canAdd, busy, 
       classFilter !== "Semua kelas" ? `Kelas: ${classFilter}` : "",
       semesterFilter !== "Semua semester" ? semesterFilter : "",
       statusFilter !== "Semua status" ? `Status: ${statusFilter}` : "",
+      dateFilter ? `Tanggal: ${formatDateId(dateFilter)}` : "",
+      monthFilter ? `Bulan: ${monthFilter}` : "",
+      rangeStart || rangeEnd ? `Rentang: ${rangeStart ? formatDateId(rangeStart) : "…"} – ${rangeEnd ? formatDateId(rangeEnd) : "…"}`
+        : "",
       search.trim() ? `Pencarian: ${search.trim()}` : "",
     ].filter(Boolean);
     return <><PageTitle eyebrow={`TAHUN PELAJARAN ${year}`} title="Absensi" description="Catat dan tinjau kehadiran siswa berdasarkan tanggal." action={<div className="page-actions"><button type="button" className="button button-quiet" onClick={() => window.print()}><Printer size={16} /> Cetak / Simpan PDF</button>{canAdd && <button className="button button-primary" onClick={onAdd}><Plus size={17} /> Catat Absensi</button>}</div>} />
@@ -3581,7 +3629,11 @@ function AttendancePage({ students, records, year, academicYears, canAdd, busy, 
           <Field label="Kelas"><CustomSelect className="filter-select" value={classFilter} onChange={(event) => setClassFilter(event.target.value)} ariaLabel="Filter kelas absensi" options={["Semua kelas", ...classOptions]} /></Field>
           <Field label="Semester"><CustomSelect className="filter-select" value={semesterFilter} onChange={(event) => setSemesterFilter(event.target.value)} ariaLabel="Filter semester absensi" options={["Semua semester", "Semester 1", "Semester 2"]} /></Field>
           <Field label="Status kehadiran"><CustomSelect className="filter-select" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} ariaLabel="Filter status kehadiran" options={["Semua status", "Hadir", "Izin", "Sakit", "Alpa"]} /></Field>
-          {activeFilters > 0 && <button type="button" className="button button-quiet button-small clear-student-filters" onClick={() => { setClassFilter("Semua kelas"); setSemesterFilter("Semua semester"); setStatusFilter("Semua status"); }}>Reset filter</button>}
+          <Field label="Tanggal"><DatePicker ariaLabel="Filter tanggal absensi" value={dateFilter} onChange={(event) => setDateFilter(event.target.value)} /></Field>
+          <Field label="Bulan"><input className="field" type="month" value={monthFilter} onChange={(event) => setMonthFilter(event.target.value)} /></Field>
+          <Field label="Rentang mulai"><DatePicker ariaLabel="Tanggal mulai rentang absensi" value={rangeStart} onChange={(event) => setRangeStart(event.target.value)} /></Field>
+          <Field label="Rentang akhir"><DatePicker ariaLabel="Tanggal akhir rentang absensi" value={rangeEnd} onChange={(event) => setRangeEnd(event.target.value)} /></Field>
+          {activeFilters > 0 && <button type="button" className="button button-quiet button-small clear-student-filters" onClick={() => { setClassFilter("Semua kelas"); setSemesterFilter("Semua semester"); setStatusFilter("Semua status"); setDateFilter(""); setMonthFilter(""); setRangeStart(""); setRangeEnd(""); }}>Reset filter</button>}
         </div>}
         <div className="table-scroll"><table className="data-table full-table"><thead><tr>{isAdmin && <th className="selection-column"><input type="checkbox" aria-label="Pilih semua absensi di halaman ini" checked={allFilteredSelected} ref={(element) => { if (element) element.indeterminate = someFilteredSelected && !allFilteredSelected; }} onChange={(event) => toggleAllFiltered(event.target.checked)} disabled={!pagination.items.length || busy} /></th>}<th>Tanggal</th><th>Kelas</th><th>Nama Siswa</th><th>Status Kehadiran</th><th>Aksi</th></tr></thead><tbody>{pagination.items.map((item) => <tr key={item.id}>{isAdmin && <td className="selection-column"><input type="checkbox" aria-label={`Pilih absensi ${recordStudentName(item, students)} tanggal ${formatDateId(item.tanggal)}`} checked={selectedIds.has(item.id)} onChange={(event) => setSelectedIds((current) => {
           const next = new Set(current);
@@ -5284,23 +5336,66 @@ function StudentPhotoCropContent({ file, semester, onClose, onCrop }) {
   </>;
 }
 
-function AttendanceModal({ record, students, busy, onClose, onSave }) {
-  const linkedStudent = record ? resolveStudentForRecord(record, students) : null;
-  const selectableStudents = students.filter(isActiveStudent);
-  if (linkedStudent && !isActiveStudent(linkedStudent)) selectableStudents.unshift(linkedStudent);
+function AttendanceModal({ record, students, classes = [], busy, onClose, onSave, onBulkSave }) {
   const localToday = new Date();
   const today = `${localToday.getFullYear()}-${String(localToday.getMonth() + 1).padStart(2, "0")}-${String(localToday.getDate()).padStart(2, "0")}`;
-  const [form, setForm] = useState({
-    studentId: linkedStudent?.id || "",
-    tanggal: record?.tanggal || today,
-    status: record?.status || "",
-  });
-  const change = (key) => (event) => setForm({ ...form, [key]: event.target.value });
-  return <Modal title={record ? "Edit absensi" : "Catat absensi"} onClose={onClose}><form onSubmit={(event) => { event.preventDefault(); onSave(form); }}><div className="modal-body form-grid">
-    <Field label="Nama siswa" required><CustomSelect className="field" value={form.studentId} onChange={change("studentId")} required ariaLabel="Nama siswa" placeholder="Pilih siswa" disabled={!selectableStudents.length} searchable options={[{ value: "", label: "Pilih siswa", disabled: true }, ...selectableStudents.map((student) => ({ value: student.id, label: `${student.nama} · ${student.kelas}${isActiveStudent(student) ? "" : " · Arsip"}` }))]} /></Field>
-    <Field label="Tanggal" required><DatePicker ariaLabel="Tanggal absensi" value={form.tanggal} onChange={change("tanggal")} required /></Field>
-    <Field label="Status kehadiran" required><CustomSelect className="field" value={form.status} onChange={change("status")} required ariaLabel="Status kehadiran" placeholder="Pilih status" options={[{ value: "", label: "Pilih status", disabled: true }, "Hadir", "Izin", "Sakit", "Alpa"]} /></Field>
-  </div><footer className="modal-foot"><button type="button" className="button button-quiet" onClick={onClose}>Batal</button><button className="button button-primary" disabled={busy || !selectableStudents.length}>{busy ? "Menyimpan..." : "Simpan Absensi"}</button></footer></form></Modal>;
+  const linkedStudent = record ? resolveStudentForRecord(record, students) : null;
+  const [kelas, setKelas] = useState(record?.kelas || linkedStudent?.kelas || "");
+  const [tanggal, setTanggal] = useState(record?.tanggal || today);
+  const [statuses, setStatuses] = useState({});
+  const [status, setStatus] = useState(record?.status || "Hadir");
+  const classOptions = [...new Set([
+    ...classes.map((item) => String(item.nama || "").trim()),
+    ...students.filter(isActiveStudent).map((student) => String(student.kelas || "").trim()),
+  ].filter(Boolean))].sort((left, right) => left.localeCompare(right, "id", { numeric: true }));
+  const studentsInClass = students.filter(isActiveStudent)
+    .filter((student) => String(student.kelas || "").trim() === kelas)
+    .sort((left, right) => String(left.nama || "").localeCompare(String(right.nama || ""), "id"));
+  useEffect(() => {
+    if (!record) setStatuses((current) => {
+      const next = { ...current };
+      studentsInClass.forEach((student) => { if (!next[student.id]) next[student.id] = "Hadir"; });
+      return next;
+    });
+  }, [kelas, record, studentsInClass.map((student) => student.id).join("|")]);
+  if (record) {
+    return <Modal title="Edit absensi" onClose={onClose}><form onSubmit={(event) => {
+      event.preventDefault();
+      onSave({ studentId: linkedStudent?.id || record.studentId, tanggal, status });
+    }}><div className="modal-body form-grid">
+      <Field label="Nama siswa" required><input className="field" value={linkedStudent?.nama || record.siswa || ""} readOnly /></Field>
+      <Field label="Tanggal" required><DatePicker ariaLabel="Tanggal absensi" value={tanggal} onChange={(event) => setTanggal(event.target.value)} required /></Field>
+      <Field label="Status kehadiran" required><CustomSelect className="field" value={status} onChange={(event) => setStatus(event.target.value)} required ariaLabel="Status kehadiran" options={["Hadir", "Izin", "Sakit", "Alpa"]} /></Field>
+    </div><footer className="modal-foot"><button type="button" className="button button-quiet" onClick={onClose}>Batal</button><button className="button button-primary" disabled={busy}>{busy ? "Menyimpan..." : "Simpan Absensi"}</button></footer></form></Modal>;
+  }
+  const submit = (event) => {
+    event.preventDefault();
+    if (!kelas || !tanggal || !studentsInClass.length) return;
+    onBulkSave?.(studentsInClass.map((student) => ({
+      studentId: student.id,
+      siswa: student.nama,
+      kelas,
+      tanggal,
+      status: statuses[student.id] || "Hadir",
+    })));
+  };
+  return <Modal title="Catat absensi" onClose={onClose} wide>
+    <form onSubmit={submit}>
+      <div className="modal-body form-grid">
+        <Field label="Kelas" required><CustomSelect className="field" value={kelas} onChange={(event) => setKelas(event.target.value)} required ariaLabel="Kelas absensi" placeholder="Pilih kelas" options={[{ value: "", label: "Pilih kelas", disabled: true }, ...classOptions]} /></Field>
+        <Field label="Tanggal" required><DatePicker ariaLabel="Tanggal absensi" value={tanggal} onChange={(event) => setTanggal(event.target.value)} required /></Field>
+        {kelas && <div className="attendance-roster span-two">
+          <div className="attendance-roster-heading"><b>Daftar siswa · {kelas}</b><span>{studentsInClass.length} siswa</span></div>
+          {studentsInClass.map((student) => <div className="attendance-roster-row" key={student.id}>
+            <Field label="Nama siswa"><input className="field" value={student.nama} readOnly /></Field>
+            <Field label="Status kehadiran" required><CustomSelect className="field" value={statuses[student.id] || "Hadir"} onChange={(event) => setStatuses((current) => ({ ...current, [student.id]: event.target.value }))} ariaLabel={`Status kehadiran ${student.nama}`} options={["Hadir", "Izin", "Sakit", "Alpa"]} /></Field>
+          </div>)}
+          {!studentsInClass.length && <p className="muted">Tidak ada siswa aktif pada kelas ini.</p>}
+        </div>}
+      </div>
+      <footer className="modal-foot"><button type="button" className="button button-quiet" onClick={onClose}>Batal</button><button className="button button-primary" disabled={busy || !kelas || !tanggal || !studentsInClass.length}>{busy ? "Menyimpan..." : "Simpan Absensi"}</button></footer>
+    </form>
+  </Modal>;
 }
 
 function ScoreInput({ value, onChange, decimals = 2, placeholder = "0–100", ariaLabel }) {
