@@ -1,11 +1,22 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { STUDENT_TEMPLATE_FIELDS } from "./student-fields.js";
 import {
   academicYearForDate, aggregateGradesByStudentSubject, attendanceSemesterForDate, average, buildDailyAttendanceSummary, buildEnrollmentBackfill, buildGradeCoverageSummary, buildStudentReports, compareClassThenName, createStudentResolver, filterAttendanceByYear, filterByYear, formatDateId, getCalendarDays, getClassesForYear, getNextClassName, getStudentProfileValidationError, getStudentPhotoRecords, groupStudentSemesterPhotos, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput,
   getActiveTeacherNames, getAvailableYears, getClassGradeLevels, getStudentRecordsToRename, getStudentsForAcademicYear, isStudentInFinalGrade, planStudentRollover, recordBelongsToStudent, resolveStudentForRecord, semesterDraftScore, semesterPrimaryRecord,
   semesterSubjectAverage, sanitizeNumericInput, reconcileImportedStudentClasses, getStudentGradeHistory, excludeTransferredExitedAndAlumniPhotos,
 } from "./data.js";
+
+test("Firestore student completeness checks every profile template field", () => {
+  const rules = readFileSync(new URL("../firestore.rules", import.meta.url), "utf8");
+  const match = rules.match(/function studentIsComplete\(data\) \{([\s\S]*?)\n    \}/);
+  assert.ok(match, "studentIsComplete rule helper must exist");
+  for (const { key } of STUDENT_TEMPLATE_FIELDS) {
+    assert.match(match[1], new RegExp(`'${key}'`));
+    assert.match(match[1], new RegExp(`nonBlank\\(data\\.${key}\\)`));
+  }
+});
 
 test("reconciles imported class names and reports unregistered classes", () => {
   const result = reconcileImportedStudentClasses([

@@ -88,12 +88,52 @@ service cloud.firestore {
     }
 
     function studentIsComplete(data) {
-      return nonBlank(data.nis)
+      // Keep these fields aligned with STUDENT_TEMPLATE_FIELDS in src/student-fields.js.
+      return data.keys().hasAll([
+          'nis', 'nama', 'kelas', 'jenis_kelamin', 'tempat_lahir', 'tanggal_lahir',
+          'nisn', 'nik_siswa', 'no_kk', 'agama', 'asal_sekolah_sebelumnya', 'tanggal_masuk',
+          'npsn_sekolah_asal', 'no_whatsapp_siswa', 'email_siswa_orang_tua', 'anak_ke',
+          'jumlah_saudara', 'hobi', 'cita_cita', 'berat_badan', 'tinggi_badan', 'lingkar_kepala',
+          'nik_ayah', 'nama_ayah', 'pendidikan_terakhir_ayah', 'pekerjaan_ayah',
+          'penghasilan_ayah_per_bulan', 'no_telepon_ayah', 'nik_ibu', 'nama_ibu',
+          'pendidikan_terakhir_ibu', 'pekerjaan_ibu', 'penghasilan_ibu_per_bulan',
+          'no_telepon_ibu', 'alamat_lengkap'
+        ])
+        && nonBlank(data.nis)
         && nonBlank(data.nama)
         && nonBlank(data.kelas)
         && nonBlank(data.jenis_kelamin)
         && nonBlank(data.tempat_lahir)
-        && nonBlank(data.tanggal_lahir);
+        && nonBlank(data.tanggal_lahir)
+        && nonBlank(data.nisn)
+        && nonBlank(data.nik_siswa)
+        && nonBlank(data.no_kk)
+        && nonBlank(data.agama)
+        && nonBlank(data.asal_sekolah_sebelumnya)
+        && nonBlank(data.tanggal_masuk)
+        && nonBlank(data.npsn_sekolah_asal)
+        && nonBlank(data.no_whatsapp_siswa)
+        && nonBlank(data.email_siswa_orang_tua)
+        && nonBlank(data.anak_ke)
+        && nonBlank(data.jumlah_saudara)
+        && nonBlank(data.hobi)
+        && nonBlank(data.cita_cita)
+        && nonBlank(data.berat_badan)
+        && nonBlank(data.tinggi_badan)
+        && nonBlank(data.lingkar_kepala)
+        && nonBlank(data.nik_ayah)
+        && nonBlank(data.nama_ayah)
+        && nonBlank(data.pendidikan_terakhir_ayah)
+        && nonBlank(data.pekerjaan_ayah)
+        && nonBlank(data.penghasilan_ayah_per_bulan)
+        && nonBlank(data.no_telepon_ayah)
+        && nonBlank(data.nik_ibu)
+        && nonBlank(data.nama_ibu)
+        && nonBlank(data.pendidikan_terakhir_ibu)
+        && nonBlank(data.pekerjaan_ibu)
+        && nonBlank(data.penghasilan_ibu_per_bulan)
+        && nonBlank(data.no_telepon_ibu)
+        && nonBlank(data.alamat_lengkap);
     }
 
     function validStudentStatus(data) {
