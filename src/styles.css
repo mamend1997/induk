@@ -387,6 +387,14 @@ a { color: inherit; }
 .attendance-print-table { width: 100%; min-width: 0; }
 .attendance-print-document h1 { margin: 0 0 8px; text-align: center; }
 .attendance-print-document p { margin: 4px 0; }
+.report-tabs { display: flex; gap: 6px; margin: 14px 0; overflow-x: auto; border-bottom: 1px solid #e4eaf3; }
+.report-tabs button { flex: 0 0 auto; padding: 9px 13px; border: 0; border-bottom: 3px solid transparent; color: #64748b; background: transparent; font-weight: 700; }
+.report-tabs button.active { border-bottom-color: #2563eb; color: #2563eb; }
+.report-filter-panel { display: grid; grid-template-columns: minmax(180px,1.2fr) repeat(3,minmax(150px,1fr)) auto; align-items: end; gap: 10px; margin-bottom: 12px; padding: 12px; }
+.report-summary-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 10px; padding: 12px; }
+.report-summary-grid div { display: flex; justify-content: space-between; gap: 8px; padding: 10px; border-radius: 8px; background: #f5f7fb; }
+.report-print-table { width: 100%; border-collapse: collapse; }
+.report-print-table th, .report-print-table td { border: 1px solid #333; padding: 5px; }
 .grade-print-document h1 { margin: 0 0 8px; text-align: center; }
 .grade-print-document p { margin: 4px 0 12px; text-align: center; }
 .grade-print-table { width: 100%; border-collapse: collapse; }
@@ -1193,6 +1201,9 @@ small, .eyebrow, .field-help, .result-count, .topbar .year-picker > span { font-
   .attendance-print-table tr { break-inside: avoid; }
   .grade-print-table thead { display: table-header-group; }
   .grade-print-table tr { break-inside: avoid; }
+  .report-print-document { display: block !important; }
+  .report-print-table thead { display: table-header-group; }
+  .report-print-table tr { break-inside: avoid; }
 }
 
 @media (max-width: 390px) {

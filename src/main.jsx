@@ -2628,16 +2628,16 @@ function App() {
       {tab === "buku" && <BookPage students={yearStudents} selected={yearStudents.find((item) => item.id === selectedId) || yearStudents[0] || null} setSelectedId={setSelectedId} grades={yearGrades} photos={yearPhotos} classes={yearClasses} homeroomUsers={homeroomUsers} year={year} schoolIdentity={schoolIdentity} onEdit={openStudent} />}
       {tab === "nilai" && <GradesPage students={displayData.siswa} grades={yearGrades} year={year} busy={busy} onAdd={() => openGrade()} onSubjects={openSubjects} onPreview={previewGrade} onEdit={openGrade} onDelete={(record) => openDelete("nilai", record, `${record.mata_pelajaran} · ${resolveStudentForRecord(record, displayData.siswa)?.nama || record.siswa || "siswa"}`)} onDeleteMany={removeGrades} isAdmin={isAdmin} />}
       {tab === "foto" && <PhotosPage students={displayData.siswa} alumni={displayData.alumni} photos={yearPhotos} year={year} onManageStudents={() => setTab("siswa")} onDelete={(record) => openDelete("foto", record, `foto ${resolveStudentForRecord(record, displayData.siswa)?.nama || record.siswa || "siswa"}`)} onDeleteMany={(ids) => removeRecords("foto", ids, "foto")} onPhotoPreview={(photo) => setModal({ type: "photo-preview", photo })} isAdmin={isAdmin} />}
-      {tab === "laporan" && <ReportsPage students={reportStudents} subjects={yearSubjectNames} grades={yearGrades} year={year} onExport={async () => {
-        const rows = [["No", "NIS", "Nama Siswa", "Kelas", "Cakupan Ujian", "Jumlah Mapel Dinilai", "Rata-rata Ujian Semester"]];
-        buildStudentReports(reportStudents, yearGrades, yearSubjectNames).forEach((student, index) => rows.push([
-          index + 1, student.nis || "", student.nama, student.kelas || "",
-          `${student.jumlahNilai}/${student.jumlahNilaiDiharapkan}`, student.jumlahMapelDinilai,
-          student.nilaiRata === undefined ? "" : formatNumber(student.nilaiRata),
-        ]));
-        try { await downloadExcel(`laporan-${year.replace("/", "-")}.xlsx`, rows, "Laporan Akademik"); }
-        catch (error) { toastMessage(`Ekspor Excel gagal: ${getError(error)}`); }
-      }} />}
+      {tab === "laporan" && <ReportsPage
+        students={reportStudents}
+        allStudents={displayData.siswa}
+        subjects={yearSubjectNames}
+        grades={yearGrades}
+        attendance={yearAttendance}
+        events={data.riwayat_siswa.filter((event) => event.tahunPelajaran === year)}
+        year={year}
+        onExportError={(error) => toastMessage(`Ekspor Excel gagal: ${getError(error)}`)}
+      />}
       {tab === "pengaturan" && <SettingsPage
         isAdmin={isAdmin}
         classes={classes}
@@ -4163,17 +4163,148 @@ function photoFileExtension(contentType) {
   return "jpg";
 }
 
-function ReportsPage({ students, subjects, grades, year, onExport }) {
+function ReportsPage({ students, allStudents, subjects, grades, attendance, events, year, onExportError }) {
+  const [activeTab, setActiveTab] = useState("summary");
+  const [search, setSearch] = useState("");
+  const [classFilter, setClassFilter] = useState("Semua kelas");
+  const [statusFilter, setStatusFilter] = useState("Semua status");
+  const [subjectFilter, setSubjectFilter] = useState("Semua mata pelajaran");
+  const [semesterFilter, setSemesterFilter] = useState("Semua semester");
+  const [eventFilter, setEventFilter] = useState("Semua peristiwa");
+  const [attendanceDateStart, setAttendanceDateStart] = useState("");
+  const [attendanceDateEnd, setAttendanceDateEnd] = useState("");
+
   const report = buildStudentReports(students, grades, subjects);
-  const examGradeCount = grades.filter((grade) => String(grade.jenis_nilai || "Ujian Semester").trim() === "Ujian Semester").length;
+  const resolveStudent = createStudentResolver(allStudents);
+  const classOptions = [...new Set(students.map((item) => item.kelas).filter(Boolean))].sort((left, right) => String(left).localeCompare(String(right), "id", { numeric: true }));
+  const subjectOptions = [...new Set(subjects)].sort((left, right) => String(left).localeCompare(String(right), "id"));
+  const eventOptions = ["Pindah", "Keluar", "Aktif Kembali", "Perubahan Kelas", "Naik Kelas", "Lulus"];
+
+  const studentRows = report.filter((item) =>
+    `${item.nis || ""} ${item.nama || ""} ${item.kelas || ""}`.toLocaleLowerCase("id-ID").includes(search.toLocaleLowerCase("id-ID"))
+    && (classFilter === "Semua kelas" || item.kelas === classFilter)
+    && (statusFilter === "Semua status" || (statusFilter === "Lengkap" ? isStudentComplete(item) : !isStudentComplete(item))));
+  const gradeRows = grades.filter((item) => {
+    const student = resolveStudent(item);
+    return `${student?.nama || item.siswa || ""} ${item.mata_pelajaran || ""}`.toLocaleLowerCase("id-ID").includes(search.toLocaleLowerCase("id-ID"))
+      && (classFilter === "Semua kelas" || (item.kelas || student?.kelas) === classFilter)
+      && (subjectFilter === "Semua mata pelajaran" || item.mata_pelajaran === subjectFilter)
+      && (semesterFilter === "Semua semester" || String(item.semester || "").startsWith(semesterFilter));
+  }).sort((left, right) => compareClassThenName(left, right, (item) => item.kelas || resolveStudent(item)?.kelas || "", (item) => resolveStudent(item)?.nama || item.siswa || ""));
+  const attendanceRows = attendance.filter((item) =>
+    `${recordStudentName(item, allStudents)} ${item.kelas || ""} ${item.status || ""}`.toLocaleLowerCase("id-ID").includes(search.toLocaleLowerCase("id-ID"))
+    && (classFilter === "Semua kelas" || (item.kelas || resolveStudent(item)?.kelas) === classFilter)
+    && (statusFilter === "Semua status" || item.status === statusFilter)
+    && (!attendanceDateStart || String(item.tanggal || "") >= attendanceDateStart)
+    && (!attendanceDateEnd || String(item.tanggal || "") <= attendanceDateEnd))
+    .sort((left, right) => String(right.tanggal || "").localeCompare(String(left.tanggal || "")));
+  const eventRows = events.filter((item) =>
+    `${item.studentNama || ""} ${item.kelas || ""} ${item.jenis || ""} ${item.detail || ""}`.toLocaleLowerCase("id-ID").includes(search.toLocaleLowerCase("id-ID"))
+    && (classFilter === "Semua kelas" || item.kelas === classFilter)
+    && (eventFilter === "Semua peristiwa" || item.jenis === eventFilter))
+    .sort((left, right) => String(right.createdAt || "").localeCompare(String(left.createdAt || "")));
+
   const schoolAverages = report.filter((item) => item.nilaiRata !== undefined).map((item) => item.nilaiRata);
   const schoolAverage = schoolAverages.length ? average(schoolAverages) : undefined;
-  const reportTable = <table className="data-table full-table report-table"><thead><tr><th>No.</th><th>NIS</th><th>Nama Siswa</th><th>Kelas</th><th>Cakupan Ujian</th><th>Mapel Dinilai</th><th>Rata-rata Ujian Semester</th></tr></thead><tbody>{report.map((item, index) => <tr key={item.id}><td>{index + 1}</td><td>{item.nis || "—"}</td><td><b>{item.nama}</b></td><td>{item.kelas || "—"}</td><td>{item.jumlahNilai}/{item.jumlahNilaiDiharapkan}</td><td>{item.jumlahMapelDinilai}/{subjects.length}</td><td><span className="score-pill">{item.nilaiRata === undefined ? "—" : formatNumber(item.nilaiRata)}</span></td></tr>)}</tbody></table>;
-  return <><PageTitle eyebrow="REKAPITULASI" title="Laporan Akademik" description={`Ringkasan capaian siswa tahun pelajaran ${year}.`} action={<div className="page-actions"><button className="button button-quiet" onClick={onExport}><ArrowDownToLine size={16} /> Ekspor Excel</button><button className="button button-primary" onClick={() => window.print()}><ArrowDownToLine size={16} /> Cetak / Simpan PDF</button></div>} />
-    {!students.length && <div className="empty-inline" role="status">Belum ada data siswa untuk tahun pelajaran {year}.</div>}
-    <div className="report-stats"><div className="panel report-stat"><span>Total siswa</span><b>{students.length}</b><small>Peserta didik terdaftar</small></div><div className="panel report-stat"><span>Rata-rata sekolah</span><b>{schoolAverage === undefined ? "—" : formatNumber(schoolAverage)}</b><small>Hanya nilai Ujian Semester</small></div><div className="panel report-stat"><span>Nilai ujian masuk</span><b>{examGradeCount}</b><small>Dari {students.length * subjects.length * 2} nilai yang diharapkan</small></div></div>
-    <div className="panel page-panel print-panel"><PanelHeading title="Rekap Nilai Siswa" /><div className="table-scroll">{reportTable}</div></div>
-    {createPortal(<div className="report-print-document"><h1>Laporan Akademik</h1><p>Tahun Pelajaran {year}</p><h2>Rekap Nilai Siswa</h2>{reportTable}</div>, document.body)}
+  const examGradeCount = grades.filter((grade) => String(grade.jenis_nilai || "Ujian Semester").trim() === "Ujian Semester").length;
+  const attendanceCounts = ["Hadir", "Izin", "Sakit", "Alpa"].map((status) => ({
+    status,
+    count: attendanceRows.filter((item) => item.status === status).length,
+  }));
+
+  const tabs = [
+    ["summary", "Ringkasan"],
+    ["students", "Siswa"],
+    ["grades", "Nilai Ujian"],
+    ["attendance", "Absensi"],
+    ["movements", "Pergerakan Siswa"],
+  ];
+  const resetTabFilters = () => {
+    setSearch("");
+    setClassFilter("Semua kelas");
+    setStatusFilter("Semua status");
+    setSubjectFilter("Semua mata pelajaran");
+    setSemesterFilter("Semua semester");
+    setEventFilter("Semua peristiwa");
+    setAttendanceDateStart("");
+    setAttendanceDateEnd("");
+  };
+
+  const exportRows = () => {
+    if (activeTab === "summary") return [
+      ["Ringkasan", "Jumlah"],
+      ["Total siswa", students.length],
+      ["Rata-rata sekolah", schoolAverage === undefined ? "" : formatNumber(schoolAverage)],
+      ["Nilai ujian masuk", examGradeCount],
+      ...attendanceCounts.map((item) => [item.status, item.count]),
+    ];
+    if (activeTab === "students") return [
+      ["No", "NIS", "Nama Siswa", "Kelas", "Status"],
+      ...studentRows.map((item, index) => [index + 1, item.nis || "", item.nama || "", item.kelas || "", isStudentComplete(item) ? "Lengkap" : "Belum Lengkap"]),
+    ];
+    if (activeTab === "grades") return [
+      ["No", "Nama Siswa", "Kelas", "Mata Pelajaran", "Nilai", "Semester"],
+      ...gradeRows.map((item, index) => [index + 1, resolveStudent(item)?.nama || item.siswa || "", item.kelas || resolveStudent(item)?.kelas || "", item.mata_pelajaran || "", item.nilai ?? "", item.semester || ""]),
+    ];
+    if (activeTab === "attendance") return [
+      ["No", "Tanggal", "Nama Siswa", "Kelas", "Status"],
+      ...attendanceRows.map((item, index) => [index + 1, item.tanggal || "", recordStudentName(item, allStudents), item.kelas || "", item.status || ""]),
+    ];
+    return [
+      ["No", "Nama Siswa", "Kelas", "Peristiwa", "Tanggal", "Keterangan"],
+      ...eventRows.map((item, index) => [index + 1, item.studentNama || "", item.kelas || "", item.jenis || "", formatDateId(item.createdAt), item.detail || ""]),
+    ];
+  };
+  const exportExcel = async () => {
+    try {
+      await downloadExcel(`laporan-${activeTab}-${year.replace("/", "-")}.xlsx`, exportRows(), tabs.find(([key]) => key === activeTab)?.[1] || "Laporan");
+    } catch (error) {
+      onExportError(error);
+    }
+  };
+
+  const printTitle = tabs.find(([key]) => key === activeTab)?.[1] || "Laporan";
+  const printRows = exportRows();
+
+  return <>
+    <PageTitle eyebrow="REKAPITULASI" title="Laporan" description={`Laporan lengkap tahun pelajaran ${year}.`} action={<div className="page-actions"><button className="button button-quiet" onClick={exportExcel}><ArrowDownToLine size={16} /> Ekspor Excel</button><button className="button button-primary" onClick={() => window.print()}><Printer size={16} /> Cetak / PDF</button></div>} />
+    <div className="report-tabs" role="tablist">
+      {tabs.map(([key, label]) => <button type="button" role="tab" aria-selected={activeTab === key} className={activeTab === key ? "active" : ""} onClick={() => { setActiveTab(key); resetTabFilters(); }}>{label}</button>)}
+    </div>
+    {activeTab !== "summary" && <div className="panel report-filter-panel">
+      <div className="search-field"><Search size={16} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={activeTab === "movements" ? "Cari siswa atau peristiwa..." : "Cari laporan..."} /></div>
+      {activeTab !== "attendance" && <Field label="Kelas"><CustomSelect className="filter-select" value={classFilter} onChange={(event) => setClassFilter(event.target.value)} ariaLabel="Filter kelas laporan" options={["Semua kelas", ...classOptions]} /></Field>}
+      {activeTab === "students" && <Field label="Status profil"><CustomSelect className="filter-select" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} ariaLabel="Filter status profil" options={["Semua status", "Lengkap", "Belum Lengkap"]} /></Field>}
+      {activeTab === "grades" && <>
+        <Field label="Mata pelajaran"><CustomSelect className="filter-select" value={subjectFilter} onChange={(event) => setSubjectFilter(event.target.value)} ariaLabel="Filter mata pelajaran laporan" options={["Semua mata pelajaran", ...subjectOptions]} /></Field>
+        <Field label="Semester"><CustomSelect className="filter-select" value={semesterFilter} onChange={(event) => setSemesterFilter(event.target.value)} ariaLabel="Filter semester laporan" options={["Semua semester", "Semester 1", "Semester 2"]} /></Field>
+      </>}
+      {activeTab === "attendance" && <>
+        <Field label="Kelas"><CustomSelect className="filter-select" value={classFilter} onChange={(event) => setClassFilter(event.target.value)} ariaLabel="Filter kelas laporan absensi" options={["Semua kelas", ...classOptions]} /></Field>
+        <Field label="Status"><CustomSelect className="filter-select" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} ariaLabel="Filter status laporan absensi" options={["Semua status", "Hadir", "Izin", "Sakit", "Alpa"]} /></Field>
+        <Field label="Tanggal mulai"><DatePicker ariaLabel="Tanggal mulai laporan" value={attendanceDateStart} onChange={(event) => setAttendanceDateStart(event.target.value)} /></Field>
+        <Field label="Tanggal akhir"><DatePicker ariaLabel="Tanggal akhir laporan" value={attendanceDateEnd} onChange={(event) => setAttendanceDateEnd(event.target.value)} /></Field>
+      </>}
+      {activeTab === "movements" && <Field label="Peristiwa"><CustomSelect className="filter-select" value={eventFilter} onChange={(event) => setEventFilter(event.target.value)} ariaLabel="Filter peristiwa laporan" options={["Semua peristiwa", ...eventOptions]} /></Field>}
+      <button type="button" className="button button-quiet button-small" onClick={resetTabFilters}>Reset</button>
+    </div>}
+
+    {activeTab === "summary" && <>
+      <div className="report-stats">
+        <div className="panel report-stat"><span>Total siswa</span><b>{students.length}</b><small>Peserta didik terdaftar</small></div>
+        <div className="panel report-stat"><span>Rata-rata sekolah</span><b>{schoolAverage === undefined ? "—" : formatNumber(schoolAverage)}</b><small>Nilai Ujian Semester</small></div>
+        <div className="panel report-stat"><span>Nilai ujian masuk</span><b>{examGradeCount}</b><small>Catatan nilai ujian</small></div>
+      </div>
+      <div className="panel page-panel"><PanelHeading title="Ringkasan Absensi" /><div className="report-summary-grid">{attendanceCounts.map((item) => <div key={item.status}><span>{item.status}</span><b>{item.count}</b></div>)}</div></div>
+      <div className="panel page-panel"><PanelHeading title="Rekap Nilai Siswa" /><div className="table-scroll"><table className="data-table full-table"><thead><tr><th>No</th><th>NIS</th><th>Nama Siswa</th><th>Kelas</th><th>Cakupan</th><th>Rata-rata</th></tr></thead><tbody>{report.map((item, index) => <tr key={item.id}><td>{index + 1}</td><td>{item.nis || "—"}</td><td><b>{item.nama}</b></td><td>{item.kelas || "—"}</td><td>{item.jumlahNilai}/{item.jumlahNilaiDiharapkan}</td><td>{item.nilaiRata === undefined ? "—" : formatNumber(item.nilaiRata)}</td></tr>)}</tbody></table></div></div>
+    </>}
+
+    {activeTab === "students" && <div className="panel page-panel"><PanelHeading title="Laporan Siswa" /><div className="table-scroll"><table className="data-table full-table"><thead><tr><th>No</th><th>NIS</th><th>Nama Siswa</th><th>Kelas</th><th>Status Profil</th></tr></thead><tbody>{studentRows.map((item, index) => <tr key={item.id}><td>{index + 1}</td><td>{item.nis || "—"}</td><td><b>{item.nama}</b></td><td>{item.kelas || "—"}</td><td>{isStudentComplete(item) ? "Lengkap" : "Belum Lengkap"}</td></tr>)}</tbody></table></div></div>}
+    {activeTab === "grades" && <div className="panel page-panel"><PanelHeading title="Laporan Nilai Ujian" /><div className="table-scroll"><table className="data-table full-table"><thead><tr><th>No</th><th>Nama Siswa</th><th>Kelas</th><th>Mata Pelajaran</th><th>Nilai</th><th>Semester</th></tr></thead><tbody>{gradeRows.map((item, index) => <tr key={item.id}><td>{index + 1}</td><td>{resolveStudent(item)?.nama || item.siswa || "—"}</td><td>{item.kelas || resolveStudent(item)?.kelas || "—"}</td><td>{item.mata_pelajaran || "—"}</td><td>{item.nilai ?? "—"}</td><td>{item.semester || "—"}</td></tr>)}</tbody></table></div></div>}
+    {activeTab === "attendance" && <div className="panel page-panel"><PanelHeading title="Laporan Absensi" /><div className="table-scroll"><table className="data-table full-table"><thead><tr><th>No</th><th>Tanggal</th><th>Nama Siswa</th><th>Kelas</th><th>Status</th></tr></thead><tbody>{attendanceRows.map((item, index) => <tr key={item.id}><td>{index + 1}</td><td>{formatDateId(item.tanggal)}</td><td>{recordStudentName(item, allStudents)}</td><td>{item.kelas || "—"}</td><td>{item.status || "—"}</td></tr>)}</tbody></table></div></div>}
+    {activeTab === "movements" && <div className="panel page-panel"><PanelHeading title="Laporan Pergerakan Siswa" /><div className="table-scroll"><table className="data-table full-table"><thead><tr><th>No</th><th>Nama Siswa</th><th>Kelas</th><th>Peristiwa</th><th>Tanggal</th><th>Keterangan</th></tr></thead><tbody>{eventRows.map((item, index) => <tr key={item.id}><td>{index + 1}</td><td>{item.studentNama || "—"}</td><td>{item.kelas || "—"}</td><td>{item.jenis || "—"}</td><td>{formatDateId(item.createdAt)}</td><td>{item.detail || "—"}</td></tr>)}</tbody></table></div></div>}
+
+    {createPortal(<div className="report-print-document"><h1>Laporan {printTitle}</h1><p>Tahun Pelajaran {year}</p><table className="data-table report-print-table"><thead><tr>{printRows[0]?.map((header) => <th key={header}>{header}</th>)}</tr></thead><tbody>{printRows.slice(1).map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, cellIndex) => <td key={cellIndex}>{cell}</td>)}</tr>)}</tbody></table></div>, document.body)}
   </>;
 }
 
