@@ -3024,11 +3024,11 @@ function AcademicYearModal({ record, years, activeYear, busy, onClose, onSave })
       <Field label="Mulai tanggal" required><DatePicker ariaLabel="Tanggal mulai tahun pelajaran" value={tanggalMulai} onChange={(event) => setTanggalMulai(event.target.value)} required /></Field>
       <Field label="Akhir tanggal" required><DatePicker ariaLabel="Tanggal akhir tahun pelajaran" value={tanggalAkhir} onChange={(event) => setTanggalAkhir(event.target.value)} required /></Field>
       {record && <div className="field-help span-two">Nama tahun pelajaran menjadi kunci arsip nilai dan foto, sehingga hanya rentang tanggal yang dapat diubah.</div>}
-      {!record && (isNextYear ? <>
+      {!record && isNextYear && <>
         <div className="field-help span-two">Tahun terbaru akan langsung aktif. Nilai dan foto lama tetap sebagai arsip dan tidak dibawa ke tahun baru.</div>
         <label className="academic-year-checkbox span-two"><input type="checkbox" checked={advanceStudents} onChange={(event) => setAdvanceStudents(event.target.checked)} /><span>Naikkan kelas siswa sesuai tingkat berikutnya</span></label>
         <label className="academic-year-checkbox span-two"><input type="checkbox" checked={graduateFinal} onChange={(event) => setGraduateFinal(event.target.checked)} /><span>Luluskan siswa tingkat akhir dan pindahkan ke Data Alumni</span></label>
-      </> : <div className="field-help span-two">Tahun yang lebih lama akan ditambahkan sebagai arsip tanpa mengubah kelas atau status siswa.</div>)}
+      </>}
       {error && <div className="form-error span-two">{error}</div>}
     </div><footer className="modal-foot"><button type="button" className="button button-quiet" onClick={onClose}>Batal</button><button className="button button-primary" disabled={busy}>{busy ? "Menyimpan..." : record ? "Simpan Perubahan" : "Simpan Tahun"}</button></footer></form>
   </Modal>;
