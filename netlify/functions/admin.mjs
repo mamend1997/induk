@@ -564,20 +564,62 @@ async function saveClass(body, actor) {
   const values = body.values && typeof body.values === "object" ? body.values : {};
   const nama = typeof values.nama === "string" ? values.nama.trim() : "";
   const tingkat = typeof values.tingkat === "string" ? values.tingkat.trim() : "";
-  const waliKelas = typeof values.waliKelas === "string" ? values.waliKelas.trim() : "";
-  if (!nama || !tingkat || !waliKelas) throw new RequestError(400, "Nama kelas, tingkat kelas, dan wali kelas wajib diisi.");
+  const submittedWaliKelas = typeof values.waliKelas === "string" ? values.waliKelas.trim() : "";
+  if (!nama || !tingkat || !submittedWaliKelas) throw new RequestError(400, "Nama kelas, tingkat kelas, dan wali kelas wajib diisi.");
   if (!/^\d{4}\/\d{4}$/.test(year)) throw new RequestError(400, "Tahun pelajaran tidak valid.");
+  let previousName = "";
+  let classRef;
+  if (id) {
+    validateId(id, "ID kelas");
+    classRef = actor.db.collection("kelas").doc(id);
+    const classSnapshot = await classRef.get();
+    if (!classSnapshot.exists) throw new RequestError(404, "Data kelas tidak ditemukan.");
+    previousName = String(classSnapshot.data().nama || "").trim();
+  }
+  const usersSnapshot = await actor.db.collection("users").get();
+  const homeroomProfiles = usersSnapshot.docs
+    .map((item) => ({ id: item.id, ref: item.ref, ...item.data() }))
+    .filter((item) => item.deletedAt !== true && item.aktif === true && item.role === "Guru");
+  const assignedClassName = (item) => {
+    const ids = Array.isArray(item.kelasIds) ? item.kelasIds : item.kelas ? [item.kelas] : [];
+    return ids.length === 1 ? String(ids[0] || "").trim() : "";
+  };
+  const multiAssignedProfiles = homeroomProfiles.filter((item) => {
+    const ids = Array.isArray(item.kelasIds) ? item.kelasIds : item.kelas ? [item.kelas] : [];
+    return ids.length > 1;
+  });
+  if (multiAssignedProfiles.length) {
+    throw new RequestError(409, `Wali Kelas ${multiAssignedProfiles.map((item) => item.nama).filter(Boolean).join(", ") || "tertentu"} ditugaskan ke lebih dari satu kelas.`);
+  }
+  const assignmentNames = [...new Set([nama, previousName].filter(Boolean))];
+  const profilesForClass = homeroomProfiles.filter((item) => assignmentNames.includes(assignedClassName(item)));
+  if (profilesForClass.length > 1) {
+    throw new RequestError(409, `Kelas ${nama} memiliki lebih dari satu Wali Kelas: ${profilesForClass.map((item) => item.nama).filter(Boolean).join(", ")}.`);
+  }
+  const canonicalProfile = profilesForClass[0];
+  const submittedProfile = homeroomProfiles.find((item) => String(item.nama || "").trim() === submittedWaliKelas);
+  if (canonicalProfile) {
+    if (submittedProfile && canonicalProfile.id !== submittedProfile.id) {
+      throw new RequestError(409, `Kelas ${nama} sudah memiliki Wali Kelas ${canonicalProfile.nama}.`);
+    }
+  } else {
+    if (!submittedProfile || !assignmentNames.includes(assignedClassName(submittedProfile))) {
+      throw new RequestError(409, `Wali Kelas ${submittedWaliKelas} bukan akun tunggal yang ditugaskan ke kelas ${nama}.`);
+    }
+  }
+  const waliKelas = canonicalProfile?.nama || submittedProfile?.nama || submittedWaliKelas;
   const namaNormalisasi = nama.toLocaleLowerCase("id-ID");
   const duplicate = await actor.db.collection("kelas").where("namaNormalisasi", "==", namaNormalisasi).get();
   if (duplicate.docs.some((item) => item.id !== id && (!item.data().tahunPelajaran || item.data().tahunPelajaran === year))) {
     throw new RequestError(409, "Nama kelas tersebut sudah terdaftar pada tahun pelajaran aktif.");
   }
   if (id) {
-    validateId(id, "ID kelas");
-    const ref = actor.db.collection("kelas").doc(id);
-    const snapshot = await ref.get();
-    if (!snapshot.exists) throw new RequestError(404, "Data kelas tidak ditemukan.");
-    const previousName = String(snapshot.data().nama || "").trim();
+    const ref = classRef;
+    if (previousName && previousName !== nama) {
+      await Promise.all(homeroomProfiles
+        .filter((item) => assignedClassName(item) === previousName)
+        .map((item) => item.ref.update({ kelas: nama, kelasIds: [nama] })));
+    }
     await ref.update({
       nama, tingkat, waliKelas, namaNormalisasi, tahunPelajaran: year,
       updatedAt: FieldValue.serverTimestamp(), updatedBy: actor.uid,
