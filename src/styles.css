@@ -239,7 +239,7 @@ a { color: inherit; }
 .dashboard-attendance-class { display: flex; justify-content: space-between; gap: 6px; padding: 5px 0; border-top: 1px solid #eef1f6; color: #43536b; font-size: max(var(--text-min), calc(8px * var(--text-scale))); }
 .dashboard-attendance-class span { color: #748198; text-align: right; }
 .dashboard-insight-empty, .dashboard-insight-note { margin: 7px 0 0; color: #8491a4; font-size: max(var(--text-min), calc(8px * var(--text-scale))); line-height: 1.45; }
-.dashboard-coverage-groups { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+.dashboard-coverage-groups { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; max-height: 230px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding-right: 3px; }
 .dashboard-coverage-row { display: grid; gap: 4px; margin: 6px 0; }
 .dashboard-coverage-row > div:first-child { display: flex; justify-content: space-between; gap: 6px; color: #4a5b74; font-size: max(var(--text-min), calc(8px * var(--text-scale))); }
 .dashboard-coverage-row b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

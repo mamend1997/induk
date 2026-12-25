@@ -42,7 +42,7 @@ const DEFAULT_SCHOOL_IDENTITY = {
   namaSekolah: SCHOOL, jenjangPendidikan: "SD", npsn: "", alamat: "", namaKepalaSekolah: "", nip: "", logoData: "",
   dashboardWelcomeImage: "",
   dashboardWelcomeTitle: "Selamat Datang",
-  dashboardWelcomeMessage: "Kelola data buku induk siswa dengan mudah dan lengkap.",
+  dashboardWelcomeMessage: "",
 };
 function getCachedSchoolIdentity() {
   try {
@@ -2720,7 +2720,7 @@ function Dashboard({ data, subjects, yearStudents, academicYears, year, classCou
     second: semesterSubjectAverage(selectedGrades, subject, "Semester 2"),
   }));
   const [chartRange, setChartRange] = useState("2 Semester Terakhir");
-  const greetingName = teacherName === "Lita, S.Pd." ? "Ibu Lita" : `Bapak/Ibu ${teacherName.split(",")[0]}`;
+  const greetingName = teacherName === "Lita, S.Pd." ? "Ibu Lita" : teacherName.split(",")[0];
   const doughnutData = {
     labels: subjectAverages.map((item) => subjectDisplayName(item.subject)),
     datasets: [{
@@ -2792,7 +2792,7 @@ function Dashboard({ data, subjects, yearStudents, academicYears, year, classCou
     },
   };
   return <>
-    <section className="welcome-banner"><div className="welcome-copy"><h2>{schoolIdentity.dashboardWelcomeTitle || DEFAULT_SCHOOL_IDENTITY.dashboardWelcomeTitle}, {greetingName}!</h2><p>{schoolIdentity.dashboardWelcomeMessage ?? DEFAULT_SCHOOL_IDENTITY.dashboardWelcomeMessage}</p></div><img className="banner-scene" src={schoolIdentity.dashboardWelcomeImage || "/assets/school-banner.svg"} alt="Banner selamat datang sekolah" /></section>
+    <section className="welcome-banner"><div className="welcome-copy"><h2>{schoolIdentity.dashboardWelcomeTitle || DEFAULT_SCHOOL_IDENTITY.dashboardWelcomeTitle}, {greetingName}!</h2>{Boolean(schoolIdentity.dashboardWelcomeMessage && schoolIdentity.dashboardWelcomeMessage !== "Kelola data buku induk siswa dengan mudah dan lengkap.") && <p>{schoolIdentity.dashboardWelcomeMessage}</p>}</div><img className="banner-scene" src={schoolIdentity.dashboardWelcomeImage || "/assets/school-banner.svg"} alt="Banner selamat datang sekolah" /></section>
     <section className="kpi-grid">
       <Kpi icon={Users} label="Total Siswa" value={data.siswa.length} hint="Siswa terdaftar" tone="blue" />
       <Kpi icon={CheckCircle2} label="Data Lengkap" value={`${fullData}%`} hint={`${completeCount} profil lengkap`} tone="green" />
@@ -2852,11 +2852,11 @@ function Dashboard({ data, subjects, yearStudents, academicYears, year, classCou
         {yearStudents.length && subjectNames.length ? <div className="dashboard-coverage-groups">
           <div>
             <div className="dashboard-insight-section-label">Per mata pelajaran</div>
-            {gradeCoverage.subjects.slice(0, 4).map((item) => <DashboardCoverageRow key={item.subject} label={subjectDisplayName(item.subject)} title={item.subject} filled={item.filled} expected={item.expected} percentage={item.percentage} />)}
+            {gradeCoverage.subjects.map((item) => <DashboardCoverageRow key={item.subject} label={subjectDisplayName(item.subject)} title={item.subject} filled={item.filled} expected={item.expected} percentage={item.percentage} />)}
           </div>
           <div>
             <div className="dashboard-insight-section-label">Per kelas</div>
-            {gradeCoverage.classes.slice(0, 3).map((item) => <DashboardCoverageRow key={item.kelas} label={item.kelas} filled={item.filled} expected={item.expected} percentage={item.percentage} />)}
+            {gradeCoverage.classes.map((item) => <DashboardCoverageRow key={item.kelas} label={item.kelas} filled={item.filled} expected={item.expected} percentage={item.percentage} />)}
           </div>
         </div> : <p className="dashboard-insight-empty">{yearStudents.length ? "Belum ada mata pelajaran terdaftar." : "Belum ada siswa pada tahun pelajaran ini."}</p>}
       </article>
@@ -4067,13 +4067,12 @@ function ActivityLogPanel({ onLoad, onClear }) {
   };
   return <>
     <div className="settings-panel-heading activity-log-heading">
-      <div><h3>Log Aktivitas Admin dan Guru</h3><p>Riwayat masuk, keluar, dan perubahan data yang berhasil.</p></div>
+      <div><h3>Log Aktivitas Admin dan Guru</h3></div>
       <div className="activity-log-actions">
         <button type="button" className="button button-quiet button-small" onClick={() => void load()} disabled={loading || clearing}><RotateCcw size={14} /> Muat ulang</button>
         <button type="button" className="button button-danger button-small" onClick={() => setConfirmOpen(true)} disabled={loading || clearing || !items.length}><Trash2 size={14} /> Hapus riwayat</button>
       </div>
     </div>
-    <p className="activity-log-note">Log ini dapat dilihat dan dihapus oleh Admin. Penghapusan riwayat tidak dapat dibatalkan.</p>
     {status && <p className="activity-log-status" role="status">{status}</p>}
     {error && <div className="inline-error" role="alert">{error}<button type="button" onClick={() => void load()} disabled={loading}>Coba lagi</button></div>}
     {loading ? <SettingsInlineSkeleton /> : items.length
@@ -4425,10 +4424,6 @@ function SchoolIdentityForm({ identity, busy, isAdmin, onSave }) {
           </div>
           {bannerImageError && <span className="form-error">{bannerImageError}</span>}
         </div>
-        <div className="form-grid">
-          <Field label="Judul sambutan" required><input className="field" value={form.dashboardWelcomeTitle} onChange={change("dashboardWelcomeTitle")} maxLength={100} required disabled={!isAdmin || busy} /></Field>
-          <Field label="Keterangan banner"><textarea className="field field-textarea" rows={3} value={form.dashboardWelcomeMessage} onChange={change("dashboardWelcomeMessage")} maxLength={240} disabled={!isAdmin || busy} /></Field>
-        </div>
       </div>
     </div>
     {!isAdmin && <p className="settings-readonly-note">Hanya Admin yang dapat mengubah identitas sekolah.</p>}
@@ -4522,7 +4517,7 @@ function UserManagementPanel({ classes, year, busy, onLoad, onSave, onDelete, on
   };
   const currentUid = auth?.currentUser?.uid;
   return <>
-    <div className="settings-panel-heading"><div><h3>Manajemen Pengguna</h3><p>Kelola akses staf yang dapat menggunakan aplikasi.</p></div><button className="button button-primary" onClick={() => setUserModal({ record: null })}><Plus size={16} /> Tambah Pengguna</button></div>
+    <div className="settings-panel-heading"><div><h3>Manajemen Pengguna</h3></div><button className="button button-primary" onClick={() => setUserModal({ record: null })}><Plus size={16} /> Tambah Pengguna</button></div>
     {loadError && <div className="inline-error">{loadError}<button onClick={() => setReloadVersion((version) => version + 1)}>Coba lagi</button></div>}
     {loading ? <SettingsInlineSkeleton /> : <div className="table-scroll settings-table-scroll"><table className="data-table full-table"><thead><tr><th>No.</th><th>Nama</th><th>Peran</th><th>Kelas ditugaskan</th><th>Email</th><th>Status</th><th>Aksi</th></tr></thead><tbody>{users.map((item, index) => <tr key={item.uid}><td>{index + 1}</td><td><div className="managed-user-name"><UserPhotoAvatar name={item.nama} src={item.fotoProfilData} /><b>{item.nama || "—"}</b></div></td><td>{item.role}</td><td>{item.role === "Admin" ? "Semua kelas" : (item.kelasIds || []).join(", ") || "Belum ditugaskan"}</td><td>{item.email || "—"}</td><td><span className={`status-tag ${item.aktif ? "status-ok" : "status-warn"}`}>{item.aktif ? "Aktif" : "Nonaktif"}</span></td><td><div className="row-actions"><button className="row-icon" title="Edit pengguna" onClick={() => setUserModal({ record: item })}><Pencil size={15} /></button><button className="row-icon" title="Reset kata sandi" disabled={busy} onClick={() => setResetTarget(item)}><KeyRound size={15} /></button><button className="row-icon danger-icon" title={item.uid === currentUid ? "Akun yang sedang digunakan tidak dapat dihapus" : "Pindahkan pengguna ke kotak sampah"} disabled={item.uid === currentUid || busy} onClick={() => setDeleteTarget(item)}><Trash2 size={15} /></button></div></td></tr>)}</tbody></table>{!users.length && <EmptyState text="Belum ada pengguna aplikasi." />}</div>}
     {userModal && <UserModal key={userModal.record?.uid || "new"} record={userModal.record} classes={classes} year={year} currentUid={currentUid} busy={busy} onClose={() => setUserModal(null)} onSave={save} />}
@@ -4709,7 +4704,7 @@ function TrashManagementPanel({ busy, onLoad, onRestore, onPermanentlyDelete, on
     siswa: "Siswa", nilai: "Nilai", foto: "Foto", absensi: "Absensi", riwayat_siswa: "Riwayat siswa", users: "Pengguna",
   }[type] || type);
   return <>
-    <div className="settings-panel-heading"><div><h3>Kotak Sampah</h3><p>Pulihkan data yang terhapus atau hapus permanen.</p></div><div className="settings-trash-actions"><span className="trash-count">{items.length} data</span>{selectedIds.size > 0 && <button className="button button-danger button-small" disabled={busy} onClick={() => setBulkDeleteTarget({ ids: [...selectedIds], all: false })}><Trash2 size={14} /> Hapus Terpilih ({selectedIds.size})</button>}<button className="button button-danger button-small" disabled={busy || !items.length} onClick={() => setBulkDeleteTarget({ ids: items.map((item) => item.id), all: true })}><Trash2 size={14} /> Hapus Semua</button></div></div>
+    <div className="settings-panel-heading"><div><h3>Kotak Sampah</h3></div><div className="settings-trash-actions"><span className="trash-count">{items.length} data</span>{selectedIds.size > 0 && <button className="button button-danger button-small" disabled={busy} onClick={() => setBulkDeleteTarget({ ids: [...selectedIds], all: false })}><Trash2 size={14} /> Hapus Terpilih ({selectedIds.size})</button>}<button className="button button-danger button-small" disabled={busy || !items.length} onClick={() => setBulkDeleteTarget({ ids: items.map((item) => item.id), all: true })}><Trash2 size={14} /> Hapus Semua</button></div></div>
     {loadError && <div className="inline-error">{loadError}<button onClick={() => setReloadVersion((version) => version + 1)}>Coba lagi</button></div>}
     {loading ? <SettingsInlineSkeleton /> : <div className="table-scroll settings-table-scroll"><table className="data-table full-table"><thead><tr><th className="selection-column"><input type="checkbox" aria-label="Pilih semua data di kotak sampah" checked={allSelected} ref={(element) => { if (element) element.indeterminate = someSelected && !allSelected; }} onChange={(event) => toggleAll(event.target.checked)} disabled={busy || !items.length} /></th><th>No.</th><th>Data</th><th>Jenis</th><th>Dihapus</th><th>Aksi</th></tr></thead><tbody>{items.map((item, index) => <tr key={item.id}>
       <td className="selection-column"><input type="checkbox" aria-label={`Pilih ${item.itemName}`} checked={selectedIds.has(item.id)} onChange={(event) => setSelectedIds((current) => {

@@ -342,7 +342,7 @@ export function validateSchoolIdentity(body) {
     ? "Selamat Datang"
     : typeof body.dashboardWelcomeTitle === "string" ? body.dashboardWelcomeTitle.trim() : null;
   const dashboardWelcomeMessage = body.dashboardWelcomeMessage === undefined
-    ? "Kelola data buku induk siswa dengan mudah dan lengkap."
+    ? ""
     : typeof body.dashboardWelcomeMessage === "string" ? body.dashboardWelcomeMessage.trim() : null;
   const identity = {
     namaSekolah: typeof body.namaSekolah === "string" ? body.namaSekolah.trim() : "",
@@ -397,7 +397,7 @@ async function getSchoolIdentity(actor) {
       : "Selamat Datang",
     dashboardWelcomeMessage: typeof data.dashboardWelcomeMessage === "string"
       ? data.dashboardWelcomeMessage
-      : "Kelola data buku induk siswa dengan mudah dan lengkap.",
+      : "",
   } : null;
   return jsonResponse(200, { identity });
 }
