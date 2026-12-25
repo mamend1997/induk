@@ -5,6 +5,7 @@ import { FirebaseTokenVerificationError, verifyFirebaseIdToken } from "./firebas
 
 const TRASHABLE_COLLECTIONS = new Set(["siswa", "nilai", "foto", "absensi"]);
 const ALLOWED_ROLES = new Set(["Admin", "Guru"]);
+const ALLOWED_SCHOOL_LEVELS = new Set(["PAUD", "SD", "MI", "SMP", "MTs", "SMA", "MA", "SMK"]);
 const MAX_REQUEST_BYTES = 500 * 1024;
 const MAX_IMAGE_DATA_LENGTH = 220000;
 
@@ -170,6 +171,9 @@ function validateImageData(value, fieldName, optional = true) {
 export function validateSchoolIdentity(body) {
   const identity = {
     namaSekolah: typeof body.namaSekolah === "string" ? body.namaSekolah.trim() : "",
+    jenjangPendidikan: typeof body.jenjangPendidikan === "string" && body.jenjangPendidikan
+      ? body.jenjangPendidikan
+      : "SD",
     npsn: typeof body.npsn === "string" ? body.npsn.trim() : "",
     alamat: typeof body.alamat === "string" ? body.alamat.trim() : "",
     namaKepalaSekolah: typeof body.namaKepalaSekolah === "string" ? body.namaKepalaSekolah.trim() : "",
@@ -178,6 +182,9 @@ export function validateSchoolIdentity(body) {
   };
   if (!identity.namaSekolah || identity.namaSekolah.length > 120) {
     throw new RequestError(400, "Nama sekolah wajib diisi dan maksimal 120 karakter.");
+  }
+  if (!ALLOWED_SCHOOL_LEVELS.has(identity.jenjangPendidikan)) {
+    throw new RequestError(400, "Jenjang pendidikan sekolah tidak valid.");
   }
   if (identity.npsn.length > 30 || identity.alamat.length > 500
     || identity.namaKepalaSekolah.length > 120 || identity.nip.length > 30) {
@@ -191,6 +198,7 @@ async function getSchoolIdentity(actor) {
   const data = snapshot.data();
   const identity = snapshot.exists ? {
     namaSekolah: data.namaSekolah || "",
+    jenjangPendidikan: data.jenjangPendidikan || "SD",
     npsn: data.npsn || "",
     alamat: data.alamat || "",
     namaKepalaSekolah: data.namaKepalaSekolah || "",

@@ -51,10 +51,11 @@ service cloud.firestore {
 
     function validSchoolIdentity(data) {
       return data.keys().hasAll([
-          'namaSekolah', 'npsn', 'alamat', 'namaKepalaSekolah', 'nip', 'logoData'
+          'namaSekolah', 'jenjangPendidikan', 'npsn', 'alamat', 'namaKepalaSekolah', 'nip', 'logoData'
         ])
         && nonBlank(data.namaSekolah)
         && data.namaSekolah.size() <= 120
+        && data.jenjangPendidikan in ['PAUD', 'SD', 'MI', 'SMP', 'MTs', 'SMA', 'MA', 'SMK']
         && data.npsn is string
         && data.alamat is string
         && data.namaKepalaSekolah is string

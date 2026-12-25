@@ -2,9 +2,20 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   aggregateGradesByStudentSubject, average, buildStudentReports, createStudentResolver, filterByYear, formatDateId, getCalendarDays, isOperationalDataEmpty, isStudentComplete, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput,
-  getAvailableYears, recordBelongsToStudent, resolveStudentForRecord, semesterDraftScore, semesterPrimaryRecord,
+  getAvailableYears, getClassGradeLevels, recordBelongsToStudent, resolveStudentForRecord, semesterDraftScore, semesterPrimaryRecord,
   semesterSubjectAverage, sanitizeNumericInput,
 } from "./data.js";
+
+test("maps school education levels to valid class grade options", () => {
+  assert.deepEqual(getClassGradeLevels("SD"), ["I", "II", "III", "IV", "V", "VI"]);
+  assert.deepEqual(getClassGradeLevels("MI"), ["I", "II", "III", "IV", "V", "VI"]);
+  assert.deepEqual(getClassGradeLevels("SMP"), ["VII", "VIII", "IX"]);
+  assert.deepEqual(getClassGradeLevels("MTs"), ["VII", "VIII", "IX"]);
+  assert.deepEqual(getClassGradeLevels("SMA"), ["X", "XI", "XII"]);
+  assert.deepEqual(getClassGradeLevels("SMK"), ["X", "XI", "XII"]);
+  assert.deepEqual(getClassGradeLevels("PAUD"), ["Kelompok A", "Kelompok B"]);
+  assert.deepEqual(getClassGradeLevels("unknown"), []);
+});
 
 test("resolves related records by stable student ID before copied names", () => {
   const students = [{ id: "s1", nama: "New Name" }, { id: "s2", nama: "Old Name" }];

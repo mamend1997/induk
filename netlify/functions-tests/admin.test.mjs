@@ -69,6 +69,7 @@ test("school identity validation accepts an empty logo and trims supplied fields
     logoData: "",
   }), {
     namaSekolah: "SD Contoh",
+    jenjangPendidikan: "SD",
     npsn: "",
     alamat: "Jalan Sekolah",
     namaKepalaSekolah: "",
@@ -80,14 +81,17 @@ test("school identity validation accepts an empty logo and trims supplied fields
 test("school identity validation accepts compressed webp and rejects non-image data", () => {
   const identity = {
     namaSekolah: "SD Contoh",
+    jenjangPendidikan: "SMK",
     npsn: "",
     alamat: "",
     namaKepalaSekolah: "",
     nip: "",
     logoData: "data:image/webp;base64,AAAA",
   };
+  assert.equal(validateSchoolIdentity(identity).jenjangPendidikan, "SMK");
   assert.equal(validateSchoolIdentity(identity).logoData, identity.logoData);
   assert.throws(() => validateSchoolIdentity({ ...identity, logoData: "data:image/svg+xml;base64,AAAA" }), /gambar terkompresi yang valid/);
+  assert.throws(() => validateSchoolIdentity({ ...identity, jenjangPendidikan: "TK" }), /Jenjang pendidikan sekolah tidak valid/);
 });
 
 test("own profile validation trims names and accepts an optional compressed photo", () => {

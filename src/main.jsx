@@ -26,7 +26,7 @@ import { parseAppRoute, routeForPage } from "./routes";
 import {
   aggregateGradesByStudentSubject, average, buildStudentReports, createStudentResolver, filterByYear, getCalendarDays,
   isOperationalDataEmpty, isStudentComplete, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput, sanitizeNumericInput,
-  getAvailableYears, recordBelongsToStudent, resolveStudentForRecord, formatDateId, semesterDraftScore,
+  getAvailableYears, getClassGradeLevels, recordBelongsToStudent, resolveStudentForRecord, formatDateId, SCHOOL_EDUCATION_LEVELS, semesterDraftScore,
   semesterPrimaryRecord, semesterSubjectAverage,
 } from "./data";
 import "./styles.css";
@@ -36,7 +36,7 @@ ChartJS.register(ArcElement, BarElement, CategoryScale, LinearScale, Tooltip, Le
 const SCHOOL = "SD Muhammadiyah Cimanggu";
 const SCHOOL_NAME_STORAGE_KEY = "buku-induk-digital.namaSekolah";
 const DEFAULT_SCHOOL_IDENTITY = {
-  namaSekolah: SCHOOL, npsn: "", alamat: "", namaKepalaSekolah: "", nip: "", logoData: "",
+  namaSekolah: SCHOOL, jenjangPendidikan: "SD", npsn: "", alamat: "", namaKepalaSekolah: "", nip: "", logoData: "",
 };
 function getCachedSchoolIdentity() {
   try {
@@ -988,6 +988,9 @@ function App() {
       if (!normalized.nama || !normalized.tingkat || !normalized.waliKelas) {
         throw new Error("Nama kelas, tingkat kelas, dan wali kelas wajib diisi.");
       }
+      if (!getClassGradeLevels(schoolIdentity.jenjangPendidikan).includes(normalized.tingkat)) {
+        throw new Error("Tingkat kelas tidak sesuai dengan jenjang pendidikan sekolah.");
+      }
       const namaNormalisasi = normalized.nama.toLocaleLowerCase();
       if (classes.some((item) => String(item.nama || "").trim().toLocaleLowerCase() === namaNormalisasi)) {
         throw new Error("Nama kelas tersebut sudah terdaftar.");
@@ -1092,6 +1095,7 @@ function App() {
       if (!isAdmin) throw new Error("Hanya Admin yang dapat mengubah identitas sekolah.");
       const normalized = {
         namaSekolah: String(values.namaSekolah || "").trim(),
+        jenjangPendidikan: String(values.jenjangPendidikan || ""),
         npsn: String(values.npsn || "").trim(),
         alamat: String(values.alamat || "").trim(),
         namaKepalaSekolah: String(values.namaKepalaSekolah || "").trim(),
@@ -1100,6 +1104,9 @@ function App() {
       };
       if (!normalized.namaSekolah || normalized.namaSekolah.length > 120) {
         throw new Error("Nama sekolah wajib diisi dan maksimal 120 karakter.");
+      }
+      if (!SCHOOL_EDUCATION_LEVELS.some((level) => level.value === normalized.jenjangPendidikan)) {
+        throw new Error("Pilih jenjang pendidikan sekolah.");
       }
       if (normalized.logoData.length > 220000) throw new Error("Ukuran logo terlalu besar setelah kompresi.");
       const { identity } = await adminRequest("save-school-identity", normalized);
@@ -1479,7 +1486,7 @@ function App() {
     {logoutConfirmOpen && <ConfirmModal title="Keluar dari akun?" text="Anda yakin ingin keluar? Anda dapat masuk kembali dengan akun ini kapan saja." onCancel={() => setLogoutConfirmOpen(false)} onConfirm={logout} busy={logoutBusy} confirmLabel="Keluar" />}
     {modal?.type === "student" && <StudentModal record={modal.record} classes={classes} year={year} focusPhoto={modal.focusPhoto} busy={busy} onClose={() => setModal(null)} onSave={(values, photos) => saveRecord("siswa", modal.record?.id, values, photos)} />}
     {modal?.type === "student-preview" && <StudentPreviewModal record={modal.record} onClose={() => setModal(null)} />}
-    {modal?.type === "classes" && <ClassesModal classes={classes} busy={busy} onClose={() => setModal(null)} onSave={saveClass} />}
+    {modal?.type === "classes" && <ClassesModal classes={classes} gradeLevels={getClassGradeLevels(schoolIdentity.jenjangPendidikan)} busy={busy} onClose={() => setModal(null)} onSave={saveClass} />}
     {modal?.type === "subjects" && <SubjectsModal subjects={subjectRecords} busy={busy} loading={subjectsLoading} loadError={subjectLoadError} isAdmin={isAdmin} onRetry={() => setSubjectSyncAttempt((attempt) => attempt + 1)} onClose={() => setModal(null)} onSave={saveSubject} onDelete={deleteSubject} />}
     {modal?.type === "academic-year" && <AcademicYearModal key={modal.record?.id || "new"} record={modal.record} years={academicYears} busy={busy} onClose={() => setModal(null)} onSave={(values, activate) => modal.record ? updateAcademicYear(modal.record, values) : addAcademicYear(values, activate)} />}
     {modal?.type === "attendance" && <AttendanceModal record={modal.record} students={displayData.siswa} busy={busy} onClose={() => setModal(null)} onSave={(values) => saveRecord("absensi", modal.record?.id, values)} />}
@@ -1569,7 +1576,7 @@ function Dashboard({ data, subjects, year, classCount, student, teacherName, set
     plugins: {
       legend: { display: false },
       datalabels: { display: false },
-      tooltip: { callbacks: { label: (context) => `${context.label}: ${formatScore(context.raw)}` } },
+      tooltip: { enabled: false },
     },
   };
   const barOptions = {
@@ -1741,7 +1748,7 @@ function StudentsPage({ students, photos, busy, onImport, onAcademicYears, onCla
   </>;
 }
 
-function ClassesModal({ classes, busy, onClose, onSave }) {
+function ClassesModal({ classes, gradeLevels, busy, onClose, onSave }) {
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({ nama: "", tingkat: "", waliKelas: "" });
   const save = async (event) => {
@@ -1756,7 +1763,7 @@ function ClassesModal({ classes, busy, onClose, onSave }) {
     <div className="modal-body">
       {adding ? <form className="form-grid" onSubmit={save}>
         <Field label="Nama kelas" required><input className="field" value={form.nama} onChange={(event) => setForm((current) => ({ ...current, nama: event.target.value }))} placeholder="Contoh: VI A" required /></Field>
-        <Field label="Tingkat kelas" required><CustomSelect className="field" value={form.tingkat} onChange={(event) => setForm((current) => ({ ...current, tingkat: event.target.value }))} required ariaLabel="Tingkat kelas" placeholder="Pilih tingkat" options={[{ value: "", label: "Pilih tingkat", disabled: true }, "I", "II", "III", "IV", "V", "VI"]} /></Field>
+        <Field label="Tingkat kelas" required><CustomSelect className="field" value={form.tingkat} onChange={(event) => setForm((current) => ({ ...current, tingkat: event.target.value }))} required ariaLabel="Tingkat kelas" placeholder="Pilih tingkat" options={[{ value: "", label: "Pilih tingkat", disabled: true }, ...gradeLevels]} /></Field>
         <Field label="Wali kelas" required><input className="field" value={form.waliKelas} onChange={(event) => setForm((current) => ({ ...current, waliKelas: event.target.value }))} required /></Field>
         <footer className="modal-foot span-two"><button type="button" className="button button-quiet" onClick={() => setAdding(false)}>Kembali</button><button className="button button-primary" disabled={busy}>{busy ? "Menyimpan..." : "Simpan Kelas"}</button></footer>
       </form> : <div className="table-scroll"><table className="data-table full-table"><thead><tr><th>Nama Kelas</th><th>Tingkat</th><th>Wali Kelas</th></tr></thead><tbody>{sortedClasses.map((item) => <tr key={item.id}><td><b>{item.nama}</b></td><td>{item.tingkat}</td><td>{item.waliKelas}</td></tr>)}</tbody></table>{!sortedClasses.length && <EmptyState text="Belum ada data kelas." />}</div>}
@@ -2000,6 +2007,7 @@ function SchoolIdentityForm({ identity, busy, isAdmin, onSave }) {
     <div className="settings-section-heading"><div className="settings-section-icon"><Building2 size={18} /></div><div><h3>Identitas Sekolah</h3><p>Informasi ini digunakan pada navigasi dan identitas aplikasi.</p></div></div>
     <div className="form-grid settings-form-grid">
       <Field label="Nama sekolah" required><input className="field" value={form.namaSekolah} onChange={change("namaSekolah")} maxLength={120} required disabled={!isAdmin || busy} /></Field>
+      <Field label="Jenjang pendidikan" required><CustomSelect className="field" value={form.jenjangPendidikan} onChange={change("jenjangPendidikan")} required ariaLabel="Jenjang pendidikan sekolah" options={SCHOOL_EDUCATION_LEVELS.map(({ value, label }) => ({ value, label }))} disabled={!isAdmin || busy} /><small className="field-help">Pilihan jenjang menentukan tingkat kelas yang tersedia.</small></Field>
       <Field label="NPSN"><input className="field" value={form.npsn} onChange={change("npsn")} maxLength={30} disabled={!isAdmin || busy} /></Field>
       <Field label="Alamat"><textarea className="field settings-address" value={form.alamat} onChange={change("alamat")} maxLength={500} disabled={!isAdmin || busy} /></Field>
       <Field label="Nama kepala sekolah"><input className="field" value={form.namaKepalaSekolah} onChange={change("namaKepalaSekolah")} maxLength={120} disabled={!isAdmin || busy} /></Field>

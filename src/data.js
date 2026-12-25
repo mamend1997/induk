@@ -2,6 +2,21 @@ export const COMPLETE_STUDENT_FIELDS = [
   "nis", "nama", "kelas", "jenis_kelamin", "tempat_lahir", "tanggal_lahir", "nama_wali", "no_hp_wali",
 ];
 
+export const SCHOOL_EDUCATION_LEVELS = [
+  { value: "SMK", label: "Sekolah Menengah Kejuruan (SMK)", grades: ["X", "XI", "XII"] },
+  { value: "SMA", label: "Sekolah Menengah Atas (SMA)", grades: ["X", "XI", "XII"] },
+  { value: "MA", label: "Madrasah Aliyah (MA)", grades: ["X", "XI", "XII"] },
+  { value: "SMP", label: "Sekolah Menengah Pertama (SMP)", grades: ["VII", "VIII", "IX"] },
+  { value: "MTs", label: "Madrasah Tsanawiyah (MTs)", grades: ["VII", "VIII", "IX"] },
+  { value: "SD", label: "Sekolah Dasar (SD)", grades: ["I", "II", "III", "IV", "V", "VI"] },
+  { value: "MI", label: "Madrasah Ibtidaiyah (MI)", grades: ["I", "II", "III", "IV", "V", "VI"] },
+  { value: "PAUD", label: "PAUD / TK / RA", grades: ["Kelompok A", "Kelompok B"] },
+];
+
+export function getClassGradeLevels(educationLevel) {
+  return SCHOOL_EDUCATION_LEVELS.find((item) => item.value === educationLevel)?.grades || [];
+}
+
 export function isOperationalDataEmpty(data) {
   const collections = Object.values(data);
   return collections.length > 0 && collections.every((records) => Array.isArray(records) && records.length === 0);
