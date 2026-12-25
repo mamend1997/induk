@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   academicYearForDate, aggregateGradesByStudentSubject, attendanceSemesterForDate, average, buildEnrollmentBackfill, buildStudentReports, compareClassThenName, createStudentResolver, filterAttendanceByYear, filterByYear, formatDateId, getCalendarDays, getClassesForYear, getNextClassName, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput,
   getActiveTeacherNames, getAvailableYears, getClassGradeLevels, getStudentPhotoRecords, getStudentRecordsToRename, isStudentInFinalGrade, planStudentRollover, recordBelongsToStudent, resolveStudentForRecord, semesterDraftScore, semesterPrimaryRecord,
-  semesterSubjectAverage, sanitizeNumericInput, reconcileImportedStudentClasses, getStudentGradeHistory,
+  semesterSubjectAverage, sanitizeNumericInput, reconcileImportedStudentClasses, getStudentGradeHistory, excludeTransferredExitedAndAlumniPhotos,
 } from "./data.js";
 
 test("reconciles imported class names and reports unregistered classes", () => {
@@ -144,6 +144,27 @@ test("resolves saved photos for students and alumni by source student ID", () =>
       .map(({ id }) => id),
     ["current", "legacy"],
   );
+});
+
+test("hides semester photos of transferred, exited, and alumni records", () => {
+  const students = [
+    { id: "active", nama: "Aktif", statusSiswa: "Aktif" },
+    { id: "moved", nama: "Pindah", statusSiswa: "Pindah" },
+    { id: "exited", nama: "Keluar", statusSiswa: "Keluar" },
+  ];
+  const alumni = [{ id: "alumni-1", sourceStudentId: "old-student", nama: "Alumni" }];
+  const photos = [
+    { id: "active-photo", studentId: "active" },
+    { id: "moved-photo", studentId: "moved" },
+    { id: "exited-photo", siswa: "Keluar" },
+    { id: "alumni-linked-photo", studentId: "old-student" },
+    { id: "alumni-legacy-photo", siswa: "Alumni" },
+    { id: "unlinked-photo", siswa: "Siswa lama" },
+  ];
+
+  assert.deepEqual(excludeTransferredExitedAndAlumniPhotos(photos, students, alumni).map(({ id }) => id), [
+    "active-photo", "unlinked-photo",
+  ]);
 });
 
 test("does not resolve alumni photos through an ambiguous NIS", () => {

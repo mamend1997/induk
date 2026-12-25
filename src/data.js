@@ -428,6 +428,21 @@ export function getStudentPhotoRecords(record, photos, students) {
       && resolveStudentForRecord(photo, students)?.id === linkedStudent.id));
 }
 
+export function excludeTransferredExitedAndAlumniPhotos(photos, students, alumni = []) {
+  const alumniStudentIds = new Set(alumni.flatMap((record) => [record.id, record.sourceStudentId].filter(Boolean)));
+  return photos.filter((photo) => {
+    const student = resolveStudentForRecord(photo, students);
+    if (student && ["Pindah", "Keluar"].includes(student.statusSiswa)) return false;
+    if (photo.studentId && alumniStudentIds.has(photo.studentId)) return false;
+    if (!photo.studentId && photo.siswa) {
+      const alumniNameMatches = alumni.filter((record) => record.nama === photo.siswa);
+      const currentNameMatches = students.filter((record) => record.nama === photo.siswa);
+      if (alumniNameMatches.length === 1 && !currentNameMatches.length) return false;
+    }
+    return true;
+  });
+}
+
 export function getStudentRecordsToRename(records, student, students, nextName) {
   if (!student || nextName === student.nama) return [];
   const legacyNameIsUnique = students.filter((item) => item.nama === student.nama).length === 1;

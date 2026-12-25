@@ -30,7 +30,7 @@ import {
   academicYearForDate, aggregateGradesByStudentSubject, attendanceSemesterForDate, average, buildEnrollmentBackfill, buildStudentReports, compareClassThenName, createStudentResolver, filterAttendanceByYear, filterByYear, getCalendarDays,
   getClassesForYear, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isStudentInFinalGrade, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput, planStudentRollover, reconcileImportedStudentClasses, sanitizeNumericInput,
   getActiveTeacherNames, getAvailableYears, getClassGradeLevels, getStudentPhotoRecords, getStudentRecordsToRename, recordBelongsToStudent, resolveStudentForRecord, formatDateId, SCHOOL_EDUCATION_LEVELS, semesterDraftScore,
-  semesterPrimaryRecord, semesterSubjectAverage, getStudentGradeHistory,
+  semesterPrimaryRecord, semesterSubjectAverage, getStudentGradeHistory, excludeTransferredExitedAndAlumniPhotos,
 } from "./data";
 import "./styles.css";
 
@@ -2330,9 +2330,10 @@ function App() {
   const openSemesterEditor = (semester, rows = []) => { if (!preventDemoMutation()) setModal({ type: "semester", semester, rows, student: activeStudent }); };
   const openSemesterView = (semester, rows) => setModal({ type: "semester-view", semester, rows, student: activeStudent });
   const openSemesterDelete = (semester, rows) => { if (!preventDemoMutation()) setModal({ type: "confirm-semester", semester, rows }); };
-  const openPhoto = (semester) => {
+  const openPhoto = (semester, studentId = activeStudent?.id) => {
     if (preventDemoMutation()) return;
-    if (activeStudent) setModal({ type: "student", record: activeStudent, focusPhoto: semester });
+    const targetStudent = displayData.siswa.find((item) => item.id === studentId) || activeStudent;
+    if (targetStudent) setModal({ type: "student", record: targetStudent, focusPhoto: semester });
     else {
       setTab("siswa");
       toastMessage("Pilih atau tambahkan siswa untuk mengunggah foto semester.");
@@ -2383,7 +2384,7 @@ function App() {
       {tab === "absensi" && <AttendancePage students={displayData.siswa} records={displayData.absensi} year={year} academicYears={academicYears} canAdd={year === activeYear} busy={busy} onAdd={() => openAttendance()} onPreview={previewAttendance} onEdit={openAttendance} onDelete={(record) => openDelete("absensi", record, `absensi ${record.siswa || "siswa"} tanggal ${record.tanggal || "—"}`)} onDeleteMany={(ids) => removeRecords("absensi", ids, "catatan absensi")} isAdmin={isAdmin} />}
       {tab === "buku" && <BookPage students={activeStudents} selected={activeStudent} setSelectedId={setSelectedId} grades={yearGrades} photos={yearPhotos} year={year} schoolIdentity={schoolIdentity} onEdit={openStudent} />}
       {tab === "nilai" && <GradesPage students={displayData.siswa} grades={yearGrades} year={year} busy={busy} onAdd={() => openGrade()} onSubjects={openSubjects} onPreview={previewGrade} onEdit={openGrade} onDelete={(record) => openDelete("nilai", record, `${record.mata_pelajaran} · ${resolveStudentForRecord(record, displayData.siswa)?.nama || record.siswa || "siswa"}`)} onDeleteMany={removeGrades} isAdmin={isAdmin} />}
-      {tab === "foto" && <PhotosPage students={displayData.siswa} photos={yearPhotos} year={year} onManageStudents={() => setTab("siswa")} onDelete={(record) => openDelete("foto", record, `foto ${resolveStudentForRecord(record, displayData.siswa)?.nama || record.siswa || "siswa"}`)} isAdmin={isAdmin} />}
+      {tab === "foto" && <PhotosPage students={displayData.siswa} alumni={displayData.alumni} photos={yearPhotos} year={year} onManageStudents={() => setTab("siswa")} onDelete={(record) => openDelete("foto", record, `foto ${resolveStudentForRecord(record, displayData.siswa)?.nama || record.siswa || "siswa"}`)} isAdmin={isAdmin} />}
       {tab === "laporan" && <ReportsPage students={reportStudents} subjects={yearSubjectNames} grades={yearGrades} year={year} isAdmin={isAdmin} busy={busy} onBackfillEnrollments={backfillEnrollments} onExport={async () => {
         const rows = [["No", "NIS", "Nama Siswa", "Kelas", "Cakupan Ujian", "Jumlah Mapel Dinilai", "Rata-rata Ujian Semester"]];
         buildStudentReports(reportStudents, yearGrades, yearSubjectNames).forEach((student, index) => rows.push([
@@ -2441,6 +2442,22 @@ function App() {
 
 function Dashboard({ data, subjects, year, classCount, student, teacherName, schoolIdentity, setSelectedId, onStudent, onGrade, onPhoto, onTab, isAdmin }) {
   const [activeDonutIndex, setActiveDonutIndex] = useState(-1);
+  const [profileSlideIndex, setProfileSlideIndex] = useState(() => {
+    const selectedIndex = data.siswa.findIndex((item) => item.id === student?.id);
+    return selectedIndex >= 0 ? selectedIndex : 0;
+  });
+  const [photoSlideIndex, setPhotoSlideIndex] = useState(0);
+  useEffect(() => {
+    const selectedIndex = data.siswa.findIndex((item) => item.id === student?.id);
+    if (selectedIndex >= 0) setProfileSlideIndex(selectedIndex);
+  }, [student?.id]);
+  useEffect(() => {
+    if (data.siswa.length < 2) return undefined;
+    const timer = window.setInterval(() => {
+      setProfileSlideIndex((index) => (index + 1) % data.siswa.length);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [data.siswa.length]);
   const grades = filterByYear(data.nilai, year);
   const subjectNames = [...new Set([
     ...subjects.map((subject) => subject.nama),
@@ -2449,17 +2466,28 @@ function Dashboard({ data, subjects, year, classCount, student, teacherName, sch
   const subjectColor = (name) => COLORS[Math.max(0, subjectNames.indexOf(name)) % COLORS.length];
   const photos = filterByYear(data.foto, year);
   const resolveStudent = createStudentResolver(data.siswa);
+  const profileStudent = data.siswa[profileSlideIndex % Math.max(data.siswa.length, 1)] || student || null;
+  const slideshowPhotos = photos.filter((photo) => resolveStudentForRecord(photo, data.siswa) && Boolean(photo.storagePath || photo.url));
+  const slideshowPhoto = slideshowPhotos[photoSlideIndex % Math.max(slideshowPhotos.length, 1)] || null;
+  const slideshowPhotoStudent = slideshowPhoto ? resolveStudentForRecord(slideshowPhoto, data.siswa) : null;
+  useEffect(() => {
+    if (slideshowPhotos.length < 2) return undefined;
+    const timer = window.setInterval(() => {
+      setPhotoSlideIndex((index) => (index + 1) % slideshowPhotos.length);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [slideshowPhotos.length]);
   const completeCount = data.siswa.filter(isStudentComplete).length;
   const fullData = data.siswa.length ? Math.round(completeCount / data.siswa.length * 100) : 0;
   const photoStudentCount = new Set(photos.map((item) => resolveStudentForRecord(item, data.siswa)?.id).filter(Boolean)).size;
   const photoRate = data.siswa.length ? Math.min(100, Math.round(photoStudentCount / data.siswa.length * 100)) : 0;
-  const selectedGrades = grades.filter((item) => resolveStudent(item)?.id === student?.id);
+  const selectedGrades = grades.filter((item) => resolveStudent(item)?.id === profileStudent?.id);
   const subjectAverages = subjectNames.map((subject) => {
     const scores = selectedGrades.filter((item) => item.mata_pelajaran === subject).map((item) => item.nilai);
     return { subject, scores, value: average(scores) };
   }).filter((item) => item.scores.length > 0);
   const overall = average(subjectAverages.map((item) => item.value));
-  const studentPhotos = photos.filter((item) => recordBelongsToStudent(item, student, data.siswa));
+  const studentPhotos = photos.filter((item) => recordBelongsToStudent(item, profileStudent, data.siswa));
   const terms = ["Semester 1", "Semester 2"];
   const semesterData = terms.map((semester) => {
     const records = selectedGrades.filter((item) => item.semester?.startsWith(semester));
@@ -2558,8 +2586,8 @@ function Dashboard({ data, subjects, year, classCount, student, teacherName, sch
     </section>
     <section className="dashboard-middle">
       <article className="panel profile-panel">
-        <PanelHeading icon={UserRound} title="Profil Siswa" trailing={<button className="text-link" onClick={() => { if (student) setSelectedId(student.id); onTab("buku"); }}>Lihat Detail <ArrowRight size={13} /></button>} />
-        {student ? <div className="profile-summary"><PhotoImage photo={studentPhotos.find((photo) => photo.storagePath || isExternalPhotoUrl(photo.url)) || { url: student.fotoProfil }} className="student-portrait" alt={`Foto ${student.nama}`} fallback={<div className="student-portrait portrait-placeholder" aria-label="Foto siswa belum tersedia"><UserRound size={30} /></div>} /><div className="profile-info"><h3>{student.nama}</h3><Detail label="NIS" value={student.nis} /><Detail label="Kelas" value={student.kelas} /><Detail label="Jenis Kelamin" value={student.jenis_kelamin} /><Detail label="Tempat Lahir" value={student.tempat_lahir} /><Detail label="Tanggal Lahir" value={formatDateId(student.tanggal_lahir, { month: "long" })} /></div></div> : <EmptyState text="Tambahkan siswa untuk melihat profil." action="+ Tambah Siswa" onClick={onStudent} />}
+        <PanelHeading icon={UserRound} title="Profil Siswa" trailing={<button className="text-link" onClick={() => { if (profileStudent) setSelectedId(profileStudent.id); onTab("buku"); }}>Lihat Detail <ArrowRight size={13} /></button>} />
+        {profileStudent ? <div className="profile-summary dashboard-carousel-slide" key={profileStudent.id}><PhotoImage photo={studentPhotos.find((photo) => photo.storagePath || photo.url) || { url: profileStudent.fotoProfil }} className="student-portrait" alt={`Foto ${profileStudent.nama}`} fallback={<div className="student-portrait portrait-placeholder" aria-label="Foto siswa belum tersedia"><UserRound size={30} /></div>} /><div className="profile-info"><h3>{profileStudent.nama}</h3><Detail label="NIS" value={profileStudent.nis} /><Detail label="Kelas" value={profileStudent.kelas} /><Detail label="Jenis Kelamin" value={profileStudent.jenis_kelamin} /><Detail label="Tempat Lahir" value={profileStudent.tempat_lahir} /><Detail label="Tanggal Lahir" value={formatDateId(profileStudent.tanggal_lahir, { month: "long" })} /></div></div> : <EmptyState text="Tambahkan siswa untuk melihat profil." action="+ Tambah Siswa" onClick={onStudent} />}
       </article>
       <article className="panel grade-summary-panel">
         <PanelHeading icon={BarChart3} title="Rekap Nilai Rata-Rata" />
@@ -2570,11 +2598,15 @@ function Dashboard({ data, subjects, year, classCount, student, teacherName, sch
       </article>
       <article className="panel photo-panel">
         <PanelHeading icon={Album} title="Foto Semester" trailing={<button className="text-link compact-link" onClick={() => onTab("foto")}>Lihat Semua <ArrowRight size={12} /></button>} />
-        <div className="semester-photos">{terms.map((term) => {
+        {slideshowPhoto ? <div className="semester-photos photo-carousel"><div className="semester-photo has-photo dashboard-carousel-slide" key={slideshowPhoto.id}>
+          <div className="semester-label"><b>{displaySemester(slideshowPhoto.semester)}</b><span>{slideshowPhotoStudent?.nama || slideshowPhoto.siswa || "Siswa"}</span></div>
+          <PhotoImage photo={slideshowPhoto} alt={`${displaySemester(slideshowPhoto.semester)} ${slideshowPhotoStudent?.nama || "siswa"}`} />
+          <div className="semester-caption"><PhotoAnchor photo={slideshowPhoto}>Lihat Foto</PhotoAnchor><button onClick={() => onPhoto(displaySemester(slideshowPhoto.semester), slideshowPhotoStudent?.id)}>Kelola</button></div>
+        </div></div> : <div className="semester-photos">{terms.map((term) => {
           const item = studentPhotos.find((photo) => photo.semester?.startsWith(term));
           const hasPhoto = Boolean(item?.storagePath || isExternalPhotoUrl(item?.url));
-          return <div className={`semester-photo ${hasPhoto ? "has-photo" : ""}`} key={term}><div className="semester-label"><b>{term}</b></div>{hasPhoto ? <PhotoImage photo={item} alt={`${term} ${student?.nama || "siswa"}`} /> : <button className="photo-placeholder" onClick={() => onPhoto(term)}><Upload size={19} /><span>Unggah foto</span></button>}<div className="semester-caption">{hasPhoto ? <PhotoAnchor photo={item}>Lihat Foto</PhotoAnchor> : <button onClick={() => onPhoto(term)}>Lihat Foto</button>}{hasPhoto && <CheckCircle2 size={16} className="photo-check" />}</div></div>;
-        })}</div>
+          return <div className={`semester-photo ${hasPhoto ? "has-photo" : ""}`} key={term}><div className="semester-label"><b>{term}</b></div>{hasPhoto ? <PhotoImage photo={item} alt={`${term} ${profileStudent?.nama || "siswa"}`} /> : <button className="photo-placeholder" onClick={() => onPhoto(term, profileStudent?.id)}><Upload size={19} /><span>Unggah foto</span></button>}<div className="semester-caption">{hasPhoto ? <PhotoAnchor photo={item}>Lihat Foto</PhotoAnchor> : <button onClick={() => onPhoto(term, profileStudent?.id)}>Lihat Foto</button>}{hasPhoto && <CheckCircle2 size={16} className="photo-check" />}</div></div>;
+        })}</div>}
       </article>
     </section>
     <section className="dashboard-lower">
@@ -3326,19 +3358,20 @@ function GradesPage({ students, grades, year, busy, onAdd, onSubjects, onPreview
   </>;
 }
 
-function PhotosPage({ students, photos, year, onManageStudents, onDelete, isAdmin }) {
+function PhotosPage({ students, alumni, photos, year, onManageStudents, onDelete, isAdmin }) {
   const [query, setQuery] = useState("");
   const [classFilter, setClassFilter] = useState("Semua kelas");
   const [semesterFilter, setSemesterFilter] = useState("Semua semester");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [downloadOpen, setDownloadOpen] = useState(false);
+  const visiblePhotos = excludeTransferredExitedAndAlumniPhotos(photos, students, alumni);
   const getPhotoClass = (photo) => photo.kelas || resolveStudentForRecord(photo, students)?.kelas || "";
-  const classOptions = [...new Set(photos
+  const classOptions = [...new Set(visiblePhotos
     .map(getPhotoClass)
     .filter(Boolean))]
     .sort((left, right) => String(left).localeCompare(String(right), "id"));
   const activeFilters = Number(classFilter !== "Semua kelas") + Number(semesterFilter !== "Semua semester");
-  const filtered = photos.filter((item) => {
+  const filtered = visiblePhotos.filter((item) => {
     const owner = resolveStudentForRecord(item, students);
     return `${owner?.nama || item.siswa || "—"}`.toLowerCase().includes(query.toLowerCase())
       && (classFilter === "Semua kelas" || (item.kelas || owner?.kelas) === classFilter)
@@ -3359,7 +3392,7 @@ function PhotosPage({ students, photos, year, onManageStudents, onDelete, isAdmi
       </div>}
       {filtered.length ? <div className="photo-grid">{filtered.map((item) => <article className="photo-card" key={item.id}><PhotoAnchor photo={item} className="photo-card-image"><PhotoImage photo={item} alt={`Foto ${recordStudentName(item, students)}`} fallback={<Album size={27} />} /></PhotoAnchor><div className="photo-card-copy"><div><b>{recordStudentName(item, students)}</b><span>{displaySemester(item.semester)} · {item.tahunPelajaran || "—"}</span></div><div className="row-actions"><PhotoAnchor photo={item} className="row-icon" title="Lihat foto"><ArrowDownToLine size={15} /></PhotoAnchor>{isAdmin && <button className="row-icon danger-icon" onClick={() => onDelete(item)} title="Hapus"><Trash2 size={15} /></button>}</div></div></article>)}</div> : <EmptyState text="Belum ada foto untuk tahun pelajaran ini." action="+ Buka Data Siswa" onClick={onManageStudents} />}
     </div>
-    {downloadOpen && <PhotoZipDownloadModal photos={photos} students={students} year={year} onClose={() => setDownloadOpen(false)} />}
+    {downloadOpen && <PhotoZipDownloadModal photos={visiblePhotos} students={students} year={year} onClose={() => setDownloadOpen(false)} />}
   </>;
 }
 
