@@ -735,11 +735,11 @@ body { font-variant-numeric: tabular-nums; }
 .profile-menu button { width: 100%; display: flex; align-items: center; gap: 8px; padding: 9px; border: 0; border-radius: 6px; color: #53627a; background: #fff; font-size: max(var(--text-min), calc(10px * var(--text-scale))); text-align: left; }
 .profile-menu button:hover { color: #245aba; background: #f2f6fd; }
 .page-content { width: 100%; max-width: none; padding: 10px 16px 11px; }
-.welcome-banner { min-height: 94px; height: 94px; align-items: center; padding: 14px 17px; border: 1px solid #d5e7ee; border-radius: 14px; background: linear-gradient(105deg,#dff1f8 0%,#dceff5 48%,#d4f0e8 100%); }
+.welcome-banner { min-height: 94px; height: 94px; align-items: center; padding: 14px 17px; border: 1px solid #d5e7ee; border-radius: 14px; background: linear-gradient(105deg,rgba(223,241,248,.82) 0%,rgba(220,239,245,.78) 48%,rgba(212,240,232,.74) 100%); }
 .welcome-copy { z-index: 2; }
 .welcome-copy h2 { margin: 0 0 5px; color: #11254a; font: 800 22px/1.2 "DM Sans",sans-serif; font-size: max(var(--text-min), calc(22px * var(--text-scale))); letter-spacing: -.65px; }
 .welcome-copy p { margin: 0; color: #182b47; font-size: max(var(--text-min), calc(10px * var(--text-scale))); }
-.banner-scene { position: absolute; right: 0; bottom: 0; width: 58%; height: 100%; object-fit: cover; object-position: center 63%; mix-blend-mode: multiply; }
+.banner-scene { position: absolute; right: 0; bottom: 0; width: 58%; height: 100%; object-fit: cover; object-position: center 63%; opacity: .28; mix-blend-mode: multiply; }
 .demo-pill { display: inline-flex; align-items: center; gap: 4px; margin-top: 5px; color: #506784; font-size: max(var(--text-min), calc(7px * var(--text-scale))); font-weight: 700; }
 .kpi-grid { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 8px; margin: 8px 0; }
 .kpi-card { min-height: 74px; height: 74px; display: flex; align-items: center; gap: 10px; overflow: hidden; padding: 8px 11px; border-color: #e0e6f0; border-radius: 12px; box-shadow: 0 2px 8px rgba(26,52,94,.025); }
@@ -914,7 +914,7 @@ body { font-variant-numeric: tabular-nums; }
   .welcome-banner { min-height: 90px; height: 90px; padding: 12px; }
   .welcome-copy h2 { max-width: 240px; font-size: max(var(--text-min), calc(16px * var(--text-scale))); }
   .welcome-copy p { max-width: 220px; font-size: max(var(--text-min), calc(8px * var(--text-scale))); }
-  .banner-scene { width: 54%; opacity: .72; }
+  .banner-scene { width: 54%; opacity: .28; }
   .demo-pill { font-size: max(var(--text-min), calc(6px * var(--text-scale))); }
   .kpi-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 7px; margin: 7px 0; }
   .kpi-card { min-height: 66px; height: 66px; gap: 8px; padding: 7px; }
@@ -955,7 +955,7 @@ body { font-variant-numeric: tabular-nums; }
   .top-brand > div b { font-size: max(var(--text-min), calc(10px * var(--text-scale))); }
   .welcome-copy h2 { font-size: max(var(--text-min), calc(14px * var(--text-scale))); }
   .welcome-copy p { max-width: 175px; font-size: max(var(--text-min), calc(7px * var(--text-scale))); }
-  .banner-scene { width: 51%; opacity: .5; }
+  .banner-scene { width: 51%; opacity: .22; }
   .dashboard-middle { grid-template-columns: 1fr; }
   .dashboard-middle > .panel { min-height: 176px; }
   .profile-summary { justify-content: flex-start; }

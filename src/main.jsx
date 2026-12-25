@@ -2532,7 +2532,8 @@ function Dashboard({ data, subjects, year, classCount, student, teacherName, sch
   const fullData = data.siswa.length ? Math.round(completeCount / data.siswa.length * 100) : 0;
   const photoStudentCount = new Set(photos.map((item) => resolveStudentForRecord(item, data.siswa)?.id).filter(Boolean)).size;
   const photoRate = data.siswa.length ? Math.min(100, Math.round(photoStudentCount / data.siswa.length * 100)) : 0;
-  const selectedGrades = grades.filter((item) => resolveStudent(item)?.id === profileStudent?.id);
+  const gradeStudent = student || profileStudent;
+  const selectedGrades = grades.filter((item) => resolveStudent(item)?.id === gradeStudent?.id);
   const subjectAverages = subjectNames.map((subject) => {
     const scores = selectedGrades.filter((item) => item.mata_pelajaran === subject).map((item) => item.nilai);
     return { subject, scores, value: average(scores) };
@@ -2665,7 +2666,7 @@ function Dashboard({ data, subjects, year, classCount, student, teacherName, sch
     </section>
     <section className="dashboard-lower">
       <article className="panel semester-table-panel">
-        <PanelHeading icon={ClipboardList} title="Data Nilai per Semester" trailing={<button className="text-link" onClick={() => onTab("nilai")}>Kelola Nilai <ArrowRight size={13} /></button>} />
+        <PanelHeading icon={ClipboardList} title="Data Nilai per Semester" subtitle={gradeStudent ? `${gradeStudent.nama} · ${gradeStudent.kelas || "Kelas belum ditentukan"}` : undefined} trailing={<button className="text-link" onClick={() => onTab("nilai")}>Kelola Nilai <ArrowRight size={13} /></button>} />
         <div className="table-scroll"><table className="data-table semester-data-table"><thead><tr><th>Semester</th>{subjectNames.map((subject) => <th key={subject}>{subject}</th>)}<th>Rata-Rata</th></tr></thead><tbody>{semesterData.map((item) => <tr key={item.semester}><td className="term-cell">{item.semester}<small>({year})</small></td>{item.scores.map((score, index) => <td key={subjectNames[index]}>{score === undefined ? "—" : formatScore(score)}</td>)}<td><span className="score-pill">{item.average === undefined ? "—" : formatScore(item.average)}</span></td></tr>)}</tbody></table></div>
       </article>
       <article className="panel performance-panel">
