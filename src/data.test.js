@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  academicYearForDate, aggregateGradesByStudentSubject, attendanceSemesterForDate, average, buildEnrollmentBackfill, buildStudentReports, createStudentResolver, filterAttendanceByYear, filterByYear, formatDateId, getCalendarDays, getClassesForYear, getNextClassName, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput,
+  academicYearForDate, aggregateGradesByStudentSubject, attendanceSemesterForDate, average, buildEnrollmentBackfill, buildStudentReports, compareClassThenName, createStudentResolver, filterAttendanceByYear, filterByYear, formatDateId, getCalendarDays, getClassesForYear, getNextClassName, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput,
   getActiveTeacherNames, getAvailableYears, getClassGradeLevels, getStudentPhotoRecords, getStudentRecordsToRename, isStudentInFinalGrade, planStudentRollover, recordBelongsToStudent, resolveStudentForRecord, semesterDraftScore, semesterPrimaryRecord,
   semesterSubjectAverage, sanitizeNumericInput,
 } from "./data.js";
@@ -15,6 +15,26 @@ test("maps school education levels to valid class grade options", () => {
   assert.deepEqual(getClassGradeLevels("SMK"), ["X", "XI", "XII"]);
   assert.deepEqual(getClassGradeLevels("PAUD"), ["Kelompok A", "Kelompok B"]);
   assert.deepEqual(getClassGradeLevels("unknown"), []);
+});
+
+test("sorts records by natural class order followed by student name", () => {
+  const records = [
+    { id: "c", kelas: "Kelas 10", nama: "Andi" },
+    { id: "b", kelas: "Kelas 2", nama: "Zahra" },
+    { id: "a", kelas: "Kelas 2", nama: "Alya" },
+  ];
+
+  assert.deepEqual(records.sort(compareClassThenName).map((record) => record.id), ["a", "b", "c"]);
+});
+
+test("builds report rows in class and student-name order", () => {
+  const report = buildStudentReports([
+    { id: "s3", kelas: "Kelas 2", nama: "Zahra" },
+    { id: "s2", kelas: "Kelas 10", nama: "Andi" },
+    { id: "s1", kelas: "Kelas 2", nama: "Alya" },
+  ], [], []);
+
+  assert.deepEqual(report.map((student) => student.id), ["s1", "s3", "s2"]);
 });
 
 test("only allows graduation for a student whose class is the school's final grade", () => {

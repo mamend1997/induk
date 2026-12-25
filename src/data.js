@@ -21,6 +21,11 @@ export function getClassesForYear(classes, academicYear) {
   return classes.filter((item) => !item.tahunPelajaran || item.tahunPelajaran === academicYear);
 }
 
+export function compareClassThenName(left, right, getClass = (record) => record.kelas || record.kelasTerakhir || "", getName = (record) => record.nama || record.siswa || "") {
+  const classOrder = String(getClass(left) || "").localeCompare(String(getClass(right) || ""), "id", { numeric: true, sensitivity: "base" });
+  return classOrder || String(getName(left) || "").localeCompare(String(getName(right) || ""), "id", { numeric: true, sensitivity: "base" });
+}
+
 export function isStudentInFinalGrade(student, classes, gradeLevels) {
   if (!gradeLevels.length) return false;
   const className = String(student?.kelas || "").trim().toLocaleLowerCase();
@@ -288,7 +293,7 @@ export function buildStudentReports(students, grades, subjects) {
       jumlahNilaiDiharapkan: expectedScores,
       jumlahMapelDinilai: subjectsByStudent.get(student.id)?.size || 0,
     };
-  });
+  }).sort(compareClassThenName);
 }
 
 export function buildEnrollmentBackfill({ students, grades, photos, attendance, alumni, events = [], academicYears, currentYear }) {

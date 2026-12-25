@@ -27,7 +27,7 @@ import { parseAppRoute, routeForPage } from "./routes";
 import { getPortraitCropRect } from "./photo-crop";
 import { OPTIONAL_STUDENT_FIELD_GROUPS, STUDENT_TEMPLATE_FIELDS } from "./student-fields";
 import {
-  academicYearForDate, aggregateGradesByStudentSubject, attendanceSemesterForDate, average, buildEnrollmentBackfill, buildStudentReports, createStudentResolver, filterAttendanceByYear, filterByYear, getCalendarDays,
+  academicYearForDate, aggregateGradesByStudentSubject, attendanceSemesterForDate, average, buildEnrollmentBackfill, buildStudentReports, compareClassThenName, createStudentResolver, filterAttendanceByYear, filterByYear, getCalendarDays,
   getClassesForYear, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isStudentInFinalGrade, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput, planStudentRollover, sanitizeNumericInput,
   getActiveTeacherNames, getAvailableYears, getClassGradeLevels, getStudentPhotoRecords, getStudentRecordsToRename, recordBelongsToStudent, resolveStudentForRecord, formatDateId, SCHOOL_EDUCATION_LEVELS, semesterDraftScore,
   semesterPrimaryRecord, semesterSubjectAverage,
@@ -2617,7 +2617,8 @@ function StudentsPage({ students, transferRecords, exitedRecords, photos, busy, 
   const activeFilters = Number(classFilter !== "Semua kelas") + Number(genderFilter !== "Semua jenis kelamin");
   const filtered = students.filter((item) => `${item.nama} ${item.nis} ${item.kelas}`.toLowerCase().includes(search.toLowerCase())
     && (classFilter === "Semua kelas" || item.kelas === classFilter)
-    && (genderFilter === "Semua jenis kelamin" || item.jenis_kelamin === genderFilter));
+    && (genderFilter === "Semua jenis kelamin" || item.jenis_kelamin === genderFilter))
+    .sort(compareClassThenName);
   const photosByStudent = useMemo(() => {
     const resolveStudent = createStudentResolver(students);
     const byStudent = new Map();
@@ -2708,8 +2709,7 @@ function AlumniPage({ alumni, busy, isAdmin, onAdd, onEdit, onPreview, onReactiv
   const filtered = [...alumni]
     .filter((record) => `${record.nama || ""} ${record.nis || ""} ${record.kelasTerakhir || ""}`.toLocaleLowerCase().includes(search.toLocaleLowerCase())
       && (yearFilter === "Semua tahun" || record.tahunLulus === yearFilter))
-    .sort((left, right) => String(right.tahunLulus || "").localeCompare(String(left.tahunLulus || ""))
-      || String(left.nama || "").localeCompare(String(right.nama || ""), "id"));
+    .sort((left, right) => compareClassThenName(left, right, (record) => record.kelasTerakhir || record.kelas || ""));
   const allFilteredSelected = filtered.length > 0 && filtered.every((record) => selectedIds.has(record.id));
   const someFilteredSelected = filtered.some((record) => selectedIds.has(record.id));
   const toggleAllFiltered = (checked) => setSelectedIds((current) => {
@@ -2813,7 +2813,8 @@ function StudentExitModal({ student, busy, onClose, onSave }) {
 }
 
 function TransferArchiveModal({ records, busy, isAdmin, onReactivate, onDelete, onClose, onAdd }) {
-  const sorted = [...records].sort((left, right) => String(right.pindahTanggal || "").localeCompare(String(left.pindahTanggal || "")));
+  const sorted = [...records].sort((left, right) => compareClassThenName(left, right)
+    || String(right.pindahTanggal || "").localeCompare(String(left.pindahTanggal || "")));
   return <Modal title="Arsip siswa pindah" onClose={onClose} wide>
     <div className="modal-body"><div className="table-scroll"><table className="data-table full-table"><thead><tr><th>NIS</th><th>Nama</th><th>Kelas terakhir</th><th>Tanggal pindah</th><th>Sekolah tujuan</th><th>Alasan</th><th>Aksi</th></tr></thead><tbody>{sorted.map((record) => <tr key={record.id}>
       <td>{record.nis || "—"}</td><td><b>{record.nama || "—"}</b></td><td>{record.kelas || "—"}</td><td>{record.pindahTanggal ? formatDateId(record.pindahTanggal) : "—"}</td><td>{record.sekolahTujuan || "—"}</td><td>{record.alasanPindah || "—"}</td><td><div className="row-actions"><button className="row-icon" title="Aktifkan kembali siswa" aria-label={`Aktifkan kembali ${record.nama}`} disabled={busy} onClick={() => onReactivate(record)}><RotateCcw size={15} /></button>{isAdmin && <button className="row-icon danger-icon" title="Pindahkan siswa ke kotak sampah" aria-label={`Hapus arsip ${record.nama}`} disabled={busy} onClick={() => onDelete(record)}><Trash2 size={15} /></button>}</div></td>
@@ -2823,7 +2824,8 @@ function TransferArchiveModal({ records, busy, isAdmin, onReactivate, onDelete, 
 }
 
 function ExitArchiveModal({ records, busy, isAdmin, onReactivate, onDelete, onClose, onAdd }) {
-  const sorted = [...records].sort((left, right) => String(right.keluarTanggal || "").localeCompare(String(left.keluarTanggal || "")));
+  const sorted = [...records].sort((left, right) => compareClassThenName(left, right)
+    || String(right.keluarTanggal || "").localeCompare(String(left.keluarTanggal || "")));
   return <Modal title="Arsip siswa keluar" onClose={onClose} wide>
     <div className="modal-body"><div className="table-scroll"><table className="data-table full-table"><thead><tr><th>NIS</th><th>Nama</th><th>Kelas terakhir</th><th>Tanggal keluar</th><th>Alasan keluar</th><th>Aksi</th></tr></thead><tbody>{sorted.map((record) => <tr key={record.id}>
       <td>{record.nis || "—"}</td><td><b>{record.nama || "—"}</b></td><td>{record.kelas || "—"}</td><td>{record.keluarTanggal ? formatDateId(record.keluarTanggal) : "—"}</td><td>{record.alasanKeluar || "—"}</td><td><div className="row-actions"><button className="row-icon" title="Aktifkan kembali siswa" aria-label={`Aktifkan kembali ${record.nama}`} disabled={busy} onClick={() => onReactivate(record)}><RotateCcw size={15} /></button>{isAdmin && <button className="row-icon danger-icon" title="Pindahkan siswa ke kotak sampah" aria-label={`Hapus arsip ${record.nama}`} disabled={busy} onClick={() => onDelete(record)}><Trash2 size={15} /></button>}</div></td>
@@ -2834,7 +2836,8 @@ function ExitArchiveModal({ records, busy, isAdmin, onReactivate, onDelete, onCl
 
 function TransferStudentSelectModal({ title, students, busy, onClose, onSelect }) {
   const [studentId, setStudentId] = useState("");
-  const studentOptions = students.map((student) => ({ value: student.id, label: `${student.nama} · ${student.nis || "Tanpa NIS"}` }));
+  const studentOptions = [...students].sort(compareClassThenName)
+    .map((student) => ({ value: student.id, label: `${student.nama} · ${student.nis || "Tanpa NIS"}` }));
   const selectStudent = () => {
     const student = students.find((item) => item.id === studentId);
     if (student) onSelect(student);
@@ -3069,7 +3072,8 @@ function AttendancePage({ students, records, year, academicYears, canAdd, busy, 
       && (classFilter === "Semua kelas" || classNameForRecord(item) === classFilter)
       && (semesterFilter === "Semua semester" || semesterForRecord(item) === semesterFilter)
       && (statusFilter === "Semua status" || item.status === statusFilter))
-      .sort((left, right) => String(right.tanggal || "").localeCompare(String(left.tanggal || "")));
+      .sort((left, right) => compareClassThenName(left, right, classNameForRecord, (record) => recordStudentName(record, students))
+        || String(right.tanggal || "").localeCompare(String(left.tanggal || "")));
     const allFilteredSelected = filtered.length > 0 && filtered.every((item) => selectedIds.has(item.id));
     const someFilteredSelected = filtered.some((item) => selectedIds.has(item.id));
     const toggleAllFiltered = (checked) => setSelectedIds((current) => {
@@ -3142,7 +3146,8 @@ function AttendancePrintDocument({ records, students, year, filters }) {
 function BookPage({ students, selected, setSelectedId, grades, photos, year, schoolIdentity, onEdit }) {
   const [query, setQuery] = useState("");
   const [selectedDetail, setSelectedDetail] = useState(selected?.id || "");
-  const list = students.filter((item) => `${item.nama} ${item.nis}`.toLowerCase().includes(query.toLowerCase()));
+  const list = students.filter((item) => `${item.nama} ${item.nis}`.toLowerCase().includes(query.toLowerCase()))
+    .sort(compareClassThenName);
   const record = students.find((item) => item.id === selectedDetail) || selected;
   useEffect(() => { if (!selectedDetail && selected) setSelectedDetail(selected.id); }, [selected, selectedDetail]);
   const recordGrades = grades.filter((item) => recordBelongsToStudent(item, record, students));
@@ -3231,7 +3236,13 @@ function GradesPage({ students, grades, year, busy, onAdd, onSubjects, onPreview
       .toLowerCase().includes(search.toLowerCase())
       && (classFilter === "Semua kelas" || className === classFilter)
       && (semester === "Semua semester" || item.semester?.startsWith(semester));
-  });
+  }).sort((left, right) => compareClassThenName(
+    left,
+    right,
+    (record) => record.kelas || resolveStudent(record)?.kelas || "",
+    (record) => resolveStudent(record)?.nama || record.siswa || "",
+  ) || String(left.semester || "").localeCompare(String(right.semester || ""), "id")
+    || String(left.mata_pelajaran || "").localeCompare(String(right.mata_pelajaran || ""), "id"));
   const allFilteredSelected = filtered.length > 0 && filtered.every((item) => selectedIds.has(item.id));
   const someFilteredSelected = filtered.some((item) => selectedIds.has(item.id));
   const toggleAllFiltered = (checked) => setSelectedIds((current) => {
@@ -3285,7 +3296,13 @@ function PhotosPage({ students, photos, year, onManageStudents, onDelete, isAdmi
     return `${owner?.nama || item.siswa || "—"}`.toLowerCase().includes(query.toLowerCase())
       && (classFilter === "Semua kelas" || (item.kelas || owner?.kelas) === classFilter)
       && (semesterFilter === "Semua semester" || item.semester?.startsWith(semesterFilter));
-  });
+  }).sort((left, right) => compareClassThenName(
+    left,
+    right,
+    getPhotoClass,
+    (photo) => recordStudentName(photo, students),
+  ) || String(right.tahunPelajaran || "").localeCompare(String(left.tahunPelajaran || ""))
+    || String(right.semester || "").localeCompare(String(left.semester || "")));
   return <><PageTitle eyebrow="DOKUMENTASI SISWA" title="Foto Semester" description="Simpan foto perkembangan siswa per semester dalam arsip digital." action={<div className="page-actions"><button type="button" className="button button-quiet" onClick={() => setDownloadOpen(true)}><ArrowDownToLine size={16} /> Unduh Foto ZIP</button><button type="button" className="button button-primary" onClick={onManageStudents}><Users size={16} /> Buka Data Siswa</button></div>} />
     <div className="panel page-panel"><div className="toolbar student-toolbar"><div className="search-field"><Search size={16} /><input placeholder="Cari nama siswa..." value={query} onChange={(event) => setQuery(event.target.value)} /></div><button type="button" className={`button ${activeFilters ? "button-primary" : "button-quiet"} student-filter-toggle`} aria-expanded={filtersOpen} aria-controls="photo-filter-fields" onClick={() => setFiltersOpen((open) => !open)}><Filter size={15} /> Filter{activeFilters > 0 && <span className="filter-count">{activeFilters}</span>}</button><span className="result-count">{filtered.length} foto</span></div>
       {filtersOpen && <div id="photo-filter-fields" className="student-filter-fields">
@@ -3310,7 +3327,8 @@ function PhotoZipDownloadModal({ photos, students, year, onClose }) {
     .sort((left, right) => String(left).localeCompare(String(right), "id"));
   const matchingPhotos = photos.filter((photo) => getPhotoClass(photo) === className
     && Boolean(semester)
-    && photo.semester?.startsWith(semester));
+    && photo.semester?.startsWith(semester))
+    .sort((left, right) => compareClassThenName(left, right, getPhotoClass, (photo) => recordStudentName(photo, students)));
 
   const downloadArchive = async () => {
     if (!matchingPhotos.length) return;
