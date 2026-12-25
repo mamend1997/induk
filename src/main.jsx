@@ -1619,7 +1619,7 @@ function App() {
 
   const saveStudentPhoto = async (studentId, photo) => {
     const blob = await compressImage(photo.file);
-    if (blob.size >= 5 * 1024 * 1024) throw new Error("Hasil kompresi foto masih melebihi batas 5 MB.");
+    if (blob.size > 250 * 1024) throw new Error("Hasil kompresi foto melebihi batas maksimal 250 KB.");
     await uploadPhotoToR2(blob, { studentId, year, semester: photo.semester });
   };
 
@@ -3645,7 +3645,7 @@ function StudentModal({ record, classes, isAdmin, focusPhoto, busy, onClose, onS
       </Field>)}</div>
     </section>)}
     <section className="student-photo-section span-two" ref={photoSection}>
-      <div className="student-photo-heading"><h3>Foto Semester</h3></div>
+      <div className="student-photo-heading"><h3>Foto Semester</h3><small>Maksimal 250 KB per foto setelah kompresi.</small></div>
       <div className="student-photo-fields">
         {["Semester 1", "Semester 2"].map((semester) => <Field key={semester} label={`Unggah foto ${semester}`}><input ref={(element) => { photoFileInputs.current[semester] = element; }} className="field file-field" type="file" accept="image/*" onChange={handlePhotoFile(semester)} /></Field>)}
       </div>
@@ -3751,16 +3751,33 @@ function Field({ label, required, children }) {
 
 async function compressImage(file) {
   const image = await createImageBitmap(file);
-  const maxDimension = 1440;
-  const scale = Math.min(1, maxDimension / Math.max(image.width, image.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(image.width * scale);
-  canvas.height = Math.round(image.height * scale);
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("Peramban tidak dapat memproses foto.");
-  context.drawImage(image, 0, 0, canvas.width, canvas.height);
-  image.close();
-  return new Promise((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("Kompresi foto gagal.")), "image/jpeg", 0.8));
+  try {
+    const maxBytes = 250 * 1024;
+    const qualities = [0.82, 0.72, 0.62, 0.52, 0.42, 0.32];
+    let maxDimension = Math.min(1440, Math.max(image.width, image.height));
+    while (true) {
+      const scale = Math.min(1, maxDimension / Math.max(image.width, image.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(image.width * scale));
+      canvas.height = Math.max(1, Math.round(image.height * scale));
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("Peramban tidak dapat memproses foto.");
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      for (const quality of qualities) {
+        const blob = await new Promise((resolve, reject) => canvas.toBlob(
+          (result) => result ? resolve(result) : reject(new Error("Kompresi foto gagal.")),
+          "image/jpeg",
+          quality,
+        ));
+        if (blob.size <= maxBytes) return blob;
+      }
+      if (maxDimension <= 256) break;
+      maxDimension = Math.max(256, Math.floor(maxDimension * 0.82));
+    }
+    throw new Error("Foto tidak dapat dikompresi hingga maksimal 250 KB.");
+  } finally {
+    image.close();
+  }
 }
 
 createRoot(document.getElementById("root")).render(<App />);

@@ -4,7 +4,7 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { createFirebaseAdminServices, FieldValue } from "./firebase-admin-rest.mjs";
 import { FirebaseTokenVerificationError, verifyFirebaseIdToken } from "./firebase-token.mjs";
 
-const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+const MAX_PHOTO_BYTES = 250 * 1024;
 const SIGNED_URL_SECONDS = 3600;
 
 class RequestError extends Error {
@@ -174,7 +174,7 @@ async function handleFinishUpload(body, actor) {
   }
   if (!object.ContentLength || object.ContentLength > MAX_PHOTO_BYTES || object.ContentType !== "image/jpeg") {
     await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: objectKey }));
-    throw new RequestError(400, "Foto harus berupa JPEG dengan ukuran di bawah 5 MB setelah kompresi.");
+    throw new RequestError(400, "Foto harus berupa JPEG dengan ukuran maksimal 250 KB setelah kompresi.");
   }
 
   const photoId = createHash("sha256").update(objectKey).digest("hex");
