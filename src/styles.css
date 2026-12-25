@@ -416,6 +416,11 @@ a { color: inherit; }
 .settings-section-icon { width: 38px; height: 38px; display: grid; flex: 0 0 auto; place-items: center; border-radius: 10px; color: #3269d2; background: #edf3ff; }
 .settings-section-heading h3, .settings-panel-heading h3 { margin: 0; color: #293951; font: 800 14px "DM Sans",sans-serif; }
 .settings-section-heading p, .settings-panel-heading p { margin: 4px 0 0; color: #8b97a9; font-size: max(var(--text-min), calc(9px * var(--text-scale))); }
+.activity-log-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 7px; }
+.activity-log-note { margin: 0 0 10px; color: #7c899c; font-size: max(var(--text-min), calc(10px * var(--text-scale))); }
+.activity-log-status { margin: 0 0 10px; color: #28775e; font-weight: 600; }
+.activity-log-table-scroll { max-height: min(62vh, 620px); overflow: auto; }
+.activity-log-table-scroll .data-table { min-width: 720px; }
 .settings-form-grid { max-width: 860px; gap: 14px; }
 .settings-address { min-height: 83px; padding-top: 9px; resize: vertical; }
 .dashboard-welcome-settings { padding-top: 14px; border-top: 1px solid #edf0f5; }
@@ -1088,6 +1093,7 @@ small, .eyebrow, .field-help, .result-count, .topbar .year-picker > span { font-
 @media (max-width: 760px) {
   .top-brand > div b { font-size: 1.125rem; }
   .page-title-row h2, .welcome-copy h2 { font-size: 1.5rem; }
+  .activity-log-heading { align-items: flex-start; flex-direction: column; }
 }
 
 @media print {

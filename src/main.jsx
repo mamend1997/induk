@@ -69,7 +69,7 @@ const NAV_ITEMS = [
   ["alumni", "Data Alumni", GraduationCap],
   ["absensi", "Absensi", CalendarDays],
   ["buku", "Buku Induk", BookOpen],
-  ["nilai", "Nilai Semester", ClipboardList],
+  ["nilai", "Nilai Ujian", ClipboardList],
   ["foto", "Foto Semester", Album],
   ["laporan", "Laporan", BarChart3],
   ["pengaturan", "Pengaturan", Settings],
@@ -703,6 +703,18 @@ function App() {
     window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(""), 4000);
   };
+  const toastSuccess = (message, activity) => {
+    toastMessage(message);
+    if (!activity) return;
+    adminRequest("record-activity", activity).catch((error) => {
+      console.error("Activity log save failed", {
+        activityType: activity.activityType,
+        resourceType: activity.resourceType,
+        message: error?.message || String(error),
+      });
+      toastMessage(`${message} Log aktivitas gagal disimpan: ${getError(error)}`);
+    });
+  };
   const assertDataSynced = () => {
     if (Object.keys(dataErrors).length) throw new Error("Perubahan diblokir karena sebagian data Firestore belum tersinkron. Perbaiki koneksi lalu coba lagi.");
   };
@@ -982,7 +994,10 @@ function App() {
 
   const handleLogin = async (email, password) => {
     setLoginBusy(true); setLoginError("");
-    try { await signInWithEmailAndPassword(auth, email.trim(), password); }
+    try {
+      await signInWithEmailAndPassword(auth, email.trim(), password);
+      toastSuccess("Berhasil masuk.", { activityType: "login", resourceType: "account" });
+    }
     catch (error) { setLoginError(error.code === "auth/invalid-credential" ? "Email atau kata sandi tidak sesuai." : getError(error)); }
     finally { setLoginBusy(false); }
   };
@@ -1049,10 +1064,14 @@ function App() {
           await placementBatch.commit();
         }
       }
-      toastMessage(`${imported} siswa berhasil diimpor.`);
+      toastSuccess(`${imported} siswa berhasil diimpor.`, { activityType: "import", resourceType: "student", count: imported });
       return true;
     } catch (error) {
-      toastMessage(imported ? `${imported} siswa sudah tersimpan; impor berhenti: ${getError(error)}` : getError(error));
+      if (imported) {
+        toastSuccess(`${imported} siswa sudah tersimpan; impor berhenti: ${getError(error)}`, {
+          activityType: "import", resourceType: "student", count: imported,
+        });
+      } else toastMessage(getError(error));
       return imported > 0;
     } finally { setBusy(false); }
   };
@@ -1070,7 +1089,10 @@ function App() {
       setSubjects((previous) => [...previous.filter((item) => item.id !== subject.id), subject]
         .sort((left, right) => left.nama.localeCompare(right.nama, "id")));
       setSubjectLoadError("");
-      toastMessage(subjectId ? "Mata pelajaran berhasil diperbarui." : "Mata pelajaran berhasil ditambahkan.");
+      toastSuccess(subjectId ? "Mata pelajaran berhasil diperbarui." : "Mata pelajaran berhasil ditambahkan.", {
+        activityType: subjectId ? "update" : "create",
+        resourceType: "subject",
+      });
       return true;
     } catch (error) {
       toastMessage(getError(error));
@@ -1082,7 +1104,9 @@ function App() {
     try {
       await adminRequest("delete-subject", { subjectId });
       setSubjects((previous) => previous.filter((item) => item.id !== subjectId));
-      toastMessage("Mata pelajaran berhasil dihapus. Nilai lama tetap tersimpan sebagai riwayat.");
+      toastSuccess("Mata pelajaran berhasil dihapus. Nilai lama tetap tersimpan sebagai riwayat.", {
+        activityType: "delete", resourceType: "subject",
+      });
       return true;
     } catch (error) {
       toastMessage(getError(error));
@@ -1131,12 +1155,14 @@ function App() {
           await batch.commit();
           start += chunkSize;
         } while (start < studentsToRename.length);
-        toastMessage("Data kelas berhasil diperbarui.");
+        toastSuccess("Data kelas berhasil diperbarui.", {
+          activityType: "update", resourceType: "class", count: Math.max(studentsToRename.length, 1),
+        });
       } else {
         await addDoc(collection(db, "kelas"), {
           ...normalized, namaNormalisasi, tahunPelajaran: activeYear, createdAt: serverTimestamp(), createdBy: user.uid,
         });
-        toastMessage("Data kelas berhasil ditambahkan.");
+        toastSuccess("Data kelas berhasil ditambahkan.", { activityType: "create", resourceType: "class" });
       }
       return true;
     } catch (error) {
@@ -1160,7 +1186,7 @@ function App() {
       const batch = writeBatch(db);
       batch.delete(doc(db, "kelas", classRecord.id));
       await batch.commit();
-      toastMessage("Data kelas berhasil dihapus.");
+      toastSuccess("Data kelas berhasil dihapus.", { activityType: "delete", resourceType: "class" });
       return true;
     } catch (error) {
       toastMessage(getError(error));
@@ -1354,7 +1380,11 @@ function App() {
       if (nextActiveYear) {
         const result = await rolloverAcademicYear(tahun, options, { tanggalMulai, tanggalAkhir });
         setModal(null);
-        toastMessage(`${tahun} aktif. ${result.promoted} siswa naik kelas dan ${result.graduates} siswa masuk Data Alumni.`);
+        toastSuccess(`${tahun} aktif. ${result.promoted} siswa naik kelas dan ${result.graduates} siswa masuk Data Alumni.`, {
+          activityType: "rollover",
+          resourceType: "academic-year",
+          count: result.promoted + result.graduates,
+        });
       } else {
         const batch = writeBatch(db);
         batch.set(doc(db, "tahun_pelajaran", tahun.replace("/", "-")), {
@@ -1363,7 +1393,9 @@ function App() {
         });
         await batch.commit();
         setModal(null);
-        toastMessage(`${tahun} berhasil ditambahkan sebagai tahun arsip.`);
+        toastSuccess(`${tahun} berhasil ditambahkan sebagai tahun arsip.`, {
+          activityType: "create", resourceType: "academic-year",
+        });
       }
       return true;
     } catch (error) {
@@ -1391,7 +1423,7 @@ function App() {
         updatedBy: user.uid,
       });
       setModal(null);
-      toastMessage(`${record.tahun} berhasil diperbarui.`);
+      toastSuccess(`${record.tahun} berhasil diperbarui.`, { activityType: "update", resourceType: "academic-year" });
       return true;
     } catch (error) {
       toastMessage(getError(error));
@@ -1426,16 +1458,30 @@ function App() {
       await batch.commit();
       if (year === record.tahun) setYear(activeYear);
       setModal(null);
-      toastMessage(`Tahun pelajaran ${record.tahun} yang kosong berhasil dihapus.`);
+      toastSuccess(`Tahun pelajaran ${record.tahun} yang kosong berhasil dihapus.`, {
+        activityType: "delete", resourceType: "academic-year", count: yearClasses.length + 1,
+      });
     } catch (error) {
       toastMessage(getError(error));
     } finally { setBusy(false); }
   };
   const logout = async () => {
     setLogoutBusy(true);
+    let activityError = "";
+    try {
+      await adminRequest("record-activity", { activityType: "logout", resourceType: "account" });
+    } catch (error) {
+      activityError = getError(error);
+      console.error("Activity log save failed", {
+        activityType: "logout",
+        resourceType: "account",
+        message: error?.message || String(error),
+      });
+    }
     try {
       await signOut(auth);
       setLogoutConfirmOpen(false);
+      setLoginError(activityError ? `Keluar berhasil, tetapi log aktivitas gagal disimpan: ${activityError}` : "");
     } catch (error) {
       toastMessage(getError(error));
     } finally {
@@ -1476,7 +1522,7 @@ function App() {
       setSchoolIdentity({ ...DEFAULT_SCHOOL_IDENTITY, ...identity });
       cacheSchoolName(identity.namaSekolah);
       setSchoolIdentityLoadError("");
-      toastMessage("Identitas sekolah berhasil disimpan.");
+      toastSuccess("Identitas sekolah berhasil disimpan.", { activityType: "update", resourceType: "school-identity" });
       return true;
     } catch (error) {
       toastMessage(getError(error));
@@ -1485,11 +1531,20 @@ function App() {
   };
   const loadManagedUsers = useCallback(async () => (await adminRequest("list-users")).users, []);
   const loadTrashItems = async () => (await adminRequest("list-trash")).items;
+  const loadActivityLogs = useCallback(async () => (await adminRequest("list-activity-logs")).logs, []);
+  const clearActivityLogs = async () => adminRequest("clear-activity-logs");
   const runAdminMutation = async (action, values, successMessage) => {
     setBusy(true);
     try {
       await adminRequest(action, values);
-      toastMessage(successMessage);
+      const event = {
+        "create-user": { activityType: "create", resourceType: "account" },
+        "update-user": { activityType: "update", resourceType: "account" },
+        "delete-user": { activityType: "deactivate", resourceType: "account" },
+        "restore-trash": { activityType: "restore", resourceType: "trash" },
+        "permanently-delete-trash": { activityType: "permanent-delete", resourceType: "trash" },
+      }[action];
+      toastSuccess(successMessage, event);
       return true;
     } catch (error) {
       toastMessage(getError(error));
@@ -1501,7 +1556,7 @@ function App() {
     try {
       const result = await adminRequest("update-own-profile", values);
       setProfile((previous) => ({ ...previous, ...result.profile }));
-      toastMessage("Profil berhasil diperbarui.");
+      toastSuccess("Profil berhasil diperbarui.", { activityType: "update", resourceType: "profile" });
       return true;
     } catch (error) {
       toastMessage(getError(error));
@@ -1533,14 +1588,18 @@ function App() {
         failed += result.failures.length;
         firstFailure = firstFailure || result.failures[0]?.error || "";
       }
-      toastMessage(failed
+      const message = failed
         ? `${deleted} data dihapus permanen; ${failed} data gagal dihapus.${firstFailure ? ` ${firstFailure}` : ""}`
-        : `${deleted} data dihapus permanen.`);
+        : `${deleted} data dihapus permanen.`;
+      if (deleted) toastSuccess(message, { activityType: "permanent-delete", resourceType: "trash", count: deleted });
+      else toastMessage(message);
       return { deleted, failed };
     } catch (error) {
-      toastMessage(deleted
+      const message = deleted
         ? `${deleted} data sudah dihapus permanen; penghapusan berikutnya gagal: ${getError(error)}`
-        : getError(error));
+        : getError(error);
+      if (deleted) toastSuccess(message, { activityType: "permanent-delete", resourceType: "trash", count: deleted });
+      else toastMessage(message);
       return { deleted, failed: Math.max(failed, 1) };
     } finally { setBusy(false); }
   };
@@ -1648,6 +1707,7 @@ function App() {
     let photoIncluded = false;
     let photoCleanupPending = false;
     let photoLabels = [];
+    let activityEvent = null;
     try {
       assertDataSynced();
       if (name === "siswa") {
@@ -1704,6 +1764,7 @@ function App() {
           await batch.commit();
           studentId = studentRef.id;
         }
+        activityEvent = { activityType: id ? "update" : "create", resourceType: "student" };
         const uploadedPhotos = [];
         const replacedPhotoIds = new Set();
         for (const photo of photosToSave) {
@@ -1717,7 +1778,7 @@ function App() {
             const uploadedMessage = uploadedPhotos.length
               ? `Foto ${uploadedPhotos.join(" dan ")} berhasil diunggah, tetapi foto ${photo.semester} gagal: `
               : "Foto gagal diunggah: ";
-            toastMessage(`Data siswa tersimpan. ${uploadedMessage}${getError(error)}`);
+            toastSuccess(`Data siswa tersimpan. ${uploadedMessage}${getError(error)}`, activityEvent);
             return;
           }
         }
@@ -1757,6 +1818,7 @@ function App() {
         };
         if (id) await updateDoc(doc(db, name, id), payload);
         else await addDoc(collection(db, name), { ...payload, createdAt: serverTimestamp(), createdBy: user.uid });
+        activityEvent = { activityType: id ? "update" : "create", resourceType: "grade" };
       } else if (name === "absensi") {
         if (!isValidIsoDate(values.tanggal)) throw new Error("Tanggal absensi tidak valid.");
         const selectedYear = academicYears.find((item) => item.tahun === year);
@@ -1780,6 +1842,7 @@ function App() {
         };
         if (id) await updateDoc(doc(db, name, id), payload);
         else await addDoc(collection(db, name), { ...payload, createdAt: serverTimestamp(), createdBy: user.uid });
+        activityEvent = { activityType: id ? "update" : "create", resourceType: "attendance" };
       } else if (name === "alumni") {
         const normalizedValues = Object.fromEntries(Object.entries(values)
           .map(([key, value]) => [key, typeof value === "string" ? value.trim() : value]));
@@ -1812,18 +1875,21 @@ function App() {
         const payload = { ...alumniValues, sumber: existingAlumni?.sumber || "manual", updatedAt: serverTimestamp() };
         if (id) await updateDoc(doc(db, name, id), payload);
         else await addDoc(collection(db, name), { ...payload, createdAt: serverTimestamp(), createdBy: user.uid });
+        activityEvent = { activityType: id ? "update" : "create", resourceType: "alumni" };
       } else {
         const payload = { ...values, updatedAt: serverTimestamp() };
         if (id) await updateDoc(doc(db, name, id), payload);
         else await addDoc(collection(db, name), { ...payload, createdAt: serverTimestamp(), createdBy: user.uid });
+        const resourceType = { foto: "photo" }[name];
+        if (resourceType) activityEvent = { activityType: id ? "update" : "create", resourceType };
       }
       setModal(null);
       const successMessage = photoIncluded
         ? `Data siswa dan foto ${photoLabels.join(" dan ")} berhasil disimpan.`
         : id ? "Perubahan berhasil disimpan." : "Data berhasil ditambahkan.";
-      toastMessage(photoCleanupPending
+      toastSuccess(photoCleanupPending
         ? `${successMessage} Berkas foto lama masih perlu dibersihkan.`
-        : successMessage);
+        : successMessage, activityEvent);
     } catch (error) {
       const errorMessage = getError(error);
       const isPermissionError = String(error?.code || "").includes("permission-denied")
@@ -1843,7 +1909,10 @@ function App() {
       assertDataSynced();
       await adminRequest("trash-records", { collectionName: name, recordIds: [record.id] });
       setModal(null);
-      toastMessage("Data dipindahkan ke kotak sampah. Anda dapat memulihkannya dari Pengaturan.");
+      toastSuccess("Data dipindahkan ke kotak sampah. Anda dapat memulihkannya dari Pengaturan.", {
+        activityType: "move",
+        resourceType: { siswa: "student", alumni: "alumni", nilai: "grade", foto: "photo", absensi: "attendance" }[name] || "trash",
+      });
     } catch (error) { toastMessage(getError(error)); }
     finally { setBusy(false); }
   };
@@ -1853,7 +1922,8 @@ function App() {
     try {
       assertDataSynced();
       const { moved } = await adminRequest("trash-records", { collectionName: "siswa", recordIds: studentIds });
-      toastMessage(`${moved} siswa dipindahkan ke kotak sampah.`);
+      if (moved) toastSuccess(`${moved} siswa dipindahkan ke kotak sampah.`, { activityType: "move", resourceType: "student", count: moved });
+      else toastMessage("Tidak ada siswa yang dipindahkan ke kotak sampah.");
       return true;
     } catch (error) {
       toastMessage(getError(error));
@@ -1918,13 +1988,17 @@ function App() {
         await batch.commit();
         movedCount += chunk.length;
       }
-      toastMessage(`${movedCount} siswa berhasil dipindah ke ${targetClass}.`);
+      toastSuccess(`${movedCount} siswa berhasil dipindah ke ${targetClass}.`, {
+        activityType: "move-class", resourceType: "student", count: movedCount,
+      });
       return true;
     } catch (error) {
       const message = movedCount
         ? `${movedCount} siswa berhasil dipindah sebelum proses terhenti: ${getError(error)}`
         : getError(error);
-      toastMessage(message);
+      if (movedCount) {
+        toastSuccess(message, { activityType: "move-class", resourceType: "student", count: movedCount });
+      } else toastMessage(message);
       return false;
     } finally { setBusy(false); }
   };
@@ -1938,7 +2012,12 @@ function App() {
     try {
       assertDataSynced();
       const { moved } = await adminRequest("trash-records", { collectionName, recordIds });
-      toastMessage(`${moved} ${label} dipindahkan ke kotak sampah.`);
+      if (moved) toastSuccess(`${moved} ${label} dipindahkan ke kotak sampah.`, {
+        activityType: "move",
+        resourceType: { siswa: "student", alumni: "alumni", nilai: "grade", foto: "photo", absensi: "attendance" }[collectionName] || "trash",
+        count: moved,
+      });
+      else toastMessage(`Tidak ada ${label} yang dipindahkan ke kotak sampah.`);
       return true;
     } catch (error) {
       toastMessage(getError(error));
@@ -1955,7 +2034,8 @@ function App() {
     try {
       assertDataSynced();
       const { moved } = await adminRequest("trash-records", { collectionName: "nilai", recordIds: gradeIds });
-      toastMessage(`${moved} nilai dipindahkan ke kotak sampah.`);
+      if (moved) toastSuccess(`${moved} nilai dipindahkan ke kotak sampah.`, { activityType: "move", resourceType: "grade", count: moved });
+      else toastMessage("Tidak ada nilai yang dipindahkan ke kotak sampah.");
       return true;
     } catch (error) {
       toastMessage(getError(error));
@@ -1999,7 +2079,7 @@ function App() {
       await batch.commit();
       if (selectedId === student.id) setSelectedId(activeStudents.find((item) => item.id !== student.id)?.id || "");
       setModal(null);
-      toastMessage(`${student.nama} dipindahkan ke arsip siswa pindah.`);
+      toastSuccess(`${student.nama} dipindahkan ke arsip siswa pindah.`, { activityType: "transfer", resourceType: "student" });
       return true;
     } catch (error) {
       toastMessage(getError(error));
@@ -2042,7 +2122,7 @@ function App() {
       });
       await batch.commit();
       setModal(null);
-      toastMessage(`${student.nama} berhasil diaktifkan kembali.`);
+      toastSuccess(`${student.nama} berhasil diaktifkan kembali.`, { activityType: "reactivate", resourceType: "student" });
       return true;
     } catch (error) {
       toastMessage(getError(error));
@@ -2088,7 +2168,7 @@ function App() {
       await batch.commit();
       if (selectedId === student.id) setSelectedId(activeStudents.find((item) => item.id !== student.id)?.id || "");
       setModal(null);
-      toastMessage(`${student.nama} dipindahkan ke arsip siswa keluar.`);
+      toastSuccess(`${student.nama} dipindahkan ke arsip siswa keluar.`, { activityType: "exit", resourceType: "student" });
       return true;
     } catch (error) {
       toastMessage(getError(error));
@@ -2131,7 +2211,7 @@ function App() {
       });
       await batch.commit();
       setModal(null);
-      toastMessage(`${student.nama} berhasil diaktifkan kembali.`);
+      toastSuccess(`${student.nama} berhasil diaktifkan kembali.`, { activityType: "reactivate", resourceType: "student" });
       return true;
     } catch (error) {
       toastMessage(getError(error));
@@ -2197,7 +2277,7 @@ function App() {
       await batch.commit();
       if (selectedId === sourceStudentId) setSelectedId(activeStudents.find((item) => item.id !== sourceStudentId)?.id || "");
       setModal(null);
-      toastMessage(`${student.nama} berhasil ditambahkan ke Data Alumni.`);
+      toastSuccess(`${student.nama} berhasil ditambahkan ke Data Alumni.`, { activityType: "graduate", resourceType: "student" });
       return true;
     } catch (error) {
       toastMessage(getError(error));
@@ -2280,7 +2360,7 @@ function App() {
       });
       await batch.commit();
       setModal(null);
-      toastMessage(`${alumni.nama} berhasil dikembalikan ke Data Siswa.`);
+      toastSuccess(`${alumni.nama} berhasil dikembalikan ke Data Siswa.`, { activityType: "reactivate", resourceType: "student" });
       return true;
     } catch (error) {
       toastMessage(getError(error));
@@ -2349,7 +2429,7 @@ function App() {
       });
       await batch.commit();
       setModal(null);
-      toastMessage(`${semester} berhasil disimpan.`);
+      toastSuccess(`${semester} berhasil disimpan.`, { activityType: "update", resourceType: "grade", count: rows.length });
     } catch (error) { toastMessage(getGradeSaveError(error)); }
     finally { setBusy(false); }
   };
@@ -2364,7 +2444,8 @@ function App() {
         recordIds: rows.map((item) => item.id),
       });
       setModal(null);
-      toastMessage(`${moved} nilai dipindahkan ke kotak sampah.`);
+      if (moved) toastSuccess(`${moved} nilai dipindahkan ke kotak sampah.`, { activityType: "move", resourceType: "grade", count: moved });
+      else toastMessage("Tidak ada nilai yang dipindahkan ke kotak sampah.");
     } catch (error) { toastMessage(getError(error)); }
     finally { setBusy(false); }
   };
@@ -2445,7 +2526,7 @@ function App() {
       {loadError && <div className="inline-error">{loadError}<button onClick={() => setDataSyncAttempt((attempt) => attempt + 1)}>Coba lagi</button></div>}
       {schoolIdentityLoadError && <div className="inline-error">Identitas sekolah: {schoolIdentityLoadError}<button onClick={() => setSchoolIdentitySyncAttempt((attempt) => attempt + 1)}>Coba lagi</button></div>}
       {subjectLoadError && <div className="inline-error">Mata pelajaran: {subjectLoadError}<button onClick={() => setSubjectSyncAttempt((attempt) => attempt + 1)}>Coba lagi</button></div>}
-      {tab === "dashboard" && <Dashboard data={activeDisplayData} subjects={subjectRecords} yearStudents={yearStudents} academicYears={academicYears} year={year} classCount={classCount} student={activeStudent} teacherName={teacherName} schoolIdentity={schoolIdentity} setSelectedId={setSelectedId} onStudent={() => setTab("siswa")} onGrade={openGrade} onPhoto={openPhoto} onTab={setTab} onDelete={openDelete} isAdmin={isAdmin} />}
+      {tab === "dashboard" && <Dashboard data={activeDisplayData} subjects={subjectRecords} yearStudents={yearStudents} academicYears={academicYears} year={year} classCount={classCount} student={activeStudent} teacherName={teacherName} schoolIdentity={schoolIdentity} setSelectedId={setSelectedId} onStudent={() => setTab("siswa")} onGrade={() => openGrade()} onPhoto={openPhoto} onTab={setTab} onDelete={openDelete} isAdmin={isAdmin} />}
       {tab === "siswa" && <StudentsPage students={yearStudents} transferRecords={transferredStudents} exitedRecords={exitedStudents} photos={yearPhotos} classes={classes} year={year} canMoveClass={year === activeYear} busy={busy} onPreviewImport={previewStudentImport} onImport={importStudents} onAcademicYears={() => setTab("tahun")} onClasses={openClasses} onAdd={() => openStudent()} onPreview={previewStudent} onEdit={openStudent} onDelete={(record) => openDelete("siswa", record, record.nama)} onDeleteTransfer={(record) => openDelete("siswa", record, record.nama)} onReactivateTransfer={(record) => setModal({ type: "confirm-reactivate-transfer", record })} onDeleteMany={removeStudents} onMoveClass={moveStudentsToClass} onTransfer={(record) => setModal({ type: "transfer", record })} onExit={(record) => setModal({ type: "student-exit", record })} onReactivateExit={(record) => setModal({ type: "confirm-reactivate-exit", record })} onDeleteExit={(record) => openDelete("siswa", record, record.nama)} onGraduate={openGraduateStudent} isAdmin={isAdmin} />}
       {tab === "alumni" && <AlumniPage alumni={displayData.alumni} busy={busy} isAdmin={isAdmin} onAdd={() => setModal({ type: "alumni", record: null })} onEdit={(record) => setModal({ type: "alumni", record })} onPreview={previewAlumni} onReactivate={(record) => setModal({ type: "confirm-reactivate-alumni", record })} onDelete={(record) => openDelete("alumni", record, record.nama)} onDeleteMany={(ids) => removeRecords("alumni", ids, "alumni")} />}
       {tab === "tahun" && <AcademicYearsPage years={availableYears} registeredYears={academicYears} activeYear={activeYear} onAdd={openAcademicYear} onEdit={(record) => setModal({ type: "academic-year", record })} onDelete={(record) => setModal({ type: "delete-academic-year", record })} isAdmin={isAdmin} busy={busy} />}
@@ -2480,6 +2561,8 @@ function App() {
         onRestoreTrash={restoreTrashItem}
         onPermanentlyDeleteTrash={permanentlyDeleteTrashItem}
         onPermanentlyDeleteTrashItems={permanentlyDeleteTrashItems}
+        onLoadActivity={loadActivityLogs}
+        onClearActivity={clearActivityLogs}
       />}
     </div></div></main>
     <Toast message={toast} />
@@ -3631,7 +3714,7 @@ function GradesPage({ students, grades, year, busy, onAdd, onSubjects, onPreview
     }
   };
   return <>
-    <PageTitle eyebrow={`TAHUN PELAJARAN ${year}`} title="Nilai Semester" description="Input dan tinjau nilai mata pelajaran per siswa dan semester." action={<div className="page-actions"><button className="button button-quiet" onClick={onSubjects}><GraduationCap size={16} /> Mata Pelajaran</button><button className="button button-primary" onClick={onAdd}><Plus size={17} /> Input Nilai</button></div>} />
+    <PageTitle eyebrow={`TAHUN PELAJARAN ${year}`} title="Nilai Ujian" description="Input dan tinjau nilai ujian mata pelajaran per siswa dan semester." action={<div className="page-actions"><button className="button button-quiet" onClick={onSubjects}><GraduationCap size={16} /> Mata Pelajaran</button><button className="button button-primary" onClick={onAdd}><Plus size={17} /> Input Nilai</button></div>} />
     <div className="panel page-panel"><div className="toolbar student-toolbar"><div className="search-field"><Search size={16} /><input placeholder="Cari siswa atau mata pelajaran..." value={search} onChange={(event) => setSearch(event.target.value)} /></div><button type="button" className={`button ${activeFilters ? "button-primary" : "button-quiet"} student-filter-toggle`} aria-expanded={filtersOpen} aria-controls="grade-filter-fields" onClick={() => setFiltersOpen((open) => !open)}><Filter size={15} /> Filter{activeFilters > 0 && <span className="filter-count">{activeFilters}</span>}</button><span className="result-count">{filtered.length} nilai</span></div>
       {filtersOpen && <div id="grade-filter-fields" className="student-filter-fields">
         <Field label="Kelas"><CustomSelect className="filter-select" value={classFilter} onChange={(event) => setClassFilter(event.target.value)} ariaLabel="Filter kelas nilai" options={["Semua kelas", ...classOptions]} /></Field>
@@ -3820,11 +3903,11 @@ function ReportsPage({ students, subjects, grades, year, onExport }) {
 
 function SettingsPage({
   isAdmin, classes, year, activeTab, onChangeTab, schoolIdentity, identityLoading, busy, onSaveSchool, onLoadUsers, onSaveUser, onDeleteUser,
-  onLoadTrash, onRestoreTrash, onPermanentlyDeleteTrash, onPermanentlyDeleteTrashItems,
+  onLoadTrash, onRestoreTrash, onPermanentlyDeleteTrash, onPermanentlyDeleteTrashItems, onLoadActivity, onClearActivity,
 }) {
   const tabs = [
     ["identity", "Identitas Sekolah", Building2],
-    ...(isAdmin ? [["users", "Manajemen Pengguna", UserCog], ["trash", "Kotak Sampah", Trash2]] : []),
+    ...(isAdmin ? [["users", "Manajemen Pengguna", UserCog], ["trash", "Kotak Sampah", Trash2], ["activity", "Log Aktivitas", ClipboardList]] : []),
   ];
   const selectedTab = tabs.some(([key]) => key === activeTab) ? activeTab : "identity";
   useEffect(() => {
@@ -3840,7 +3923,132 @@ function SettingsPage({
         : <SchoolIdentityForm identity={schoolIdentity} busy={busy} isAdmin={isAdmin} onSave={onSaveSchool} />)}
       {selectedTab === "users" && <UserManagementPanel classes={classes} year={year} busy={busy} onLoad={onLoadUsers} onSave={onSaveUser} onDelete={onDeleteUser} />}
       {selectedTab === "trash" && <TrashManagementPanel busy={busy} onLoad={onLoadTrash} onRestore={onRestoreTrash} onPermanentlyDelete={onPermanentlyDeleteTrash} onPermanentlyDeleteMany={onPermanentlyDeleteTrashItems} />}
+      {selectedTab === "activity" && <ActivityLogPanel onLoad={onLoadActivity} onClear={onClearActivity} />}
     </section>
+  </>;
+}
+
+const ACTIVITY_ACTION_LABELS = {
+  login: "Masuk ke aplikasi",
+  logout: "Keluar dari aplikasi",
+  create: "Menambahkan",
+  update: "Memperbarui",
+  delete: "Menghapus",
+  move: "Memindahkan",
+  restore: "Memulihkan",
+  "permanent-delete": "Menghapus permanen",
+  deactivate: "Menonaktifkan",
+  import: "Mengimpor",
+  rollover: "Menyiapkan tahun pelajaran",
+  transfer: "Mencatat pindah sekolah untuk",
+  exit: "Mencatat keluar untuk",
+  reactivate: "Mengaktifkan kembali",
+  graduate: "Meluluskan",
+};
+const ACTIVITY_RESOURCE_LABELS = {
+  account: "akun",
+  profile: "profil akun",
+  student: "siswa",
+  alumni: "alumni",
+  grade: "nilai ujian",
+  attendance: "absensi",
+  photo: "foto semester",
+  subject: "mata pelajaran",
+  class: "kelas",
+  "academic-year": "tahun pelajaran",
+  "school-identity": "identitas sekolah",
+  trash: "data di kotak sampah",
+};
+
+function formatActivityDescription(item) {
+  if (item.activityType === "login" || item.activityType === "logout") {
+    return ACTIVITY_ACTION_LABELS[item.activityType] || "Aktivitas akun";
+  }
+  if (item.activityType === "move-class") {
+    return `Memindahkan ${Number(item.count) > 1 ? `${item.count} siswa` : "siswa"} ke kelas`;
+  }
+  if (item.activityType === "rollover") {
+    return `${ACTIVITY_ACTION_LABELS.rollover} · ${Number(item.count) || 0} siswa dipindahkan atau diluluskan`;
+  }
+  if (item.activityType === "move") {
+    const resource = ACTIVITY_RESOURCE_LABELS[item.resourceType] || "data";
+    return `Memindahkan ${resource} ke kotak sampah${Number(item.count) > 1 ? ` · ${item.count}` : ""}`;
+  }
+  const action = ACTIVITY_ACTION_LABELS[item.activityType] || "Mengubah";
+  const resource = ACTIVITY_RESOURCE_LABELS[item.resourceType] || "data";
+  const count = Number(item.count) > 1 ? ` · ${item.count}` : "";
+  return `${action} ${resource}${count}`;
+}
+
+function formatActivityTimestamp(value) {
+  const date = value && typeof value.toDate === "function" ? value.toDate() : new Date(value || "");
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString("id-ID", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function ActivityLogPanel({ onLoad, onClear }) {
+  const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [clearing, setClearing] = useState(false);
+  const [error, setError] = useState("");
+  const [status, setStatus] = useState("");
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const logs = await onLoad();
+      if (!Array.isArray(logs)) throw new Error("Daftar log aktivitas tidak valid.");
+      setItems(logs);
+    } catch (loadError) {
+      setError(getError(loadError));
+    } finally {
+      setLoading(false);
+    }
+  }, [onLoad]);
+  useEffect(() => { void load(); }, [load]);
+  const clearHistory = async () => {
+    setClearing(true);
+    setError("");
+    setStatus("");
+    try {
+      const result = await onClear();
+      if (!Number.isInteger(result.deleted) || !Number.isInteger(result.failed)) {
+        throw new Error("Respons penghapusan log aktivitas tidak valid.");
+      }
+      setConfirmOpen(false);
+      setStatus(`${result.deleted} riwayat aktivitas dihapus.`);
+      await load();
+      if (result.failed) setError(`${result.failed} riwayat gagal dihapus. Muat ulang untuk memeriksa hasilnya.`);
+    } catch (clearError) {
+      setError(getError(clearError));
+    } finally {
+      setClearing(false);
+    }
+  };
+  return <>
+    <div className="settings-panel-heading activity-log-heading">
+      <div><h3>Log Aktivitas Admin dan Guru</h3><p>Riwayat masuk, keluar, dan perubahan data yang berhasil.</p></div>
+      <div className="activity-log-actions">
+        <button type="button" className="button button-quiet button-small" onClick={() => void load()} disabled={loading || clearing}><RotateCcw size={14} /> Muat ulang</button>
+        <button type="button" className="button button-danger button-small" onClick={() => setConfirmOpen(true)} disabled={loading || clearing || !items.length}><Trash2 size={14} /> Hapus riwayat</button>
+      </div>
+    </div>
+    <p className="activity-log-note">Log ini dapat dilihat dan dihapus oleh Admin. Penghapusan riwayat tidak dapat dibatalkan.</p>
+    {status && <p className="activity-log-status" role="status">{status}</p>}
+    {error && <div className="inline-error" role="alert">{error}<button type="button" onClick={() => void load()} disabled={loading}>Coba lagi</button></div>}
+    {loading ? <SettingsInlineSkeleton /> : items.length
+      ? <div className="table-scroll activity-log-table-scroll"><table className="data-table full-table"><thead><tr><th>Waktu</th><th>Nama akun</th><th>Peran</th><th>Aktivitas</th></tr></thead><tbody>{items.map((item) => <tr key={item.id}>
+        <td>{formatActivityTimestamp(item.createdAt)}</td><td>{item.actorName || "—"}</td><td>{item.actorRole || "—"}</td><td>{formatActivityDescription(item)}</td>
+      </tr>)}</tbody></table></div>
+      : !error && <div className="empty-inline">Belum ada riwayat aktivitas.</div>}
+    {confirmOpen && <ConfirmModal title="Hapus seluruh riwayat aktivitas?" text="Semua log aktivitas Admin dan Guru akan dihapus permanen. Tindakan ini tidak dapat dibatalkan." onCancel={() => setConfirmOpen(false)} onConfirm={clearHistory} busy={clearing} confirmLabel="Hapus Riwayat" />}
   </>;
 }
 

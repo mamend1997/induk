@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import adminHandler, { findStudentRelatedRecords, moveRecordToTrash, permanentlyDeleteTrashEntries, validateOwnProfile, validateSchoolIdentity, validateStudentNis, validateSubject, validateUser } from "../functions/admin.mjs";
+import adminHandler, { findStudentRelatedRecords, moveRecordToTrash, permanentlyDeleteTrashEntries, validateActivity, validateOwnProfile, validateSchoolIdentity, validateStudentNis, validateSubject, validateUser } from "../functions/admin.mjs";
 
 test("admin handler rejects methods other than POST", async () => {
   const response = await adminHandler(new Request("http://localhost/.netlify/functions/admin"));
@@ -38,6 +38,19 @@ test("admin handler fails closed without Firebase Admin credentials", async (con
   }));
   assert.equal(response.status, 503);
   assert.match((await response.json()).error, /FIREBASE_SERVICE_ACCOUNT_JSON/);
+});
+
+test("activity validation accepts bounded events and rejects invalid actors or counts", () => {
+  assert.deepEqual(validateActivity({ activityType: "login", resourceType: "account" }), {
+    activityType: "login",
+    resourceType: "account",
+    count: 1,
+  });
+  assert.deepEqual(validateActivity({ activityType: "update", resourceType: "student", count: 12 }).count, 12);
+  assert.equal(validateActivity({ activityType: "rollover", resourceType: "academic-year", count: 0 }).count, 0);
+  assert.throws(() => validateActivity({ activityType: "login", resourceType: "student" }), /harus terkait akun/);
+  assert.throws(() => validateActivity({ activityType: "open-page", resourceType: "account" }), /Jenis aktivitas tidak valid/);
+  assert.throws(() => validateActivity({ activityType: "delete", resourceType: "trash", count: -1 }), /Jumlah data aktivitas tidak valid/);
 });
 
 test("subject validation trims fields, normalizes code, and generates a normalized name", () => {

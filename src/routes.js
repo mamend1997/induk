@@ -15,6 +15,7 @@ export const SETTINGS_ROUTES = Object.freeze({
   identity: "/pengaturan/identitas-sekolah",
   users: "/pengaturan/manajemen-pengguna",
   trash: "/pengaturan/kotak-sampah",
+  activity: "/pengaturan/log-aktivitas",
 });
 
 const SETTINGS_TAB_BY_ROUTE = new Map(

@@ -7,6 +7,8 @@ const TRASHABLE_COLLECTIONS = new Set(["siswa", "alumni", "nilai", "foto", "abse
 const ALLOWED_ROLES = new Set(["Admin", "Guru"]);
 const ALLOWED_SCHOOL_LEVELS = new Set(["PAUD", "SD", "MI", "SMP", "MTs", "SMA", "MA", "SMK"]);
 const ALLOWED_GRADE_LEVELS = new Set(["Kelompok A", "Kelompok B", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"]);
+const ALLOWED_ACTIVITY_TYPES = new Set(["login", "logout", "create", "update", "delete", "move", "move-class", "restore", "permanent-delete", "deactivate", "import", "rollover", "transfer", "exit", "reactivate", "graduate"]);
+const ALLOWED_ACTIVITY_RESOURCES = new Set(["account", "profile", "student", "alumni", "grade", "attendance", "photo", "subject", "class", "academic-year", "school-identity", "trash"]);
 const MAX_REQUEST_BYTES = 500 * 1024;
 const MAX_IMAGE_DATA_LENGTH = 220000;
 
@@ -80,7 +82,7 @@ async function requireStaff(request) {
   if (!profileSnapshot.exists || profile?.aktif !== true || !ALLOWED_ROLES.has(profile?.role)) {
     throw new RequestError(403, "Hanya staf aktif yang dapat mengakses data ini.");
   }
-  return { ...services, uid: identity.uid, role: profile.role };
+  return { ...services, uid: identity.uid, role: profile.role, profile };
 }
 
 async function requireAdmin(request) {
@@ -96,6 +98,65 @@ function validateId(value, label) {
     throw new RequestError(400, `${label} tidak valid.`);
   }
   return value.trim();
+}
+
+export function validateActivity(body) {
+  const activityType = typeof body.activityType === "string" ? body.activityType : "";
+  const resourceType = typeof body.resourceType === "string" ? body.resourceType : "";
+  const count = body.count === undefined ? 1 : body.count;
+  if (!ALLOWED_ACTIVITY_TYPES.has(activityType)) throw new RequestError(400, "Jenis aktivitas tidak valid.");
+  if (!ALLOWED_ACTIVITY_RESOURCES.has(resourceType)) throw new RequestError(400, "Jenis data aktivitas tidak valid.");
+  if (!Number.isInteger(count) || count < 0 || count > 100000) throw new RequestError(400, "Jumlah data aktivitas tidak valid.");
+  if (["login", "logout"].includes(activityType) && resourceType !== "account") {
+    throw new RequestError(400, "Aktivitas masuk dan keluar harus terkait akun.");
+  }
+  return { activityType, resourceType, count };
+}
+
+async function recordActivity(body, actor) {
+  const values = validateActivity(body);
+  const record = {
+    actorUid: actor.uid,
+    actorName: String(actor.profile?.nama || "").trim().slice(0, 120),
+    actorRole: actor.role,
+    ...values,
+    createdAt: FieldValue.serverTimestamp(),
+  };
+  await actor.db.collection("activity_logs").doc().set(record);
+  return jsonResponse(201, { recorded: true });
+}
+
+function activityTimestampMillis(value) {
+  const date = value && typeof value.toDate === "function" ? value.toDate() : new Date(value || 0);
+  return Number.isNaN(date.getTime()) ? 0 : date.getTime();
+}
+
+async function listActivityLogs(actor) {
+  const snapshot = await actor.db.collection("activity_logs").get();
+  const logs = snapshot.docs
+    .map((item) => ({ ...item.data(), id: item.id }))
+    .sort((left, right) => activityTimestampMillis(right.createdAt) - activityTimestampMillis(left.createdAt)
+      || String(right.id).localeCompare(String(left.id)));
+  return jsonResponse(200, { logs });
+}
+
+async function clearActivityLogs(actor) {
+  const snapshot = await actor.db.collection("activity_logs").get();
+  let deleted = 0;
+  let failed = 0;
+  for (let start = 0; start < snapshot.docs.length; start += 400) {
+    const batch = snapshot.docs.slice(start, start + 400);
+    try {
+      await actor.db.commit(batch.map((item) => ({ delete: item.ref.name })));
+      deleted += batch.length;
+    } catch (error) {
+      failed += batch.length;
+      console.error("Activity log deletion batch failed", {
+        message: error?.message || String(error),
+      });
+    }
+  }
+  return jsonResponse(failed ? 207 : 200, { deleted, failed });
 }
 
 export function validateSubject(body) {
@@ -836,17 +897,20 @@ export default async function adminHandler(request) {
 
   try {
     const body = await readBody(request);
-    if (["list-subjects", "save-subject", "get-school-identity", "update-own-profile", "check-student-nis"].includes(body?.action)) {
+    if (["list-subjects", "save-subject", "get-school-identity", "update-own-profile", "check-student-nis", "record-activity"].includes(body?.action)) {
       const actor = await requireStaff(request);
       if (body.action === "list-subjects") return await listSubjects(actor);
       if (body.action === "get-school-identity") return await getSchoolIdentity(actor);
       if (body.action === "update-own-profile") return await updateOwnProfile(body, actor);
       if (body.action === "check-student-nis") return await checkStudentNis(body, actor);
+      if (body.action === "record-activity") return await recordActivity(body, actor);
       return await saveSubject(body, actor);
     }
     const actor = await requireAdmin(request);
     switch (body?.action) {
       case "save-school-identity": return await saveSchoolIdentity(body, actor);
+      case "list-activity-logs": return await listActivityLogs(actor);
+      case "clear-activity-logs": return await clearActivityLogs(actor);
       case "list-users": return await listUsers(actor);
       case "create-user": return await createUser(body, actor);
       case "update-user": return await updateUser(body, actor);
