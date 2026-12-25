@@ -558,6 +558,61 @@ async function ensureAnotherActiveAdmin(actor, uid) {
   }
 }
 
+async function saveClass(body, actor) {
+  const id = typeof body.id === "string" ? body.id.trim() : "";
+  const year = typeof body.year === "string" ? body.year : "";
+  const values = body.values && typeof body.values === "object" ? body.values : {};
+  const nama = typeof values.nama === "string" ? values.nama.trim() : "";
+  const tingkat = typeof values.tingkat === "string" ? values.tingkat.trim() : "";
+  const waliKelas = typeof values.waliKelas === "string" ? values.waliKelas.trim() : "";
+  if (!nama || !tingkat || !waliKelas) throw new RequestError(400, "Nama kelas, tingkat kelas, dan wali kelas wajib diisi.");
+  if (!/^\d{4}\/\d{4}$/.test(year)) throw new RequestError(400, "Tahun pelajaran tidak valid.");
+  const namaNormalisasi = nama.toLocaleLowerCase("id-ID");
+  const duplicate = await actor.db.collection("kelas").where("namaNormalisasi", "==", namaNormalisasi).get();
+  if (duplicate.docs.some((item) => item.id !== id && (!item.data().tahunPelajaran || item.data().tahunPelajaran === year))) {
+    throw new RequestError(409, "Nama kelas tersebut sudah terdaftar pada tahun pelajaran aktif.");
+  }
+  if (id) {
+    validateId(id, "ID kelas");
+    const ref = actor.db.collection("kelas").doc(id);
+    const snapshot = await ref.get();
+    if (!snapshot.exists) throw new RequestError(404, "Data kelas tidak ditemukan.");
+    const previousName = String(snapshot.data().nama || "").trim();
+    await ref.update({
+      nama, tingkat, waliKelas, namaNormalisasi, tahunPelajaran: year,
+      updatedAt: FieldValue.serverTimestamp(), updatedBy: actor.uid,
+    });
+    if (previousName && previousName !== nama) {
+      const students = await actor.db.collection("siswa").where("kelas", "==", previousName).get();
+      await Promise.all(students.docs.map((item) => item.ref.update({
+        kelas: nama,
+        updatedAt: FieldValue.serverTimestamp(),
+      })));
+    }
+  } else {
+    await actor.db.collection("kelas").doc(randomUUID()).set({
+      nama, tingkat, waliKelas, namaNormalisasi, tahunPelajaran: year,
+      createdAt: FieldValue.serverTimestamp(), createdBy: actor.uid,
+    });
+  }
+  return jsonResponse(200, { saved: true });
+}
+
+async function deleteClass(body, actor) {
+  const id = typeof body.id === "string" ? body.id.trim() : "";
+  validateId(id, "ID kelas");
+  const ref = actor.db.collection("kelas").doc(id);
+  const snapshot = await ref.get();
+  if (!snapshot.exists) throw new RequestError(404, "Data kelas tidak ditemukan.");
+  const name = String(snapshot.data().nama || "").trim();
+  if (name) {
+    const students = await actor.db.collection("siswa").where("kelas", "==", name).get();
+    if (students.docs.length) throw new RequestError(409, `Kelas ${name} masih digunakan oleh siswa. Pindahkan siswa ke kelas lain sebelum menghapus.`);
+  }
+  await ref.delete();
+  return jsonResponse(200, { deleted: true });
+}
+
 async function createUser(body, actor) {
   const values = validateUser(body, true);
   await assertAssignedClassesExist(actor, values.kelasIds);
@@ -1057,6 +1112,8 @@ export default async function adminHandler(request) {
       case "list-activity-logs": return await listActivityLogs(actor);
       case "clear-activity-logs": return await clearActivityLogs(actor);
       case "list-users": return await listUsers(actor);
+      case "save-class": return await saveClass(body, actor);
+      case "delete-class": return await deleteClass(body, actor);
       case "create-user": return await createUser(body, actor);
       case "update-user": return await updateUser(body, actor);
       case "delete-user": return await softDeleteUser(body, actor);

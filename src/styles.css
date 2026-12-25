@@ -768,8 +768,11 @@ body { font-variant-numeric: tabular-nums; }
 .nav-link.active i { display: none; }
 .main-panel { width: calc(100% - 215px); min-width: 0; min-height: calc(100vh - 24px); margin: 0; transition: width .2s ease; }
 .sidebar-collapse-toggle { display: none; }
+.buku-nav-row { position: relative; }
+.buku-nav-row .nav-link { width: 100%; }
 @media (min-width: 761px) {
-  .sidebar .sidebar-collapse-toggle { position: absolute; top: 50%; right: -15px; z-index: 21; width: 30px; height: 30px; display: grid; transform: translateY(-50%); border: 1px solid #dfe6f0; border-radius: 50%; color: #53627a; background: #fff; box-shadow: 0 2px 8px rgba(27,48,82,.14); }
+  .sidebar .sidebar-collapse-toggle { position: absolute; top: 50%; right: 7px; z-index: 21; width: 27px; height: 27px; display: grid; transform: translateY(-50%); border: 1px solid rgba(255,255,255,.35); border-radius: 50%; color: #fff; background: rgba(255,255,255,.14); box-shadow: 0 2px 8px rgba(27,48,82,.14); }
+  .buku-nav-row .nav-link { padding-right: 38px; }
   .sidebar .sidebar-collapse-toggle:hover { color: #245aba; background: #f5f8fd; }
   .app-shell.sidebar-minimized .sidebar { width: 62px; flex-basis: 62px; padding-right: 7px; padding-left: 7px; }
   .app-shell.sidebar-minimized .main-panel { width: calc(100% - 62px); }
@@ -779,6 +782,8 @@ body { font-variant-numeric: tabular-nums; }
   .app-shell.sidebar-minimized .side-nav { gap: 6px; padding-top: 8px; }
   .app-shell.sidebar-minimized .nav-link { width: 42px; min-height: 39px; justify-content: center; gap: 0; margin: 0 auto; padding: 8px; }
   .app-shell.sidebar-minimized .nav-link span { display: none; }
+  .app-shell.sidebar-minimized .buku-nav-row .nav-link { width: 42px; padding: 8px; }
+  .app-shell.sidebar-minimized .sidebar-collapse-toggle { right: -12px; }
 }
 .topbar { position: relative; min-height: 57px; height: 57px; flex: 0 0 57px; gap: 12px; padding: 6px 17px; border-bottom-color: #e8edf5; }
 .top-brand { display: flex; align-items: center; gap: 10px; color: #1f67dc; }
