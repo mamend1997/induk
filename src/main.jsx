@@ -28,7 +28,7 @@ import { getPortraitCropRect } from "./photo-crop";
 import { OPTIONAL_STUDENT_FIELD_GROUPS, STUDENT_TEMPLATE_FIELDS } from "./student-fields";
 import {
   academicYearForDate, aggregateGradesByStudentSubject, attendanceSemesterForDate, average, buildDailyAttendanceSummary, buildGradeCoverageSummary, buildStudentReports, compareClassThenName, createStudentResolver, filterAttendanceByYear, filterByYear, getCalendarDays,
-  getClassesForYear, getStudentProfileValidationError, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isStudentInFinalGrade, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput, planStudentRollover, reconcileImportedStudentClasses,
+  getClassesForYear, getDashboardSubjectLabel, getStudentProfileValidationError, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isStudentInFinalGrade, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput, planStudentRollover, reconcileImportedStudentClasses,
   getActiveTeacherNames, getAvailableYears, getClassGradeLevels, getStudentPhotoRecords, getStudentRecordsToRename, getStudentsForAcademicYear, recordBelongsToStudent, resolveStudentForRecord, formatDateId, SCHOOL_EDUCATION_LEVELS, semesterDraftScore,
   semesterPrimaryRecord, semesterSubjectAverage, getStudentGradeHistory, excludeTransferredExitedAndAlumniPhotos,
 } from "./data";
@@ -2523,9 +2523,9 @@ function Dashboard({ data, subjects, yearStudents, academicYears, year, classCou
   ].filter(Boolean))];
   const subjectLabels = new Map(subjects.map((subject) => [
     subject.nama,
-    String(subject.kode || "").trim() || subject.nama,
+    getDashboardSubjectLabel(subject.nama, subject.kode),
   ]));
-  const subjectDisplayName = (name) => subjectLabels.get(name) || name;
+  const subjectDisplayName = (name) => subjectLabels.get(name) || getDashboardSubjectLabel(name);
   const subjectColor = (name) => COLORS[Math.max(0, subjectNames.indexOf(name)) % COLORS.length];
   const photos = filterByYear(data.foto, year);
   const resolveStudent = createStudentResolver(data.siswa);
@@ -2704,7 +2704,7 @@ function Dashboard({ data, subjects, yearStudents, academicYears, year, classCou
     <section className="dashboard-lower">
       <article className="panel semester-table-panel">
         <PanelHeading icon={ClipboardList} title="Data Nilai per Semester" trailing={<button className="text-link" onClick={() => onTab("nilai")}>Kelola Nilai <ArrowRight size={13} /></button>} />
-        <div className="table-scroll"><table className="data-table semester-data-table"><thead><tr><th>Semester</th>{subjectNames.map((subject) => <th key={subject} title={subject}>{subjectDisplayName(subject)}</th>)}<th>Rata-Rata</th></tr></thead><tbody>{semesterData.map((item) => <tr key={item.semester}><td className="term-cell">{item.semester}<small>({year})</small></td>{item.scores.map((score, index) => <td key={subjectNames[index]}>{score === undefined ? "—" : formatScore(score)}</td>)}<td><span className="score-pill">{item.average === undefined ? "—" : formatScore(item.average)}</span></td></tr>)}</tbody></table></div>
+        <div className="table-scroll"><table className="data-table semester-data-table" style={{ minWidth: `${Math.max(530, 146 + subjectNames.length * 64)}px` }}><thead><tr><th>Semester</th>{subjectNames.map((subject) => <th className="subject-heading" key={subject} title={subject} aria-label={subject}><span className="subject-heading-label">{subjectDisplayName(subject)}</span></th>)}<th>Rata-Rata</th></tr></thead><tbody>{semesterData.map((item) => <tr key={item.semester}><td className="term-cell">{item.semester}<small>({year})</small></td>{item.scores.map((score, index) => <td key={subjectNames[index]}>{score === undefined ? "—" : formatScore(score)}</td>)}<td><span className="score-pill">{item.average === undefined ? "—" : formatScore(item.average)}</span></td></tr>)}</tbody></table></div>
       </article>
       <article className="panel performance-panel">
         <PanelHeading icon={BarChart3} title="Grafik Prestasi" trailing={<CustomSelect className="small-select chart-range-select" value={chartRange} onChange={(event) => setChartRange(event.target.value)} ariaLabel="Filter semester" options={["2 Semester Terakhir", "Semester 1", "Semester 2"]} />} />

@@ -122,6 +122,28 @@ export function average(values) {
     : 0;
 }
 
+export function getDashboardSubjectLabel(subjectName, subjectCode = "") {
+  const name = String(subjectName ?? "").trim();
+  const code = String(subjectCode ?? "").trim();
+  if (code) return code;
+
+  const words = name.split(/\s+/).filter(Boolean);
+  if (words[0]?.toLocaleLowerCase("id-ID") === "bahasa" && words[1]) {
+    return `B. ${words[1].slice(0, 4)}`;
+  }
+  if (words.length >= 3) {
+    return words
+      .filter((word) => !["dan", "dengan"].includes(word.toLocaleLowerCase("id-ID")))
+      .map((word) => word[0])
+      .join("")
+      .toLocaleUpperCase("id-ID");
+  }
+  if (words.length === 2 && words[0].length >= 8) {
+    return `${words[0][0]}. ${words[1].slice(0, 4)}`;
+  }
+  return name.length > 12 ? `${name.slice(0, 6)}…` : name;
+}
+
 export function isStudentComplete(student) {
   return COMPLETE_STUDENT_FIELDS.every((key) => String(student[key] ?? "").trim().length > 0);
 }

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { STUDENT_TEMPLATE_FIELDS } from "./student-fields.js";
 import {
-  academicYearForDate, aggregateGradesByStudentSubject, attendanceSemesterForDate, average, buildDailyAttendanceSummary, buildEnrollmentBackfill, buildGradeCoverageSummary, buildStudentReports, compareClassThenName, createStudentResolver, filterAttendanceByYear, filterByYear, formatDateId, getCalendarDays, getClassesForYear, getNextClassName, getStudentProfileValidationError, getStudentPhotoRecords, groupStudentSemesterPhotos, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput,
+  academicYearForDate, aggregateGradesByStudentSubject, attendanceSemesterForDate, average, buildDailyAttendanceSummary, buildEnrollmentBackfill, buildGradeCoverageSummary, buildStudentReports, compareClassThenName, createStudentResolver, filterAttendanceByYear, filterByYear, formatDateId, getCalendarDays, getClassesForYear, getDashboardSubjectLabel, getNextClassName, getStudentProfileValidationError, getStudentPhotoRecords, groupStudentSemesterPhotos, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput,
   getActiveTeacherNames, getAvailableYears, getClassGradeLevels, getStudentRecordsToRename, getStudentsForAcademicYear, isStudentInFinalGrade, planStudentRollover, recordBelongsToStudent, resolveStudentForRecord, semesterDraftScore, semesterPrimaryRecord,
   semesterSubjectAverage, sanitizeNumericInput, reconcileImportedStudentClasses, getStudentGradeHistory, excludeTransferredExitedAndAlumniPhotos,
 } from "./data.js";
@@ -319,6 +319,13 @@ test("averages numeric values and returns zero for no records", () => {
   assert.equal(average([80, 90]), 85);
   assert.equal(average([]), 0);
   assert.equal(average([80, null, "", "invalid"]), 80);
+});
+
+test("dashboard subject labels prefer codes and compact long names", () => {
+  assert.equal(getDashboardSubjectLabel("Bahasa Indonesia", "BIN"), "BIN");
+  assert.equal(getDashboardSubjectLabel("Bahasa Indonesia"), "B. Indo");
+  assert.equal(getDashboardSubjectLabel("Pendidikan Agama Islam"), "PAI");
+  assert.equal(getDashboardSubjectLabel("Kemuhammadiyahan"), "Kemuha…");
 });
 
 test("uses demo data only when every operational collection is empty", () => {
