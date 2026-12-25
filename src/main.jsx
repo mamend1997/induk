@@ -1054,6 +1054,7 @@ function App() {
       const { subject } = await adminRequest("save-subject", {
         subjectId,
         nama: values.nama,
+        kode: values.kode,
         kategori: values.kategori,
         namaGuru: values.namaGuru,
       });
@@ -2520,6 +2521,11 @@ function Dashboard({ data, subjects, yearStudents, academicYears, year, classCou
     ...subjects.map((subject) => subject.nama),
     ...grades.map((record) => String(record.mata_pelajaran || "").trim()),
   ].filter(Boolean))];
+  const subjectLabels = new Map(subjects.map((subject) => [
+    subject.nama,
+    String(subject.kode || "").trim() || subject.nama,
+  ]));
+  const subjectDisplayName = (name) => subjectLabels.get(name) || name;
   const subjectColor = (name) => COLORS[Math.max(0, subjectNames.indexOf(name)) % COLORS.length];
   const photos = filterByYear(data.foto, year);
   const resolveStudent = createStudentResolver(data.siswa);
@@ -2590,7 +2596,7 @@ function Dashboard({ data, subjects, yearStudents, academicYears, year, classCou
   const [chartRange, setChartRange] = useState("2 Semester Terakhir");
   const greetingName = teacherName === "Lita, S.Pd." ? "Ibu Lita" : `Bapak/Ibu ${teacherName.split(",")[0]}`;
   const doughnutData = {
-    labels: subjectAverages.map((item) => item.subject),
+    labels: subjectAverages.map((item) => subjectDisplayName(item.subject)),
     datasets: [{
       data: subjectAverages.map((item) => item.value),
       backgroundColor: subjectAverages.map((item) => subjectColor(item.subject)),
@@ -2617,7 +2623,7 @@ function Dashboard({ data, subjects, yearStudents, academicYears, year, classCou
     categoryPercentage: .68,
   };
   const barData = {
-    labels: subjectNames.map((subject) => subject.replace("Bahasa ", "B. ")),
+    labels: subjectNames.map((subject) => subjectDisplayName(subject).replace("Bahasa ", "B. ")),
     datasets: chartRange === "Semester 1" ? [semesterOneDataset] : chartRange === "Semester 2" ? [semesterTwoDataset] : [semesterOneDataset, semesterTwoDataset],
   };
   const doughnutOptions = {
@@ -2675,8 +2681,8 @@ function Dashboard({ data, subjects, yearStudents, academicYears, year, classCou
       <article className="panel grade-summary-panel">
         <PanelHeading icon={BarChart3} title="Rekap Nilai Rata-Rata" />
         {subjectAverages.length ? <>
-          <div className="donut-wrap"><div className="donut"><Doughnut data={doughnutData} options={doughnutOptions} /><div className="donut-hole"><b>{formatScore(overall)}</b><span className="excellent-label">Rata-rata nilai</span></div></div><div className="legend-list">{subjectAverages.map((item) => <div className="legend-row" key={item.subject}><i style={{ background: subjectColor(item.subject) }} /><span>{item.subject}</span><b>{formatScore(item.value)}</b></div>)}</div></div>
-          <div className="donut-tooltip" role="status" aria-live="polite">{subjectAverages[activeDonutIndex] ? `${subjectAverages[activeDonutIndex].subject}: ${formatScore(subjectAverages[activeDonutIndex].value)}` : "Arahkan atau sentuh bagian grafik untuk melihat nilai mata pelajaran."}</div>
+          <div className="donut-wrap"><div className="donut"><Doughnut data={doughnutData} options={doughnutOptions} /><div className="donut-hole"><b>{formatScore(overall)}</b><span className="excellent-label">Rata-rata nilai</span></div></div><div className="legend-list">{subjectAverages.map((item) => <div className="legend-row" key={item.subject}><i style={{ background: subjectColor(item.subject) }} /><span title={item.subject}>{subjectDisplayName(item.subject)}</span><b>{formatScore(item.value)}</b></div>)}</div></div>
+          <div className="donut-tooltip" role="status" aria-live="polite">{subjectAverages[activeDonutIndex] ? `${subjectDisplayName(subjectAverages[activeDonutIndex].subject)}: ${formatScore(subjectAverages[activeDonutIndex].value)}` : "Arahkan atau sentuh bagian grafik untuk melihat nilai mata pelajaran."}</div>
         </> : <EmptyState text="Nilai untuk tahun pelajaran ini belum tersedia." action="+ Input Nilai" onClick={onGrade} />}
       </article>
       <article className="panel photo-panel">
@@ -2698,7 +2704,7 @@ function Dashboard({ data, subjects, yearStudents, academicYears, year, classCou
     <section className="dashboard-lower">
       <article className="panel semester-table-panel">
         <PanelHeading icon={ClipboardList} title="Data Nilai per Semester" trailing={<button className="text-link" onClick={() => onTab("nilai")}>Kelola Nilai <ArrowRight size={13} /></button>} />
-        <div className="table-scroll"><table className="data-table semester-data-table"><thead><tr><th>Semester</th>{subjectNames.map((subject) => <th key={subject}>{subject}</th>)}<th>Rata-Rata</th></tr></thead><tbody>{semesterData.map((item) => <tr key={item.semester}><td className="term-cell">{item.semester}<small>({year})</small></td>{item.scores.map((score, index) => <td key={subjectNames[index]}>{score === undefined ? "—" : formatScore(score)}</td>)}<td><span className="score-pill">{item.average === undefined ? "—" : formatScore(item.average)}</span></td></tr>)}</tbody></table></div>
+        <div className="table-scroll"><table className="data-table semester-data-table"><thead><tr><th>Semester</th>{subjectNames.map((subject) => <th key={subject} title={subject}>{subjectDisplayName(subject)}</th>)}<th>Rata-Rata</th></tr></thead><tbody>{semesterData.map((item) => <tr key={item.semester}><td className="term-cell">{item.semester}<small>({year})</small></td>{item.scores.map((score, index) => <td key={subjectNames[index]}>{score === undefined ? "—" : formatScore(score)}</td>)}<td><span className="score-pill">{item.average === undefined ? "—" : formatScore(item.average)}</span></td></tr>)}</tbody></table></div>
       </article>
       <article className="panel performance-panel">
         <PanelHeading icon={BarChart3} title="Grafik Prestasi" trailing={<CustomSelect className="small-select chart-range-select" value={chartRange} onChange={(event) => setChartRange(event.target.value)} ariaLabel="Filter semester" options={["2 Semester Terakhir", "Semester 1", "Semester 2"]} />} />
@@ -2720,28 +2726,26 @@ function Dashboard({ data, subjects, yearStudents, academicYears, year, classCou
         {yearStudents.length && subjectNames.length ? <div className="dashboard-coverage-groups">
           <div>
             <div className="dashboard-insight-section-label">Per mata pelajaran</div>
-            {gradeCoverage.subjects.slice(0, 4).map((item) => <DashboardCoverageRow key={item.subject} label={item.subject} filled={item.filled} expected={item.expected} percentage={item.percentage} />)}
+            {gradeCoverage.subjects.slice(0, 4).map((item) => <DashboardCoverageRow key={item.subject} label={subjectDisplayName(item.subject)} title={item.subject} filled={item.filled} expected={item.expected} percentage={item.percentage} />)}
           </div>
           <div>
             <div className="dashboard-insight-section-label">Per kelas</div>
             {gradeCoverage.classes.slice(0, 3).map((item) => <DashboardCoverageRow key={item.kelas} label={item.kelas} filled={item.filled} expected={item.expected} percentage={item.percentage} />)}
           </div>
         </div> : <p className="dashboard-insight-empty">{yearStudents.length ? "Belum ada mata pelajaran terdaftar." : "Belum ada siswa pada tahun pelajaran ini."}</p>}
-        {yearStudents.length > 0 && subjectNames.length > 0 && <p className="dashboard-insight-note">Terisi dibanding kebutuhan siswa × mapel × 2 semester.</p>}
       </article>
       <article className="panel dashboard-insight-panel">
         <PanelHeading icon={ArrowLeftRight} title="Pergerakan Siswa" subtitle={`Tahun Pelajaran ${year}`} trailing={<button className="text-link" onClick={() => onTab("siswa")}>Data Siswa <ArrowRight size={12} /></button>} />
         <div className="dashboard-movement-list">{movementRows.map((item) => <div className="dashboard-movement-row" key={item.label}><span>{item.label}</span><b>{item.count}</b></div>)}</div>
-        <p className="dashboard-insight-note">Siswa baru dihitung dari tanggal pencatatan; perubahan lain dari riwayat status.</p>
       </article>
     </section>
   </>;
 }
 
-function DashboardCoverageRow({ label, filled, expected, percentage }) {
+function DashboardCoverageRow({ label, title = label, filled, expected, percentage }) {
   return <div className="dashboard-coverage-row">
-    <div><b title={label}>{label}</b><span>{filled}/{expected}</span></div>
-    <div className="dashboard-progress" role="progressbar" aria-valuenow={percentage} aria-valuemin={0} aria-valuemax={100} aria-label={`Kelengkapan ${label} ${percentage}%`}><i style={{ width: `${percentage}%` }} /></div>
+    <div><b title={title}>{label}</b><span>{filled}/{expected}</span></div>
+    <div className="dashboard-progress" role="progressbar" aria-valuenow={percentage} aria-valuemin={0} aria-valuemax={100} aria-label={`Kelengkapan ${title} ${percentage}%`}><i style={{ width: `${percentage}%` }} /></div>
   </div>;
 }
 
@@ -3208,28 +3212,28 @@ function SubjectsModal({ subjects, busy, loading, loadError, isAdmin, onRetry, o
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
-  const [form, setForm] = useState({ nama: "", kategori: "", namaGuru: "" });
+  const [form, setForm] = useState({ nama: "", kode: "", kategori: "", namaGuru: "" });
   const save = async (event) => {
     event.preventDefault();
     if (busy) return;
     if (await onSave(form, editing?.id || "")) {
-      setForm({ nama: "", kategori: "", namaGuru: "" });
+      setForm({ nama: "", kode: "", kategori: "", namaGuru: "" });
       setAdding(false);
       setEditing(null);
     }
   };
   const edit = (subject) => {
-    setForm({ nama: subject.nama, kategori: subject.kategori, namaGuru: subject.namaGuru });
+    setForm({ nama: subject.nama, kode: subject.kode || "", kategori: subject.kategori, namaGuru: subject.namaGuru });
     setEditing(subject);
     setAdding(true);
   };
   const startAdding = () => {
-    setForm({ nama: "", kategori: "", namaGuru: "" });
+    setForm({ nama: "", kode: "", kategori: "", namaGuru: "" });
     setEditing(null);
     setAdding(true);
   };
   const closeForm = () => {
-    setForm({ nama: "", kategori: "", namaGuru: "" });
+    setForm({ nama: "", kode: "", kategori: "", namaGuru: "" });
     setEditing(null);
     setAdding(false);
   };
@@ -3242,10 +3246,11 @@ function SubjectsModal({ subjects, busy, loading, loadError, isAdmin, onRetry, o
       {loadError && <div className="inline-error">{loadError}<button type="button" onClick={onRetry}>Coba lagi</button></div>}
       {adding ? <form className="form-grid" onSubmit={save}>
         <Field label="Nama mata pelajaran" required><input className="field" maxLength={120} value={form.nama} onChange={(event) => setForm((current) => ({ ...current, nama: event.target.value }))} placeholder="Contoh: Bahasa Jawa" required /></Field>
+        <Field label="Kode mapel"><input className="field" maxLength={20} value={form.kode} onChange={(event) => setForm((current) => ({ ...current, kode: event.target.value }))} placeholder="Contoh: MTK" /></Field>
         <Field label="Kategori" required><CustomSelect className="field" value={form.kategori} onChange={(event) => setForm((current) => ({ ...current, kategori: event.target.value }))} required ariaLabel="Kategori mata pelajaran" placeholder="Pilih kategori" options={[{ value: "", label: "Pilih kategori", disabled: true }, "Umum", "Mulok"]} /></Field>
         <Field label="Nama guru" required><input className="field" maxLength={120} value={form.namaGuru} onChange={(event) => setForm((current) => ({ ...current, namaGuru: event.target.value }))} required /></Field>
         <footer className="modal-foot span-two"><button type="button" className="button button-quiet" onClick={closeForm}>Kembali</button><button className="button button-primary" disabled={busy}>{busy ? "Menyimpan..." : editing ? "Simpan Perubahan" : "Simpan Mata Pelajaran"}</button></footer>
-      </form> : loading ? <SettingsInlineSkeleton /> : <div className="table-scroll"><table className="data-table full-table"><thead><tr><th>Nama Mata Pelajaran</th><th>Kategori</th><th>Nama Guru</th><th>Aksi</th></tr></thead><tbody>{sortedSubjects.map((item) => <tr key={item.id}><td><b>{item.nama}</b></td><td>{item.kategori}</td><td>{item.namaGuru}</td><td><div className="row-actions"><button className="row-icon" title="Edit mata pelajaran" disabled={busy} onClick={() => edit(item)}><Pencil size={15} /></button>{isAdmin && <button className="row-icon danger-icon" title="Hapus mata pelajaran" disabled={busy} onClick={() => setDeleteTarget(item)}><Trash2 size={15} /></button>}</div></td></tr>)}</tbody></table>{!sortedSubjects.length && <EmptyState text="Belum ada data mata pelajaran." />}</div>}
+      </form> : loading ? <SettingsInlineSkeleton /> : <div className="table-scroll"><table className="data-table full-table"><thead><tr><th>Nama Mata Pelajaran</th><th>Kode Mapel</th><th>Kategori</th><th>Nama Guru</th><th>Aksi</th></tr></thead><tbody>{sortedSubjects.map((item) => <tr key={item.id}><td><b>{item.nama}</b></td><td>{item.kode || "—"}</td><td>{item.kategori}</td><td>{item.namaGuru}</td><td><div className="row-actions"><button className="row-icon" title="Edit mata pelajaran" disabled={busy} onClick={() => edit(item)}><Pencil size={15} /></button>{isAdmin && <button className="row-icon danger-icon" title="Hapus mata pelajaran" disabled={busy} onClick={() => setDeleteTarget(item)}><Trash2 size={15} /></button>}</div></td></tr>)}</tbody></table>{!sortedSubjects.length && <EmptyState text="Belum ada data mata pelajaran." />}</div>}
     </div>
     {!adding && <footer className="modal-foot"><button type="button" className="button button-quiet" onClick={onClose}>Tutup</button><button type="button" className="button button-primary" disabled={busy || loading} onClick={startAdding}><Plus size={16} /> Tambah Mata Pelajaran</button></footer>}
     {deleteTarget && <div className="subject-delete-confirm" role="alertdialog" aria-label="Konfirmasi hapus mata pelajaran">

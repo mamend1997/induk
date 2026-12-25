@@ -99,12 +99,14 @@ function validateId(value, label) {
 
 export function validateSubject(body) {
   const nama = typeof body.nama === "string" ? body.nama.trim() : "";
+  const kode = typeof body.kode === "string" ? body.kode.trim().toUpperCase() : "";
   const kategori = typeof body.kategori === "string" ? body.kategori : "";
   const namaGuru = typeof body.namaGuru === "string" ? body.namaGuru.trim() : "";
   if (!nama || nama.length > 120) throw new RequestError(400, "Nama mata pelajaran wajib diisi (maksimal 120 karakter).");
+  if (kode.length > 20) throw new RequestError(400, "Kode mapel maksimal 20 karakter.");
   if (!["Umum", "Mulok"].includes(kategori)) throw new RequestError(400, "Kategori mata pelajaran tidak valid.");
   if (!namaGuru || namaGuru.length > 120) throw new RequestError(400, "Nama guru wajib diisi (maksimal 120 karakter).");
-  return { nama, namaNormalisasi: nama.toLocaleLowerCase("id-ID"), kategori, namaGuru };
+  return { nama, namaNormalisasi: nama.toLocaleLowerCase("id-ID"), kode, kategori, namaGuru };
 }
 
 async function listSubjects(actor) {

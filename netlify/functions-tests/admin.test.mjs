@@ -40,23 +40,27 @@ test("admin handler fails closed without Firebase Admin credentials", async (con
   assert.match((await response.json()).error, /FIREBASE_SERVICE_ACCOUNT_JSON/);
 });
 
-test("subject validation trims fields and generates a normalized name", () => {
+test("subject validation trims fields, normalizes code, and generates a normalized name", () => {
   assert.deepEqual(validateSubject({
     nama: "  Bahasa Jawa  ",
+    kode: "  bj  ",
     kategori: "Mulok",
     namaGuru: "  Ibu Guru  ",
   }), {
     nama: "Bahasa Jawa",
     namaNormalisasi: "bahasa jawa",
+    kode: "BJ",
     kategori: "Mulok",
     namaGuru: "Ibu Guru",
   });
+  assert.equal(validateSubject({ nama: "IPA", kategori: "Umum", namaGuru: "Guru" }).kode, "");
 });
 
 test("subject validation rejects unsupported categories and empty required fields", () => {
   assert.throws(() => validateSubject({ nama: "IPA", kategori: "Bawaan", namaGuru: "Guru" }), /Kategori mata pelajaran tidak valid/);
   assert.throws(() => validateSubject({ nama: " ", kategori: "Umum", namaGuru: "Guru" }), /Nama mata pelajaran wajib diisi/);
   assert.throws(() => validateSubject({ nama: "IPA", kategori: "Umum", namaGuru: " " }), /Nama guru wajib diisi/);
+  assert.throws(() => validateSubject({ nama: "IPA", kode: "A".repeat(21), kategori: "Umum", namaGuru: "Guru" }), /Kode mapel maksimal 20 karakter/);
 });
 
 test("school identity validation accepts an empty logo and trims supplied fields", () => {
