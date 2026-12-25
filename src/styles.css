@@ -354,6 +354,7 @@ a { color: inherit; }
 .attendance-roster { display: grid; gap: 8px; max-height: 380px; overflow-y: auto; padding-right: 4px; }
 .attendance-roster-heading { display: flex; justify-content: space-between; gap: 12px; color: #354762; }
 .attendance-roster-heading span { color: #7d899a; }
+.attendance-roster-search { min-height: 36px; }
 .attendance-roster-row { display: grid; grid-template-columns: minmax(0,1fr) minmax(180px,.55fr); gap: 10px; padding: 8px; border: 1px solid #edf0f5; border-radius: 8px; background: #fafbfe; }
 .attendance-range-toggle { display: flex; }
 .month-picker { position: relative; }

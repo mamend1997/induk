@@ -318,7 +318,7 @@ function MonthPicker({ value, onChange, ariaLabel = "Pilih bulan" }) {
   </div>;
 }
 
-function CustomSelect({ value, onChange, options, placeholder = "Pilih...", className = "", menuClassName = "", ariaLabel, required = false, disabled = false, searchable = false }) {
+function CustomSelect({ value, onChange, options, placeholder = "Pilih...", className = "", menuClassName = "", ariaLabel, required = false, disabled = false, searchable = false, preferAbove = false }) {
   const listboxId = useId();
   const rootRef = useRef(null);
   const triggerRef = useRef(null);
@@ -355,7 +355,9 @@ function CustomSelect({ value, onChange, options, placeholder = "Pilih...", clas
       const maxHeight = Math.min(280, window.innerHeight * 0.45);
       const spaceBelow = window.innerHeight - bounds.bottom - 12;
       const spaceAbove = bounds.top - 12;
-      const openAbove = spaceBelow < Math.min(180, maxHeight) && spaceAbove > spaceBelow;
+      const openAbove = preferAbove
+        ? spaceAbove >= 180 || spaceAbove > spaceBelow
+        : spaceBelow < Math.min(180, maxHeight) && spaceAbove > spaceBelow;
       const availableHeight = Math.max(80, Math.min(maxHeight, openAbove ? spaceAbove : spaceBelow));
       const width = Math.min(Math.max(bounds.width, 180), window.innerWidth - 24);
       setMenuPosition({
@@ -5391,6 +5393,7 @@ function AttendanceModal({ record, students, classes = [], busy, onClose, onSave
   const [rangeStart, setRangeStart] = useState("");
   const [rangeEnd, setRangeEnd] = useState("");
   const [statuses, setStatuses] = useState({});
+  const [rosterSearch, setRosterSearch] = useState("");
   const [status, setStatus] = useState(record?.status || "Hadir");
   const classOptions = [...new Set([
     ...classes.map((item) => String(item.nama || "").trim()),
@@ -5399,6 +5402,8 @@ function AttendanceModal({ record, students, classes = [], busy, onClose, onSave
   const studentsInClass = students.filter(isActiveStudent)
     .filter((student) => String(student.kelas || "").trim() === kelas)
     .sort((left, right) => String(left.nama || "").localeCompare(String(right.nama || ""), "id"));
+  const filteredStudentsInClass = studentsInClass.filter((student) =>
+    String(student.nama || "").toLocaleLowerCase("id-ID").includes(rosterSearch.trim().toLocaleLowerCase("id-ID")));
   useEffect(() => {
     if (!record) setStatuses((current) => {
       const next = { ...current };
@@ -5453,11 +5458,13 @@ function AttendanceModal({ record, students, classes = [], busy, onClose, onSave
         </>}
         {kelas && <div className="attendance-roster span-two">
           <div className="attendance-roster-heading"><b>Daftar siswa · {kelas}</b><span>{studentsInClass.length} siswa</span></div>
-          {studentsInClass.map((student) => <div className="attendance-roster-row" key={student.id}>
+          <div className="search-field attendance-roster-search"><Search size={16} /><input value={rosterSearch} onChange={(event) => setRosterSearch(event.target.value)} placeholder="Cari nama siswa..." /></div>
+          {filteredStudentsInClass.map((student) => <div className="attendance-roster-row" key={student.id}>
             <Field label="Nama siswa"><input className="field" value={student.nama} readOnly /></Field>
-            <Field label="Status kehadiran" required><CustomSelect className="field" value={statuses[student.id] || "Hadir"} onChange={(event) => setStatuses((current) => ({ ...current, [student.id]: event.target.value }))} ariaLabel={`Status kehadiran ${student.nama}`} options={["Hadir", "Izin", "Sakit", "Alpa"]} /></Field>
+            <Field label="Status kehadiran" required><CustomSelect className="field" preferAbove value={statuses[student.id] || "Hadir"} onChange={(event) => setStatuses((current) => ({ ...current, [student.id]: event.target.value }))} ariaLabel={`Status kehadiran ${student.nama}`} options={["Hadir", "Izin", "Sakit", "Alpa"]} /></Field>
           </div>)}
           {!studentsInClass.length && <p className="muted">Tidak ada siswa aktif pada kelas ini.</p>}
+          {studentsInClass.length > 0 && !filteredStudentsInClass.length && <p className="muted">Nama siswa tidak ditemukan.</p>}
         </div>}
       </div>
       <footer className="modal-foot"><button type="button" className="button button-quiet" onClick={onClose}>Batal</button><button className="button button-primary" disabled={busy || !kelas || (!rangeMode ? !tanggal : (!rangeStart || !rangeEnd || rangeEnd < rangeStart)) || !studentsInClass.length}>{busy ? "Menyimpan..." : "Simpan Absensi"}</button></footer>
