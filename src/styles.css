@@ -376,13 +376,14 @@ a { color: inherit; }
 .field-label { color: #66748a; font-size: max(var(--text-min), calc(9px * var(--text-scale))); font-weight: 700; }
 .field-label i { color: #dc6468; font-style: normal; }
 .field { width: 100%; min-height: 36px; padding: 0 10px; border: 1px solid #e4e9f1; border-radius: 7px; outline: 0; color: #3f4e65; background: #fff; font-size: max(var(--text-min), calc(10px * var(--text-scale))); }
+.field-textarea { min-height: 78px; padding: 9px 10px; resize: vertical; }
 .field:focus { border-color: #95b4ed; box-shadow: 0 0 0 3px #eff4ff; }
 .field-help { color: #97a2b1; font-size: max(var(--text-min), calc(8px * var(--text-scale))); line-height: 1.5; }
 .file-field { padding: 6px; font-size: max(var(--text-min), calc(9px * var(--text-scale))); }
 .upload-preview { grid-column: 1 / -1; display: flex; align-items: center; gap: 9px; padding: 7px; border: 1px solid #edf0f5; border-radius: 8px; color: #65748a; font-size: max(var(--text-min), calc(9px * var(--text-scale))); }
 .upload-preview img { width: 42px; height: 42px; border-radius: 6px; object-fit: cover; }
 .upload-preview .icon-btn { margin-left: auto; }
-.student-photo-section { display: grid; gap: 10px; padding: 12px; border: 1px solid #e8edf5; border-radius: 9px; background: #f9fbfe; }
+.student-photo-section, .student-extra-section { display: grid; gap: 10px; padding: 12px; border: 1px solid #e8edf5; border-radius: 9px; background: #f9fbfe; }
 .student-photo-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .student-photo-heading h3 { margin: 0; color: #354762; font: 700 12px Manrope,sans-serif; font-size: max(var(--text-min), calc(12px * var(--text-scale))); }
 .student-photo-heading span { color: #8390a3; font-size: max(var(--text-min), calc(9px * var(--text-scale))); }

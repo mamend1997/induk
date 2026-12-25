@@ -67,6 +67,51 @@ const NAV_ITEMS = [
   ["laporan", "Laporan", BarChart3],
   ["pengaturan", "Pengaturan", Settings],
 ];
+const OPTIONAL_STUDENT_FIELD_GROUPS = [
+  {
+    title: "Informasi Tambahan Siswa",
+    fields: [
+      { key: "nisn", label: "NISN", inputMode: "numeric" },
+      { key: "nik_siswa", label: "NIK Siswa", inputMode: "numeric" },
+      { key: "no_kk", label: "No. Kartu Keluarga (KK)", inputMode: "numeric" },
+      { key: "agama", label: "Agama" },
+      { key: "asal_sekolah_sebelumnya", label: "Asal Sekolah Sebelumnya" },
+      { key: "npsn_sekolah_asal", label: "NPSN Sekolah Asal", inputMode: "numeric" },
+      { key: "no_whatsapp_siswa", label: "No. WhatsApp Calon Siswa", type: "tel" },
+      { key: "email_siswa_orang_tua", label: "Email Siswa / Orang Tua", type: "email" },
+      { key: "anak_ke", label: "Anak ke-", inputMode: "numeric" },
+      { key: "jumlah_saudara", label: "Jumlah Saudara", inputMode: "numeric" },
+      { key: "hobi", label: "Hobi" },
+      { key: "cita_cita", label: "Cita-cita" },
+      { key: "berat_badan", label: "Berat Badan (kg)", inputMode: "decimal" },
+      { key: "tinggi_badan", label: "Tinggi Badan (cm)", inputMode: "decimal" },
+      { key: "lingkar_kepala", label: "Lingkar Kepala (cm)", inputMode: "decimal" },
+    ],
+  },
+  {
+    title: "Data Ayah",
+    fields: [
+      { key: "nik_ayah", label: "NIK Ayah", inputMode: "numeric" },
+      { key: "nama_ayah", label: "Nama Ayah" },
+      { key: "pendidikan_terakhir_ayah", label: "Pendidikan Terakhir Ayah" },
+      { key: "pekerjaan_ayah", label: "Pekerjaan Ayah" },
+      { key: "penghasilan_ayah_per_bulan", label: "Penghasilan Ayah per Bulan" },
+      { key: "no_telepon_ayah", label: "No. Telepon / WA Ayah", type: "tel" },
+    ],
+  },
+  {
+    title: "Data Ibu dan Alamat",
+    fields: [
+      { key: "nik_ibu", label: "NIK Ibu", inputMode: "numeric" },
+      { key: "nama_ibu", label: "Nama Ibu" },
+      { key: "pendidikan_terakhir_ibu", label: "Pendidikan Terakhir Ibu" },
+      { key: "pekerjaan_ibu", label: "Pekerjaan Ibu" },
+      { key: "penghasilan_ibu_per_bulan", label: "Penghasilan Ibu per Bulan" },
+      { key: "no_telepon_ibu", label: "No. Telepon / WA Ibu", type: "tel" },
+      { key: "alamat_lengkap", label: "Alamat Lengkap", multiline: true },
+    ],
+  },
+];
 const COLORS = ["#2563eb", "#10b981", "#f59e0b", "#8b5cf6", "#06b6d4"];
 const emptyData = { siswa: [], nilai: [], foto: [], absensi: [] };
 const DATA_COLLECTIONS = Object.keys(emptyData);
@@ -2198,6 +2243,9 @@ function StudentPreviewModal({ record, onClose }) {
         <Detail label="Nama wali" value={record.nama_wali} />
         <Detail label="No. HP wali" value={record.no_hp_wali} />
         <Detail label="Status data" value={record.status_data || (isStudentComplete(record) ? "Lengkap" : "Belum Lengkap")} />
+        {OPTIONAL_STUDENT_FIELD_GROUPS.flatMap((group) => group.fields).map((field) => (
+          <Detail key={field.key} label={field.label} value={record[field.key]} />
+        ))}
       </div>
     </div>
     <footer className="modal-foot"><button type="button" className="button button-primary" onClick={onClose}>Tutup</button></footer>
@@ -2245,6 +2293,9 @@ function StudentModal({ record, classes, year, focusPhoto, busy, onClose, onSave
     jenis_kelamin: record?.jenis_kelamin || "", tempat_lahir: record?.tempat_lahir || "",
     tanggal_lahir: record?.tanggal_lahir || "", nama_wali: record?.nama_wali || "",
     no_hp_wali: record?.no_hp_wali || "",
+    ...Object.fromEntries(OPTIONAL_STUDENT_FIELD_GROUPS.flatMap((group) => group.fields.map((field) => [
+      field.key, String(record?.[field.key] ?? ""),
+    ]))),
   });
   const [photoFiles, setPhotoFiles] = useState({ "Semester 1": null, "Semester 2": null });
   const [photoPreviews, setPhotoPreviews] = useState({});
@@ -2295,6 +2346,14 @@ function StudentModal({ record, classes, year, focusPhoto, busy, onClose, onSave
     <Field label="Kelas" required>{classes.length ? <CustomSelect className="field" value={form.kelas} onChange={change("kelas")} required ariaLabel="Kelas" placeholder="Pilih kelas" options={[{ value: "", label: "Pilih kelas", disabled: true }, ...classNames]} /> : <input className="field" value={form.kelas} onChange={change("kelas")} required />}</Field><Field label="Jenis kelamin" required><CustomSelect className="field" value={form.jenis_kelamin} onChange={change("jenis_kelamin")} required ariaLabel="Jenis kelamin" placeholder="Pilih jenis kelamin" options={[{ value: "", label: "Pilih jenis kelamin", disabled: true }, "Laki-laki", "Perempuan"]} /></Field>
     <Field label="Tempat lahir" required><input className="field" value={form.tempat_lahir} onChange={change("tempat_lahir")} required /></Field><Field label="Tanggal lahir" required><DatePicker ariaLabel="Tanggal lahir" value={form.tanggal_lahir} onChange={change("tanggal_lahir")} required /></Field>
     <Field label="Nama wali" required><input className="field" value={form.nama_wali} onChange={change("nama_wali")} required /></Field><Field label="No. HP wali" required><input className="field" type="text" inputMode="numeric" autoComplete="tel-national" maxLength={10} pattern="[0-9]{1,10}" value={form.no_hp_wali} onChange={changeDigits("no_hp_wali")} required /></Field>
+    {OPTIONAL_STUDENT_FIELD_GROUPS.map((group) => <section className="student-extra-section span-two" key={group.title}>
+      <div className="student-photo-heading"><h3>{group.title}</h3><span>Opsional - bisa dilengkapi kapan saja</span></div>
+      <div className="form-grid">{group.fields.map((field) => <Field label={field.label} key={field.key}>
+        {field.multiline
+          ? <textarea className="field field-textarea" rows={3} value={form[field.key]} onChange={change(field.key)} />
+          : <input className="field" type={field.type || "text"} inputMode={field.inputMode} value={form[field.key]} onChange={change(field.key)} />}
+      </Field>)}</div>
+    </section>)}
     <section className="student-photo-section span-two" ref={photoSection}>
       <div className="student-photo-heading"><h3>Foto Semester</h3><span>Opsional · {year}</span></div>
       <div className="student-photo-fields">
