@@ -3,7 +3,7 @@ import { DeleteObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { createFirebaseAdminServices, FieldValue, FirebaseRestError } from "./firebase-admin-rest.mjs";
 import { FirebaseTokenVerificationError, verifyFirebaseIdToken } from "./firebase-token.mjs";
 
-const TRASHABLE_COLLECTIONS = new Set(["siswa", "nilai", "foto", "absensi"]);
+const TRASHABLE_COLLECTIONS = new Set(["siswa", "alumni", "nilai", "foto", "absensi"]);
 const ALLOWED_ROLES = new Set(["Admin", "Guru"]);
 const ALLOWED_SCHOOL_LEVELS = new Set(["PAUD", "SD", "MI", "SMP", "MTs", "SMA", "MA", "SMK"]);
 const MAX_REQUEST_BYTES = 500 * 1024;
