@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { authenticatedPost } from "./authenticated-request.js";
+import { authenticatedPost, authenticatedPostBlob } from "./authenticated-request.js";
 
 const messages = {
   unavailable: "offline",
@@ -51,6 +51,29 @@ test("does not refresh the Firebase ID token for non-authentication errors", asy
       /forbidden/,
     );
     assert.deepEqual(tokenCalls, [false]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("refreshes the token and returns the response blob for authenticated downloads", async () => {
+  const originalFetch = globalThis.fetch;
+  const tokenCalls = [];
+  let requests = 0;
+  globalThis.fetch = async () => {
+    requests += 1;
+    return requests === 1
+      ? new Response(JSON.stringify({ error: "expired" }), { status: 401 })
+      : new Response(new Blob(["photo bytes"], { type: "image/jpeg" }), { status: 200 });
+  };
+
+  try {
+    const blob = await authenticatedPostBlob({
+      async getIdToken(forceRefresh) { tokenCalls.push(forceRefresh); return "token"; },
+    }, "/api/photo-storage", { action: "download" }, messages);
+    assert.equal(await blob.text(), "photo bytes");
+    assert.equal(blob.type, "image/jpeg");
+    assert.deepEqual(tokenCalls, [false, true]);
   } finally {
     globalThis.fetch = originalFetch;
   }

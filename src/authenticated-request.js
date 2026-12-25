@@ -1,4 +1,4 @@
-export async function authenticatedPost(user, endpoint, payload, messages) {
+async function authenticatedPostResponse(user, endpoint, payload, messages) {
   const send = async (forceRefresh) => {
     const token = await user.getIdToken(forceRefresh);
     try {
@@ -17,10 +17,25 @@ export async function authenticatedPost(user, endpoint, payload, messages) {
 
   let response = await send(false);
   if (response.status === 401) response = await send(true);
+  return response;
+}
 
+export async function authenticatedPost(user, endpoint, payload, messages) {
+  const response = await authenticatedPostResponse(user, endpoint, payload, messages);
   let result;
   try { result = await response.json(); }
   catch { throw new Error(messages.invalidResponse); }
   if (!response.ok) throw new Error(result.error || `${messages.failed} (${response.status}).`);
   return result;
+}
+
+export async function authenticatedPostBlob(user, endpoint, payload, messages) {
+  const response = await authenticatedPostResponse(user, endpoint, payload, messages);
+  if (!response.ok) {
+    let result;
+    try { result = await response.json(); }
+    catch { throw new Error(messages.invalidResponse); }
+    throw new Error(result.error || `${messages.failed} (${response.status}).`);
+  }
+  return response.blob();
 }

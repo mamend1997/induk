@@ -291,6 +291,32 @@ async function handleReadPhoto(body, actor) {
   return jsonResponse(200, { url, expiresIn: SIGNED_URL_SECONDS });
 }
 
+async function handleDownloadPhoto(body, actor) {
+  const photoId = typeof body.photoId === "string" ? body.photoId.trim() : "";
+  if (!/^[a-f0-9]{64}$/i.test(photoId)) throw new RequestError(400, "ID foto tidak valid.");
+  const photoSnapshot = await actor.db.collection("foto").doc(photoId).get();
+  const photo = photoSnapshot.data();
+  if (!photoSnapshot.exists || photo?.storageProvider !== "r2" || typeof photo.storagePath !== "string") {
+    throw new RequestError(404, "Foto tidak ditemukan.");
+  }
+  const student = await getStudent(actor.db, photo.studentId);
+  assertClassAccess(actor, photo.kelas || student.kelas);
+  const { bucket, client } = getR2Resources();
+  const object = await client.send(new GetObjectCommand({
+    Bucket: bucket,
+    Key: photo.storagePath,
+  }));
+  if (!object.Body) throw new RequestError(502, "Berkas foto dari penyimpanan kosong.");
+  const bytes = await object.Body.transformToByteArray();
+  return new Response(bytes, {
+    status: 200,
+    headers: {
+      "Cache-Control": "no-store",
+      "Content-Type": "image/jpeg",
+    },
+  });
+}
+
 async function handleDeletePhoto(body, actor) {
   if (actor.role !== "Admin") throw new RequestError(403, "Hanya Admin yang dapat menghapus foto.");
   const photoId = typeof body.photoId === "string" ? body.photoId.trim() : "";
@@ -320,6 +346,7 @@ export default async function photoStorageHandler(request) {
       case "finish-upload": return await handleFinishUpload(body, actor);
       case "cleanup-upload": return await handleCleanupUpload(body, actor);
       case "read": return await handleReadPhoto(body, actor);
+      case "download": return await handleDownloadPhoto(body, actor);
       case "delete": return await handleDeletePhoto(body, actor);
       default: throw new RequestError(400, "Aksi penyimpanan foto tidak dikenal.");
     }

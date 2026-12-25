@@ -5,6 +5,7 @@ import {
   ArcElement, BarElement, CategoryScale, Chart as ChartJS, Legend, LinearScale, Tooltip,
 } from "chart.js";
 import ChartDataLabels from "chartjs-plugin-datalabels";
+import JSZip from "jszip";
 import { Bar, Doughnut } from "react-chartjs-2";
 import {
   addDoc, collection, deleteField, doc, getDocsFromServer, onSnapshot, query, serverTimestamp, updateDoc, where, writeBatch,
@@ -20,7 +21,7 @@ import {
   Printer, Trash2, Upload, UserCog, UserRound, Users, X,
 } from "lucide-react";
 import { auth, db, isFirebaseConfigured, storage } from "./firebase";
-import { photoStorageRequest, uploadPhotoToR2 } from "./photo-storage";
+import { photoStorageBlobRequest, photoStorageRequest, uploadPhotoToR2 } from "./photo-storage";
 import { adminRequest } from "./admin";
 import { parseAppRoute, routeForPage } from "./routes";
 import { getPortraitCropRect } from "./photo-crop";
@@ -2348,7 +2349,7 @@ function App() {
       {tab === "absensi" && <AttendancePage students={displayData.siswa} records={displayData.absensi} year={year} academicYears={academicYears} canAdd={year === activeYear} onAdd={() => openAttendance()} onPreview={previewAttendance} onEdit={openAttendance} onDelete={(record) => openDelete("absensi", record, `absensi ${record.siswa || "siswa"} tanggal ${record.tanggal || "—"}`)} isAdmin={isAdmin} />}
       {tab === "buku" && <BookPage students={activeStudents} selected={activeStudent} setSelectedId={setSelectedId} grades={yearGrades} photos={yearPhotos} year={year} schoolIdentity={schoolIdentity} onEdit={openStudent} />}
       {tab === "nilai" && <GradesPage students={displayData.siswa} grades={yearGrades} year={year} busy={busy} onAdd={() => openGrade()} onSubjects={openSubjects} onPreview={previewGrade} onEdit={openGrade} onDelete={(record) => openDelete("nilai", record, `${record.mata_pelajaran} · ${resolveStudentForRecord(record, displayData.siswa)?.nama || record.siswa || "siswa"}`)} onDeleteMany={removeGrades} isAdmin={isAdmin} />}
-      {tab === "foto" && <PhotosPage students={displayData.siswa} photos={yearPhotos} onManageStudents={() => setTab("siswa")} onDelete={(record) => openDelete("foto", record, `foto ${resolveStudentForRecord(record, displayData.siswa)?.nama || record.siswa || "siswa"}`)} isAdmin={isAdmin} />}
+      {tab === "foto" && <PhotosPage students={displayData.siswa} photos={yearPhotos} year={year} onManageStudents={() => setTab("siswa")} onDelete={(record) => openDelete("foto", record, `foto ${resolveStudentForRecord(record, displayData.siswa)?.nama || record.siswa || "siswa"}`)} isAdmin={isAdmin} />}
       {tab === "laporan" && <ReportsPage students={reportStudents} subjects={yearSubjectNames} grades={yearGrades} year={year} isAdmin={isAdmin} busy={busy} onBackfillEnrollments={backfillEnrollments} onExport={async () => {
         const rows = [["No", "NIS", "Nama Siswa", "Kelas", "Cakupan Ujian", "Jumlah Mapel Dinilai", "Rata-rata Ujian Semester"]];
         buildStudentReports(reportStudents, yearGrades, yearSubjectNames).forEach((student, index) => rows.push([
@@ -3146,13 +3147,15 @@ function GradesPage({ students, grades, year, busy, onAdd, onSubjects, onPreview
   </>;
 }
 
-function PhotosPage({ students, photos, onManageStudents, onDelete, isAdmin }) {
+function PhotosPage({ students, photos, year, onManageStudents, onDelete, isAdmin }) {
   const [query, setQuery] = useState("");
   const [classFilter, setClassFilter] = useState("Semua kelas");
   const [semesterFilter, setSemesterFilter] = useState("Semua semester");
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [downloadOpen, setDownloadOpen] = useState(false);
+  const getPhotoClass = (photo) => photo.kelas || resolveStudentForRecord(photo, students)?.kelas || "";
   const classOptions = [...new Set(photos
-    .map((photo) => photo.kelas || resolveStudentForRecord(photo, students)?.kelas)
+    .map(getPhotoClass)
     .filter(Boolean))]
     .sort((left, right) => String(left).localeCompare(String(right), "id"));
   const activeFilters = Number(classFilter !== "Semua kelas") + Number(semesterFilter !== "Semua semester");
@@ -3162,7 +3165,7 @@ function PhotosPage({ students, photos, onManageStudents, onDelete, isAdmin }) {
       && (classFilter === "Semua kelas" || (item.kelas || owner?.kelas) === classFilter)
       && (semesterFilter === "Semua semester" || item.semester?.startsWith(semesterFilter));
   });
-  return <><PageTitle eyebrow="DOKUMENTASI SISWA" title="Foto Semester" description="Simpan foto perkembangan siswa per semester dalam arsip digital." action={<button className="button button-primary" onClick={onManageStudents}><Users size={16} /> Buka Data Siswa</button>} />
+  return <><PageTitle eyebrow="DOKUMENTASI SISWA" title="Foto Semester" description="Simpan foto perkembangan siswa per semester dalam arsip digital." action={<div className="page-actions"><button type="button" className="button button-quiet" onClick={() => setDownloadOpen(true)}><ArrowDownToLine size={16} /> Unduh Foto ZIP</button><button type="button" className="button button-primary" onClick={onManageStudents}><Users size={16} /> Buka Data Siswa</button></div>} />
     <div className="panel page-panel"><div className="toolbar student-toolbar"><div className="search-field"><Search size={16} /><input placeholder="Cari nama siswa..." value={query} onChange={(event) => setQuery(event.target.value)} /></div><button type="button" className={`button ${activeFilters ? "button-primary" : "button-quiet"} student-filter-toggle`} aria-expanded={filtersOpen} aria-controls="photo-filter-fields" onClick={() => setFiltersOpen((open) => !open)}><Filter size={15} /> Filter{activeFilters > 0 && <span className="filter-count">{activeFilters}</span>}</button><span className="result-count">{filtered.length} foto</span></div>
       {filtersOpen && <div id="photo-filter-fields" className="student-filter-fields">
         <Field label="Kelas"><CustomSelect className="filter-select" value={classFilter} onChange={(event) => setClassFilter(event.target.value)} ariaLabel="Filter kelas foto" options={["Semua kelas", ...classOptions]} /></Field>
@@ -3170,7 +3173,118 @@ function PhotosPage({ students, photos, onManageStudents, onDelete, isAdmin }) {
         {activeFilters > 0 && <button type="button" className="button button-quiet button-small clear-student-filters" onClick={() => { setClassFilter("Semua kelas"); setSemesterFilter("Semua semester"); }}>Reset filter</button>}
       </div>}
       {filtered.length ? <div className="photo-grid">{filtered.map((item) => <article className="photo-card" key={item.id}><PhotoAnchor photo={item} className="photo-card-image"><PhotoImage photo={item} alt={`Foto ${recordStudentName(item, students)}`} fallback={<Album size={27} />} /></PhotoAnchor><div className="photo-card-copy"><div><b>{recordStudentName(item, students)}</b><span>{displaySemester(item.semester)} · {item.tahunPelajaran || "—"}</span></div><div className="row-actions"><PhotoAnchor photo={item} className="row-icon" title="Lihat foto"><ArrowDownToLine size={15} /></PhotoAnchor>{isAdmin && <button className="row-icon danger-icon" onClick={() => onDelete(item)} title="Hapus"><Trash2 size={15} /></button>}</div></div></article>)}</div> : <EmptyState text="Belum ada foto untuk tahun pelajaran ini." action="+ Buka Data Siswa" onClick={onManageStudents} />}
-    </div></>;
+    </div>
+    {downloadOpen && <PhotoZipDownloadModal photos={photos} students={students} year={year} onClose={() => setDownloadOpen(false)} />}
+  </>;
+}
+
+function PhotoZipDownloadModal({ photos, students, year, onClose }) {
+  const [className, setClassName] = useState("");
+  const [semester, setSemester] = useState("");
+  const [downloading, setDownloading] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const getPhotoClass = (photo) => photo.kelas || resolveStudentForRecord(photo, students)?.kelas || "";
+  const classOptions = [...new Set(photos.map(getPhotoClass).filter(Boolean))]
+    .sort((left, right) => String(left).localeCompare(String(right), "id"));
+  const matchingPhotos = photos.filter((photo) => getPhotoClass(photo) === className
+    && Boolean(semester)
+    && photo.semester?.startsWith(semester));
+
+  const downloadArchive = async () => {
+    if (!matchingPhotos.length) return;
+    setDownloading(true);
+    setError("");
+    setSuccess("");
+    try {
+      const archive = new JSZip();
+      const usedNames = new Map();
+      for (let index = 0; index < matchingPhotos.length; index += 1) {
+        const photo = matchingPhotos[index];
+        const blob = await getPhotoBlobForDownload(photo);
+        const student = resolveStudentForRecord(photo, students);
+        const studentName = safeArchiveName(student?.nama || photo.siswa || `Siswa-${index + 1}`);
+        const baseName = `${studentName} - ${semester}`;
+        const duplicateCount = usedNames.get(baseName) || 0;
+        usedNames.set(baseName, duplicateCount + 1);
+        const extension = photoFileExtension(blob.type);
+        const duplicateSuffix = duplicateCount ? ` (${duplicateCount + 1})` : "";
+        archive.file(`${baseName}${duplicateSuffix}.${extension}`, blob);
+      }
+
+      const content = await archive.generateAsync({
+        type: "blob",
+        compression: "DEFLATE",
+        compressionOptions: { level: 6 },
+      });
+      const downloadUrl = URL.createObjectURL(content);
+      const link = document.createElement("a");
+      link.href = downloadUrl;
+      link.download = `Foto-${safeArchiveName(className)}-${safeArchiveName(semester)}-${safeArchiveName(year)}.zip`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+      setSuccess(`File ZIP berisi ${matchingPhotos.length} foto berhasil dibuat.`);
+    } catch (downloadError) {
+      setError(`Unduhan ZIP gagal: ${getError(downloadError)}`);
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  return <Modal title="Unduh Foto Semester" onClose={onClose}>
+    <div className="modal-body form-grid photo-download-form">
+      <Field label="Kelas" required>
+        <CustomSelect className="field" value={className} onChange={(event) => { setClassName(event.target.value); setSuccess(""); }} required ariaLabel="Pilih kelas untuk unduh foto" placeholder="Pilih kelas" options={[{ value: "", label: "Pilih kelas", disabled: true }, ...classOptions]} />
+      </Field>
+      <Field label="Semester" required>
+        <CustomSelect className="field" value={semester} onChange={(event) => { setSemester(event.target.value); setSuccess(""); }} required ariaLabel="Pilih semester untuk unduh foto" placeholder="Pilih semester" options={[{ value: "", label: "Pilih semester", disabled: true }, "Semester 1", "Semester 2"]} />
+      </Field>
+      {className && semester && <p className="photo-download-count">{matchingPhotos.length} foto tersedia untuk {className} · {semester} · {year}.</p>}
+      {error && <div className="form-error span-two">{error}</div>}
+      {success && <div className="photo-download-success span-two" role="status">{success}</div>}
+    </div>
+    <footer className="modal-foot">
+      <button type="button" className="button button-quiet" onClick={onClose} disabled={downloading}>Tutup</button>
+      <button type="button" className="button button-primary" onClick={downloadArchive} disabled={downloading || !matchingPhotos.length}>
+        <ArrowDownToLine size={16} /> {downloading ? "Menyiapkan ZIP..." : "Unduh ZIP"}
+      </button>
+    </footer>
+  </Modal>;
+}
+
+async function getPhotoBlobForDownload(photo) {
+  if (photo.storageProvider === "r2") {
+    return photoStorageBlobRequest("download", { photoId: photo.id });
+  }
+  if (photo.storagePath) {
+    if (!storage) throw new Error("Firebase Storage belum dikonfigurasi untuk foto ini.");
+    return getBlob(ref(storage, photo.storagePath));
+  }
+  if (isExternalPhotoUrl(photo.url)) {
+    const response = await fetch(photo.url);
+    if (!response.ok) throw new Error(`Foto gagal diunduh (HTTP ${response.status}).`);
+    return response.blob();
+  }
+  throw new Error("Foto tidak memiliki berkas sumber yang dapat diunduh.");
+}
+
+function safeArchiveName(value) {
+  return String(value || "")
+    .normalize("NFKC")
+    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, "-")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[. ]+$/g, "")
+    .slice(0, 100) || "Foto";
+}
+
+function photoFileExtension(contentType) {
+  const extension = String(contentType || "").split("/")[1]?.toLowerCase().split(";")[0];
+  if (extension === "jpeg" || extension === "jpg") return "jpg";
+  if (["png", "webp", "gif"].includes(extension)) return extension;
+  return "jpg";
 }
 
 function ReportsPage({ students, subjects, grades, year, isAdmin, busy, onBackfillEnrollments, onExport }) {
