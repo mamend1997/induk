@@ -1626,6 +1626,7 @@ function App() {
   const saveRecord = async (name, id, values, photoDrafts = {}) => {
     if (isDemoMode && !((name === "siswa" || name === "alumni") && !id) && preventDemoMutation()) return;
     setBusy(true);
+    let saveStage = "";
     let photoIncluded = false;
     let photoLabels = [];
     try {
@@ -1649,6 +1650,7 @@ function App() {
         if (normalizedValues.tanggal_masuk && !isValidIsoDate(normalizedValues.tanggal_masuk)) {
           throw new Error("Tanggal masuk sekolah tidak valid.");
         }
+        saveStage = "validasi NIS pada layanan administrator";
         const duplicateNis = await adminRequest("check-student-nis", {
           nis: normalizedValues.nis,
           ...(id ? { excludeStudentId: id } : {}),
@@ -1661,7 +1663,10 @@ function App() {
           status_data: isStudentComplete(normalizedValues) ? "Lengkap" : "Belum Lengkap",
         };
         let studentId = id;
-        if (id) await updateStudentAndLinkedRecords(id, studentValues);
+        if (id) {
+          saveStage = "penyimpanan siswa dan data terkait di Firestore";
+          await updateStudentAndLinkedRecords(id, studentValues);
+        }
         else {
           const studentRef = doc(collection(db, name));
           const batch = writeBatch(db);
@@ -1674,6 +1679,7 @@ function App() {
             createdAt: serverTimestamp(),
             createdBy: user.uid,
           });
+          saveStage = "penyimpanan siswa dan penempatan kelas di Firestore";
           await batch.commit();
           studentId = studentRef.id;
         }
@@ -1780,7 +1786,16 @@ function App() {
       toastMessage(photoIncluded
         ? `Data siswa dan foto ${photoLabels.join(" dan ")} berhasil disimpan.`
         : id ? "Perubahan berhasil disimpan." : "Data berhasil ditambahkan.");
-    } catch (error) { toastMessage(name === "nilai" ? getGradeSaveError(error) : getError(error)); }
+    } catch (error) {
+      const errorMessage = getError(error);
+      const isPermissionError = String(error?.code || "").includes("permission-denied")
+        || errorMessage.toLowerCase().includes("missing or insufficient permissions");
+      toastMessage(name === "nilai"
+        ? getGradeSaveError(error)
+        : name === "siswa" && isPermissionError
+          ? `${errorMessage} (tahap: ${saveStage || "penyimpanan data siswa"})`
+          : errorMessage);
+    }
     finally { setBusy(false); }
   };
   const removeRecord = async (name, record) => {
