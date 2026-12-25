@@ -3552,16 +3552,6 @@ function StudentPreviewModal({ title = "Pratinjau data siswa", record, photos = 
   });
   return <Modal title={title} onClose={onClose} wide>
     <div className="modal-body">
-      <section className="student-extra-section student-preview-photos">
-        <div className="student-photo-heading"><h3>Foto Semester</h3></div>
-        {sortedPhotos.length
-          ? <div className="student-photo-gallery">{sortedPhotos.map((photo) => <PhotoAnchor className="student-photo-card" key={photo.id} photo={photo}>
-            <PhotoImage photo={photo} alt={`Foto ${photo.semester || "semester"}`} />
-            <span>{photo.semester || "Foto semester"}</span>
-            {photo.tahunPelajaran && <small>Tahun pelajaran {photo.tahunPelajaran}</small>}
-          </PhotoAnchor>)}</div>
-          : <p className="muted">Belum ada foto semester.</p>}
-      </section>
       <div className="detail-grid">
         <Detail label="NIS" value={record.nis} />
         <Detail label="Nama lengkap" value={record.nama} />
@@ -3576,6 +3566,16 @@ function StudentPreviewModal({ title = "Pratinjau data siswa", record, photos = 
           <Detail key={field.key} label={field.label} value={record[field.key]} />
         ))}
       </div>
+      <section className="student-extra-section student-preview-photos">
+        <div className="student-photo-heading"><h3>Foto Semester</h3></div>
+        {sortedPhotos.length
+          ? <div className="student-photo-gallery">{sortedPhotos.map((photo) => <PhotoAnchor className="student-photo-card" key={photo.id} photo={photo}>
+            <PhotoImage photo={photo} alt={`Foto ${photo.semester || "semester"}`} />
+            <span>{photo.semester || "Foto semester"}</span>
+            {photo.tahunPelajaran && <small>Tahun pelajaran {photo.tahunPelajaran}</small>}
+          </PhotoAnchor>)}</div>
+          : <p className="muted">Belum ada foto semester.</p>}
+      </section>
       <section className="student-extra-section student-event-history">
         <div className="student-photo-heading"><h3>Riwayat Status Siswa</h3></div>
         {events.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Tanggal</th><th>Tahun Pelajaran</th><th>Status / Peristiwa</th><th>Keterangan</th></tr></thead><tbody>{events.map((event) => <tr key={event.id}><td>{formatDateId(event.createdAt)}</td><td>{event.tahunPelajaran}</td><td>{event.jenis} · {event.kelas}</td><td>{event.detail || "—"}</td></tr>)}</tbody></table></div> : <p className="muted">Belum ada riwayat perubahan status.</p>}
