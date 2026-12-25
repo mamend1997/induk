@@ -3,8 +3,40 @@ import assert from "node:assert/strict";
 import {
   academicYearForDate, aggregateGradesByStudentSubject, attendanceSemesterForDate, average, buildEnrollmentBackfill, buildStudentReports, compareClassThenName, createStudentResolver, filterAttendanceByYear, filterByYear, formatDateId, getCalendarDays, getClassesForYear, getNextClassName, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput,
   getActiveTeacherNames, getAvailableYears, getClassGradeLevels, getStudentPhotoRecords, getStudentRecordsToRename, isStudentInFinalGrade, planStudentRollover, recordBelongsToStudent, resolveStudentForRecord, semesterDraftScore, semesterPrimaryRecord,
-  semesterSubjectAverage, sanitizeNumericInput,
+  semesterSubjectAverage, sanitizeNumericInput, reconcileImportedStudentClasses, getStudentGradeHistory,
 } from "./data.js";
+
+test("reconciles imported class names and reports unregistered classes", () => {
+  const result = reconcileImportedStudentClasses([
+    { nama: "Alya", kelas: "  kelas   1a " },
+    { nama: "Budi", kelas: "Kelas 2" },
+  ], [{ nama: "Kelas 1A" }]);
+
+  assert.deepEqual(result.students, [
+    { nama: "Alya", kelas: "Kelas 1A" },
+    { nama: "Budi", kelas: "Kelas 2" },
+  ]);
+  assert.deepEqual(result.missingClasses, ["Kelas 2"]);
+});
+
+test("groups full grade history across years without merging ambiguous names", () => {
+  const student = { id: "s1", nama: "Nama Sama" };
+  const grades = [
+    { id: "old", studentId: "s1", mata_pelajaran: "Matematika", semester: "Semester 2 (2024/2025)", tahunPelajaran: "2024/2025", nilai: 80 },
+    { id: "current", studentId: "s1", mata_pelajaran: "IPA", semester: "Semester 1 (2025/2026)", tahunPelajaran: "2025/2026", nilai: 90 },
+    { id: "empty", studentId: "s1", mata_pelajaran: "Fisika", semester: "Semester 1 (2026/2027)", tahunPelajaran: "2026/2027", nilai: "" },
+    { id: "ambiguous", siswa: "Nama Sama", mata_pelajaran: "Bahasa", semester: "Semester 1 (2025/2026)", tahunPelajaran: "2025/2026", nilai: 70 },
+    { id: "other", studentId: "s2", siswa: "Nama Sama", mata_pelajaran: "Lain", semester: "Semester 1 (2025/2026)", nilai: 60 },
+  ];
+
+  const history = getStudentGradeHistory(student, grades, [student, { id: "s2", nama: "Nama Sama" }]);
+  assert.deepEqual(history.map(({ tahunPelajaran, semester, records }) => [
+    tahunPelajaran, semester, records.map(({ id }) => id),
+  ]), [
+    ["2025/2026", "Semester 1", ["current"]],
+    ["2024/2025", "Semester 2", ["old"]],
+  ]);
+});
 
 test("maps school education levels to valid class grade options", () => {
   assert.deepEqual(getClassGradeLevels("SD"), ["I", "II", "III", "IV", "V", "VI"]);

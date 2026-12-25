@@ -508,20 +508,32 @@ async function softDeleteUser(body, actor) {
   return jsonResponse(200, { deleted: true });
 }
 
-async function studentHasRelatedRecords(db, studentId, studentName) {
-  const related = await Promise.all(["nilai", "foto", "absensi"].map(async (name) => {
-    const collectionRef = db.collection(name);
+export async function findStudentRelatedRecords(db, studentId, studentName) {
+  const sameNameStudents = studentName
+    ? await db.collection("siswa").where("nama", "==", studentName).get()
+    : { docs: [] };
+  const related = await Promise.all(["nilai", "foto", "absensi"].map(async (collectionName) => {
+    const collectionRef = db.collection(collectionName);
     const [byId, byName] = await Promise.all([
       collectionRef.where("studentId", "==", studentId).get(),
       studentName ? collectionRef.where("siswa", "==", studentName).get() : Promise.resolve({ docs: [] }),
     ]);
-    const ids = new Set(byId.docs.map((item) => item.id));
+    const docs = new Map(byId.docs.map((item) => [item.id, { collectionName, recordId: item.id }]));
     byName.docs.forEach((item) => {
-      if (!item.data().studentId) ids.add(item.id);
+      if (!item.data().studentId) {
+        const legacyRecord = {
+          collectionName,
+          recordId: item.id,
+        };
+        if (sameNameStudents.docs.length !== 1 || sameNameStudents.docs[0].id !== studentId) {
+          legacyRecord.ambiguous = true;
+        }
+        docs.set(item.id, legacyRecord);
+      }
     });
-    return ids.size;
+    return [...docs.values()];
   }));
-  return related.reduce((total, count) => total + count, 0);
+  return related.flat();
 }
 
 async function clearStudentDeleteLock(studentRef) {
@@ -543,11 +555,12 @@ function getItemName(collectionName, data, recordId) {
   return data.nama || data.siswa || data.mata_pelajaran || data.email || recordId;
 }
 
-async function moveRecordToTrash(actor, collectionName, recordId) {
+export async function moveRecordToTrash(actor, collectionName, recordId) {
   if (!TRASHABLE_COLLECTIONS.has(collectionName)) throw new RequestError(400, "Jenis data tidak dapat dipindahkan ke kotak sampah.");
   const sourceRef = actor.db.collection(collectionName).doc(recordId);
   const trashRef = actor.db.collection("sampah").doc(randomUUID());
   let studentLockSet = false;
+  let relatedMoved = 0;
 
   try {
     if (collectionName === "siswa") {
@@ -563,11 +576,18 @@ async function moveRecordToTrash(actor, collectionName, recordId) {
       });
       studentLockSet = true;
       const currentStudent = await sourceRef.get();
-      const relatedCount = await studentHasRelatedRecords(actor.db, recordId, currentStudent.data()?.nama || "");
-      if (relatedCount) {
-        await clearStudentDeleteLock(sourceRef);
-        studentLockSet = false;
-        throw new RequestError(409, `Siswa masih memiliki ${relatedCount} nilai, foto, atau absensi terkait. Hapus atau pindahkan data terkait terlebih dahulu.`);
+      const relatedRecords = await findStudentRelatedRecords(actor.db, recordId, currentStudent.data()?.nama || "");
+      const ambiguousLegacyRecords = relatedRecords.filter((item) => item.ambiguous);
+      if (ambiguousLegacyRecords.length) {
+        throw new RequestError(409, `Ada ${ambiguousLegacyRecords.length} data lama tanpa ID siswa yang memakai nama sama dengan siswa lain. Periksa dan perbaiki data tersebut terlebih dahulu.`);
+      }
+      for (const related of relatedRecords) {
+        await moveRecordToTrash(actor, related.collectionName, related.recordId);
+        relatedMoved += 1;
+      }
+      const remainingRecords = await findStudentRelatedRecords(actor.db, recordId, currentStudent.data()?.nama || "");
+      if (remainingRecords.length) {
+        throw new RequestError(409, `Masih ada ${remainingRecords.length} nilai, foto, atau absensi terkait yang belum dapat dipindahkan.`);
       }
     }
 
@@ -597,6 +617,9 @@ async function moveRecordToTrash(actor, collectionName, recordId) {
     studentLockSet = false;
   } catch (error) {
     if (studentLockSet) await clearStudentDeleteLock(sourceRef);
+    if (relatedMoved) {
+      throw new RequestError(409, `${relatedMoved} data terkait sudah dipindahkan ke kotak sampah; siswa belum dihapus. Coba hapus siswa lagi. ${error.message}`);
+    }
     throw error;
   }
 }

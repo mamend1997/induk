@@ -28,9 +28,9 @@ import { getPortraitCropRect } from "./photo-crop";
 import { OPTIONAL_STUDENT_FIELD_GROUPS, STUDENT_TEMPLATE_FIELDS } from "./student-fields";
 import {
   academicYearForDate, aggregateGradesByStudentSubject, attendanceSemesterForDate, average, buildEnrollmentBackfill, buildStudentReports, compareClassThenName, createStudentResolver, filterAttendanceByYear, filterByYear, getCalendarDays,
-  getClassesForYear, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isStudentInFinalGrade, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput, planStudentRollover, sanitizeNumericInput,
+  getClassesForYear, hasAcademicYearDateOverlap, isActiveStudent, isNextAcademicYear, isOperationalDataEmpty, isStudentComplete, isStudentInFinalGrade, isValidAcademicYear, isValidAcademicYearRange, isValidIsoDate, isValidNumericField, isValidScoreInput, planStudentRollover, reconcileImportedStudentClasses, sanitizeNumericInput,
   getActiveTeacherNames, getAvailableYears, getClassGradeLevels, getStudentPhotoRecords, getStudentRecordsToRename, recordBelongsToStudent, resolveStudentForRecord, formatDateId, SCHOOL_EDUCATION_LEVELS, semesterDraftScore,
-  semesterPrimaryRecord, semesterSubjectAverage,
+  semesterPrimaryRecord, semesterSubjectAverage, getStudentGradeHistory,
 } from "./data";
 import "./styles.css";
 
@@ -958,9 +958,17 @@ function App() {
     catch (error) { setLoginError(error.code === "auth/invalid-credential" ? "Email atau kata sandi tidak sesuai." : getError(error)); }
     finally { setLoginBusy(false); }
   };
-  const importStudents = async (file) => {
+  const checkStudentImportDuplicates = async (students) => {
+    const normalizedNis = students.map((student) => student.nis.trim().toLocaleLowerCase());
+    if (new Set(normalizedNis).size !== normalizedNis.length) throw new Error("File Excel memiliki NIS duplikat.");
+    for (let start = 0; start < students.length; start += 30) {
+      const chunk = students.slice(start, start + 30);
+      const result = await adminRequest("check-student-nis", { nisList: chunk.map((student) => student.nis) });
+      if (result.duplicates?.length) throw new Error("Sebagian NIS pada file Excel sudah digunakan siswa atau alumni.");
+    }
+  };
+  const previewStudentImport = async (file) => {
     setBusy(true);
-    let imported = 0;
     try {
       assertDataSynced();
       if (!file.name.toLowerCase().endsWith(".xlsx") || file.size > 5 * 1024 * 1024) {
@@ -968,16 +976,23 @@ function App() {
       }
       const { parseStudentExcel } = await import("./excel.js");
       const students = await parseStudentExcel(await file.arrayBuffer());
-      const normalizedNis = students.map((student) => student.nis.trim().toLocaleLowerCase());
-      if (new Set(normalizedNis).size !== normalizedNis.length) throw new Error("File Excel memiliki NIS duplikat.");
-      for (let start = 0; start < students.length; start += 30) {
-        const chunk = students.slice(start, start + 30);
-        const result = await adminRequest("check-student-nis", { nisList: chunk.map((student) => student.nis) });
-        if (result.duplicates?.length) throw new Error("Sebagian NIS pada file Excel sudah digunakan siswa atau alumni.");
+      await checkStudentImportDuplicates(students);
+      return students;
+    } finally { setBusy(false); }
+  };
+  const importStudents = async (students) => {
+    setBusy(true);
+    let imported = 0;
+    try {
+      assertDataSynced();
+      const reconciled = reconcileImportedStudentClasses(students, classes);
+      if (reconciled.missingClasses.length) {
+        throw new Error(`Tambahkan kelas berikut pada Data Kelas sebelum menyimpan: ${reconciled.missingClasses.join(", ")}.`);
       }
-      for (let start = 0; start < students.length; start += 200) {
+      await checkStudentImportDuplicates(reconciled.students);
+      for (let start = 0; start < reconciled.students.length; start += 200) {
         const batch = writeBatch(db);
-        const createdStudents = students.slice(start, start + 200).map((student) => {
+        const createdStudents = reconciled.students.slice(start, start + 200).map((student) => {
           const studentRef = doc(collection(db, "siswa"));
           batch.set(studentRef, {
             ...student,
@@ -1005,8 +1020,10 @@ function App() {
         }
       }
       toastMessage(`${imported} siswa berhasil diimpor.`);
+      return true;
     } catch (error) {
       toastMessage(imported ? `${imported} siswa sudah tersimpan; impor berhenti: ${getError(error)}` : getError(error));
+      return imported > 0;
     } finally { setBusy(false); }
   };
   const saveSubject = async (values, subjectId = "") => {
@@ -2360,7 +2377,7 @@ function App() {
       {schoolIdentityLoadError && <div className="inline-error">Identitas sekolah: {schoolIdentityLoadError}<button onClick={() => setSchoolIdentitySyncAttempt((attempt) => attempt + 1)}>Coba lagi</button></div>}
       {subjectLoadError && <div className="inline-error">Mata pelajaran: {subjectLoadError}<button onClick={() => setSubjectSyncAttempt((attempt) => attempt + 1)}>Coba lagi</button></div>}
       {tab === "dashboard" && <Dashboard data={activeDisplayData} subjects={subjectRecords} year={year} classCount={classCount} student={activeStudent} teacherName={teacherName} schoolIdentity={schoolIdentity} setSelectedId={setSelectedId} onStudent={() => setTab("siswa")} onGrade={openGrade} onPhoto={openPhoto} onTab={setTab} onDelete={openDelete} isAdmin={isAdmin} />}
-      {tab === "siswa" && <StudentsPage students={activeStudents} transferRecords={transferredStudents} exitedRecords={exitedStudents} photos={yearPhotos} busy={busy} onImport={importStudents} onAcademicYears={() => setTab("tahun")} onClasses={openClasses} onAdd={() => openStudent()} onPreview={previewStudent} onEdit={openStudent} onDelete={(record) => openDelete("siswa", record, record.nama)} onDeleteTransfer={(record) => openDelete("siswa", record, record.nama)} onReactivateTransfer={(record) => setModal({ type: "confirm-reactivate-transfer", record })} onDeleteMany={removeStudents} onTransfer={(record) => setModal({ type: "transfer", record })} onExit={(record) => setModal({ type: "student-exit", record })} onReactivateExit={(record) => setModal({ type: "confirm-reactivate-exit", record })} onDeleteExit={(record) => openDelete("siswa", record, record.nama)} onGraduate={openGraduateStudent} isAdmin={isAdmin} />}
+      {tab === "siswa" && <StudentsPage students={activeStudents} transferRecords={transferredStudents} exitedRecords={exitedStudents} photos={yearPhotos} classes={classes} busy={busy} onPreviewImport={previewStudentImport} onImport={importStudents} onAcademicYears={() => setTab("tahun")} onClasses={openClasses} onAdd={() => openStudent()} onPreview={previewStudent} onEdit={openStudent} onDelete={(record) => openDelete("siswa", record, record.nama)} onDeleteTransfer={(record) => openDelete("siswa", record, record.nama)} onReactivateTransfer={(record) => setModal({ type: "confirm-reactivate-transfer", record })} onDeleteMany={removeStudents} onTransfer={(record) => setModal({ type: "transfer", record })} onExit={(record) => setModal({ type: "student-exit", record })} onReactivateExit={(record) => setModal({ type: "confirm-reactivate-exit", record })} onDeleteExit={(record) => openDelete("siswa", record, record.nama)} onGraduate={openGraduateStudent} isAdmin={isAdmin} />}
       {tab === "alumni" && <AlumniPage alumni={displayData.alumni} busy={busy} isAdmin={isAdmin} onAdd={() => setModal({ type: "alumni", record: null })} onEdit={(record) => setModal({ type: "alumni", record })} onPreview={previewAlumni} onReactivate={(record) => setModal({ type: "confirm-reactivate-alumni", record })} onDelete={(record) => openDelete("alumni", record, record.nama)} onDeleteMany={(ids) => removeRecords("alumni", ids, "alumni")} />}
       {tab === "tahun" && <AcademicYearsPage years={availableYears} registeredYears={academicYears} activeYear={activeYear} onAdd={openAcademicYear} onEdit={(record) => setModal({ type: "academic-year", record })} onDelete={(record) => setModal({ type: "delete-academic-year", record })} isAdmin={isAdmin} busy={busy} />}
       {tab === "absensi" && <AttendancePage students={displayData.siswa} records={displayData.absensi} year={year} academicYears={academicYears} canAdd={year === activeYear} busy={busy} onAdd={() => openAttendance()} onPreview={previewAttendance} onEdit={openAttendance} onDelete={(record) => openDelete("absensi", record, `absensi ${record.siswa || "siswa"} tanggal ${record.tanggal || "—"}`)} onDeleteMany={(ids) => removeRecords("absensi", ids, "catatan absensi")} isAdmin={isAdmin} />}
@@ -2399,7 +2416,7 @@ function App() {
     {profileEditOpen && <ProfileEditModal profile={profile} email={user.email || ""} busy={busy} onClose={() => setProfileEditOpen(false)} onSave={saveOwnProfile} />}
     {logoutConfirmOpen && <ConfirmModal title="Keluar dari akun?" text="Anda yakin ingin keluar? Anda dapat masuk kembali dengan akun ini kapan saja." onCancel={() => setLogoutConfirmOpen(false)} onConfirm={logout} busy={logoutBusy} confirmLabel="Keluar" />}
     {modal?.type === "student" && <StudentModal record={modal.record} photos={modal.record ? getStudentPhotoRecords(modal.record, yearPhotos, displayData.siswa) : []} year={year} classes={classes} isAdmin={isAdmin} focusPhoto={modal.focusPhoto} busy={busy} onClose={() => setModal(null)} onSave={(values, photos, removedPhotoIds, replacementPhotos) => saveRecord("siswa", modal.record?.id, values, photos, removedPhotoIds, replacementPhotos)} />}
-    {modal?.type === "student-preview" && <StudentPreviewModal title={modal.alumniPreview ? "Pratinjau data alumni" : "Pratinjau data siswa"} record={modal.record} photos={getStudentPhotoRecords(modal.record, displayData.foto, displayData.siswa)} events={data.riwayat_siswa.filter((item) => item.studentId === (modal.record.sourceStudentId || modal.record.id)).sort((left, right) => Number(right.createdAt?.seconds || 0) - Number(left.createdAt?.seconds || 0))} year={year} schoolIdentity={schoolIdentity} onClose={() => setModal(null)} />}
+    {modal?.type === "student-preview" && <StudentPreviewModal title={modal.alumniPreview ? "Pratinjau data alumni" : "Pratinjau data siswa"} record={modal.record} photos={getStudentPhotoRecords(modal.record, displayData.foto, displayData.siswa)} grades={displayData.nilai} students={displayData.siswa} events={data.riwayat_siswa.filter((item) => item.studentId === (modal.record.sourceStudentId || modal.record.id)).sort((left, right) => Number(right.createdAt?.seconds || 0) - Number(left.createdAt?.seconds || 0))} year={year} schoolIdentity={schoolIdentity} onClose={() => setModal(null)} />}
     {modal?.type === "alumni" && <AlumniModal key={modal.record?.id || "new-alumni"} record={modal.record} busy={busy} onClose={() => setModal(null)} onSave={(values) => saveRecord("alumni", modal.record?.id, values)} />}
     {modal?.type === "graduate" && <GraduateStudentModal student={modal.record} year={activeYear} busy={busy} onClose={() => setModal(null)} onSave={() => graduateStudent(modal.record)} />}
     {modal?.type === "transfer" && <TransferStudentModal student={modal.record} busy={busy} onClose={() => setModal(null)} onSave={(values) => saveStudentTransfer(modal.record, values)} />}
@@ -2593,13 +2610,15 @@ function PageTitle({ title, action }) {
   return <div className="page-title-row"><div><h2>{title}</h2></div>{action}</div>;
 }
 
-function StudentsPage({ students, transferRecords, exitedRecords, photos, busy, onImport, onAcademicYears, onClasses, onAdd, onPreview, onEdit, onDelete, onDeleteTransfer, onReactivateTransfer, onDeleteMany, onTransfer, onExit, onReactivateExit, onDeleteExit, onGraduate, isAdmin }) {
+function StudentsPage({ students, transferRecords, exitedRecords, photos, classes, busy, onPreviewImport, onImport, onAcademicYears, onClasses, onAdd, onPreview, onEdit, onDelete, onDeleteTransfer, onReactivateTransfer, onDeleteMany, onTransfer, onExit, onReactivateExit, onDeleteExit, onGraduate, isAdmin }) {
   const [search, setSearch] = useState("");
   const [classFilter, setClassFilter] = useState("Semua kelas");
   const [genderFilter, setGenderFilter] = useState("Semua jenis kelamin");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [importFile, setImportFile] = useState(null);
+  const [importPreviewRows, setImportPreviewRows] = useState(null);
+  const [importError, setImportError] = useState("");
   const [templateError, setTemplateError] = useState("");
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [deleteSelectedOpen, setDeleteSelectedOpen] = useState(false);
@@ -2614,6 +2633,9 @@ function StudentsPage({ students, transferRecords, exitedRecords, photos, busy, 
     .sort((left, right) => String(left).localeCompare(String(right), "id"));
   const genderOptions = [...new Set(students.map((item) => item.jenis_kelamin).filter(Boolean))]
     .sort((left, right) => String(left).localeCompare(String(right), "id"));
+  const importReconciliation = useMemo(() => importPreviewRows
+    ? reconcileImportedStudentClasses(importPreviewRows, classes)
+    : { students: [], missingClasses: [] }, [classes, importPreviewRows]);
   const activeFilters = Number(classFilter !== "Semua kelas") + Number(genderFilter !== "Semua jenis kelamin");
   const filtered = students.filter((item) => `${item.nama} ${item.nis} ${item.kelas}`.toLowerCase().includes(search.toLowerCase())
     && (classFilter === "Semua kelas" || item.kelas === classFilter)
@@ -2658,9 +2680,28 @@ function StudentsPage({ students, transferRecords, exitedRecords, photos, busy, 
   const submitImport = async (event) => {
     event.preventDefault();
     if (!importFile) return;
-    await onImport(importFile);
+    setImportError("");
+    if (!importPreviewRows) {
+      try {
+        setImportPreviewRows(await onPreviewImport(importFile));
+      } catch (error) {
+        setImportError(getError(error));
+      }
+      return;
+    }
+    if (importReconciliation.missingClasses.length) return;
+    if (await onImport(importReconciliation.students)) {
+      setImportOpen(false);
+      setImportFile(null);
+      setImportPreviewRows(null);
+    }
+  };
+  const closeImport = () => {
     setImportOpen(false);
     setImportFile(null);
+    setImportPreviewRows(null);
+    setImportError("");
+    setTemplateError("");
   };
   return <><PageTitle eyebrow="DATA MASTER" title="Data Siswa" description="Kelola identitas dan informasi dasar seluruh siswa." action={<div className="page-actions"><button className="button button-quiet" onClick={() => setImportOpen(true)}><Upload size={15} /> Import</button><button className="button button-quiet" onClick={onAcademicYears}><CalendarDays size={15} /> Tahun Pelajaran</button><button className="button button-quiet" onClick={onClasses}>Data Kelas</button><button className="button button-quiet" onClick={() => setTransferArchiveOpen(true)}><ArrowLeftRight size={15} /> Siswa Pindah{transferRecords.length > 0 && <span className="filter-count">{transferRecords.length}</span>}</button><button className="button button-quiet" onClick={() => setExitArchiveOpen(true)}><LogOut size={15} /> Siswa Keluar{exitedRecords.length > 0 && <span className="filter-count">{exitedRecords.length}</span>}</button><button className="button button-primary" onClick={onAdd}><Plus size={17} /> Tambah Siswa</button></div>} />
     <div className="panel page-panel"><div className="toolbar student-toolbar"><div className="search-field"><Search size={16} /><input placeholder="Cari nama, NIS, atau kelas..." value={search} onChange={(event) => setSearch(event.target.value)} /></div><button type="button" className={`button ${activeFilters ? "button-primary" : "button-quiet"} student-filter-toggle`} aria-expanded={filtersOpen} aria-controls="student-filter-fields" onClick={() => setFiltersOpen((open) => !open)}><Filter size={15} /> Filter{activeFilters > 0 && <span className="filter-count">{activeFilters}</span>}</button><span className="result-count">{filtered.length} siswa</span></div>
@@ -2687,12 +2728,18 @@ function StudentsPage({ students, transferRecords, exitedRecords, photos, busy, 
     {transferSelectOpen && <TransferStudentSelectModal title="Pilih siswa yang pindah" students={students} busy={busy} onClose={() => setTransferSelectOpen(false)} onSelect={(student) => { setTransferSelectOpen(false); onTransfer(student); }} />}
     {exitArchiveOpen && <ExitArchiveModal records={exitedRecords} busy={busy} isAdmin={isAdmin} onReactivate={onReactivateExit} onDelete={onDeleteExit} onClose={() => setExitArchiveOpen(false)} onAdd={() => { setExitArchiveOpen(false); setExitSelectOpen(true); }} />}
     {exitSelectOpen && <TransferStudentSelectModal title="Pilih siswa yang keluar" students={students} busy={busy} onClose={() => setExitSelectOpen(false)} onSelect={(student) => { setExitSelectOpen(false); onExit(student); }} />}
-    {deleteSelectedOpen && <ConfirmModal title="Pindahkan siswa terpilih?" text={`Sebanyak ${selectedIds.size} siswa akan dipindahkan ke kotak sampah. Siswa yang masih memiliki nilai, foto, atau absensi terkait tidak dapat dipindahkan; proses dapat berhenti setelah sebagian data berhasil.`} onCancel={() => setDeleteSelectedOpen(false)} onConfirm={confirmDeleteSelected} busy={busy} confirmLabel="Pindahkan" />}
-    {importOpen && <Modal title="Import Data Siswa" onClose={() => { setImportOpen(false); setImportFile(null); setTemplateError(""); }} wide><form onSubmit={submitImport}><div className="modal-body form-grid">
+    {deleteSelectedOpen && <ConfirmModal title="Pindahkan siswa terpilih?" text={`Sebanyak ${selectedIds.size} siswa beserta nilai, foto, dan absensi terkait akan dipindahkan ke kotak sampah.`} onCancel={() => setDeleteSelectedOpen(false)} onConfirm={confirmDeleteSelected} busy={busy} confirmLabel="Pindahkan" />}
+    {importOpen && <Modal title="Import Data Siswa" onClose={closeImport} wide><form onSubmit={submitImport}><div className="modal-body form-grid">
       <div className="import-template-card span-two"><span>Unduh template Excel berjudul dengan kolom yang mudah dipahami untuk menyiapkan data siswa.</span><button type="button" className="button button-quiet button-small" onClick={downloadTemplate}><ArrowDownToLine size={15} /> Template Excel</button></div>
-      <Field label="Pilih file Excel (.xlsx)" required><input className="field file-field" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required onChange={(event) => { setImportFile(event.target.files?.[0] || null); setTemplateError(""); }} /></Field>
+      <Field label="Pilih file Excel (.xlsx)" required><input className="field file-field" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required onChange={(event) => { setImportFile(event.target.files?.[0] || null); setImportPreviewRows(null); setImportError(""); setTemplateError(""); }} /></Field>
       {templateError && <p className="form-error span-two">{templateError}</p>}
-    </div><footer className="modal-foot"><button type="button" className="button button-quiet" onClick={() => { setImportOpen(false); setImportFile(null); }}>Batal</button><button className="button button-primary" disabled={busy || !importFile}>{busy ? "Mengimpor..." : "Import Siswa"}</button></footer></form></Modal>}
+      {importError && <p className="form-error span-two" role="alert">{importError}</p>}
+      {importPreviewRows && <>
+        <div className="import-preview-summary span-two"><b>Pratinjau {importPreviewRows.length} siswa</b><span>Periksa data dan kelas sebelum menyimpan.</span></div>
+        {importReconciliation.missingClasses.length > 0 && <div className="import-class-warning span-two" role="alert"><div><b>Kelas belum terdaftar</b><p>Tambahkan kelas berikut pada Data Kelas sebelum menyimpan: {importReconciliation.missingClasses.join(", ")}.</p></div><button type="button" className="button button-quiet button-small" onClick={onClasses}>Buka Data Kelas</button></div>}
+        <div className="table-scroll span-two"><table className="data-table"><thead><tr><th>No.</th><th>NIS</th><th>Nama siswa</th><th>Kelas</th></tr></thead><tbody>{importReconciliation.students.slice(0, 10).map((student, index) => <tr key={`${student.nis}-${index}`}><td>{index + 1}</td><td>{student.nis}</td><td>{student.nama}</td><td>{student.kelas}</td></tr>)}</tbody></table>{importPreviewRows.length > 10 && <p className="muted">Menampilkan 10 dari {importPreviewRows.length} siswa.</p>}</div>
+      </>}
+    </div><footer className="modal-foot"><button type="button" className="button button-quiet" onClick={closeImport}>Batal</button><button className="button button-primary" disabled={busy || !importFile || Boolean(importPreviewRows && importReconciliation.missingClasses.length)}>{busy ? (importPreviewRows ? "Menyimpan..." : "Memeriksa...") : importPreviewRows ? "Simpan Siswa" : "Pratinjau Data"}</button></footer></form></Modal>}
   </>;
 }
 
@@ -3796,8 +3843,20 @@ async function prepareSmallImageData(file) {
   });
 }
 
-function StudentPreviewModal({ title = "Pratinjau data siswa", record, photos = [], events, year, schoolIdentity, onClose }) {
+function StudentPreviewModal({ title = "Pratinjau data siswa", record, photos = [], grades = [], students = [], events, year, schoolIdentity, onClose }) {
   const { printSections } = createStudentBookPrintSections(record);
+  const gradeHistory = getStudentGradeHistory(record, grades, students);
+  const [gradeHistoryOpen, setGradeHistoryOpen] = useState(false);
+  const [selectedGradeYear, setSelectedGradeYear] = useState("");
+  const [selectedGradeKey, setSelectedGradeKey] = useState("");
+  const gradeHistoryByYear = useMemo(() => {
+    const years = new Map();
+    gradeHistory.forEach((group) => {
+      if (!years.has(group.tahunPelajaran)) years.set(group.tahunPelajaran, []);
+      years.get(group.tahunPelajaran).push(group);
+    });
+    return [...years.entries()].map(([tahunPelajaran, semesters]) => ({ tahunPelajaran, semesters }));
+  }, [gradeHistory]);
   const sortedPhotos = [...photos].sort((left, right) => {
     const leftTime = Number(left.updatedAt?.seconds || left.createdAt?.seconds || 0);
     const rightTime = Number(right.updatedAt?.seconds || right.createdAt?.seconds || 0);
@@ -3819,6 +3878,29 @@ function StudentPreviewModal({ title = "Pratinjau data siswa", record, photos = 
           <Detail key={field.key} label={field.label} value={record[field.key]} />
         ))}
       </div>
+      <section className="student-extra-section student-preview-grade-history">
+        <button type="button" className="button button-quiet student-grade-history-toggle" aria-expanded={gradeHistoryOpen} onClick={() => setGradeHistoryOpen((open) => !open)}>
+          <span>Nilai Ujian</span><span className="filter-count">{gradeHistory.reduce((count, group) => count + group.records.length, 0)}</span><ChevronDown size={15} />
+        </button>
+        {gradeHistoryOpen && <div className="student-grade-history-options">
+          {!gradeHistoryByYear.length && <p className="muted">Belum ada nilai ujian yang terisi.</p>}
+          {gradeHistoryByYear.map(({ tahunPelajaran, semesters }) => <div className="student-grade-year" key={tahunPelajaran}>
+            <button type="button" className="button button-quiet student-grade-year-button" aria-expanded={selectedGradeYear === tahunPelajaran} onClick={() => {
+              setSelectedGradeYear((selected) => selected === tahunPelajaran ? "" : tahunPelajaran);
+              setSelectedGradeKey("");
+            }}>Tahun Pelajaran {tahunPelajaran}<ChevronDown size={14} /></button>
+            {selectedGradeYear === tahunPelajaran && <>
+              <div className="student-grade-semester-buttons">{semesters.map((group) => {
+                const key = `${group.tahunPelajaran}\u0000${group.semester}`;
+                return <button type="button" key={key} className={`button button-small ${selectedGradeKey === key ? "button-primary" : "button-quiet"}`} aria-pressed={selectedGradeKey === key} onClick={() => setSelectedGradeKey(key)}>{group.semester}</button>;
+              })}</div>
+              {semesters.filter((group) => `${group.tahunPelajaran}\u0000${group.semester}` === selectedGradeKey).map((group) => <div className="student-grade-history-group" key={`${group.tahunPelajaran}-${group.semester}`}>
+                <div className="table-scroll"><table className="data-table"><thead><tr><th>Mata Pelajaran</th><th>Jenis Nilai</th><th>Nilai</th></tr></thead><tbody>{group.records.map((grade) => <tr key={grade.id}><td>{grade.mata_pelajaran || "—"}</td><td>{grade.jenis_nilai || "Ujian Semester"}</td><td><span className="score-pill">{formatNumber(grade.nilai)}</span></td></tr>)}</tbody></table></div>
+              </div>)}
+            </>}
+          </div>)}
+        </div>}
+      </section>
       <section className="student-extra-section student-preview-photos">
         <div className="student-photo-heading"><h3>Foto Semester</h3></div>
         {sortedPhotos.length

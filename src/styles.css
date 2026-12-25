@@ -105,6 +105,11 @@ a { color: inherit; }
 .date-navigation-select .custom-select-trigger { min-height: 34px; padding: 5px 8px; border-color: #e6ebf3; background: #f9fbfe; font-size: max(var(--text-min), calc(10px * var(--text-scale))); }
 .date-picker-options-menu { z-index: 1500; }
 .import-template-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 12px; border: 1px solid #e8edf5; border-radius: 9px; color: #677790; background: #f9fbfe; font-size: max(var(--text-min), calc(10px * var(--text-scale))); }
+.import-preview-summary { display: flex; flex-direction: column; gap: 3px; color: #334155; font-size: max(var(--text-min), calc(11px * var(--text-scale))); }
+.import-preview-summary span { color: #677790; font-size: max(var(--text-min), calc(10px * var(--text-scale))); }
+.import-class-warning { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 12px; border: 1px solid #f5d6d7; border-radius: 8px; color: #923d45; background: #fff8f8; font-size: max(var(--text-min), calc(10px * var(--text-scale))); }
+.import-class-warning p { margin: 4px 0 0; }
+.import-class-warning .button { flex: 0 0 auto; }
 .academic-year-checkbox { display: flex; align-items: center; gap: 8px; color: #50617a; font-size: max(var(--text-min), calc(11px * var(--text-scale))); }
 .academic-year-checkbox input { width: 16px; height: 16px; accent-color: #2563eb; }
 .date-calendar-grid { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 3px; }
@@ -420,6 +425,13 @@ a { color: inherit; }
 .student-photo-section, .student-extra-section { display: grid; gap: 10px; padding: 12px; border: 1px solid #e8edf5; border-radius: 9px; background: #f9fbfe; }
 .student-photo-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .student-photo-heading h3 { margin: 0; color: #354762; font: 700 12px Manrope,sans-serif; font-size: max(var(--text-min), calc(12px * var(--text-scale))); }
+.student-grade-history-toggle { width: 100%; justify-content: flex-start; }
+.student-grade-history-toggle .filter-count { margin-left: auto; }
+.student-grade-history-options { display: grid; gap: 8px; }
+.student-grade-year { display: grid; gap: 7px; }
+.student-grade-year-button { justify-content: space-between; }
+.student-grade-semester-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.student-grade-history-group { display: grid; gap: 7px; }
 .student-photo-heading span { color: #8390a3; font-size: max(var(--text-min), calc(9px * var(--text-scale))); }
 .student-photo-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
 .student-semester-upload { display: grid; align-content: start; gap: 8px; min-width: 0; }

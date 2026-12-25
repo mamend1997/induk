@@ -21,6 +21,27 @@ export function getClassesForYear(classes, academicYear) {
   return classes.filter((item) => !item.tahunPelajaran || item.tahunPelajaran === academicYear);
 }
 
+export function reconcileImportedStudentClasses(students, classes) {
+  const normalize = (value) => String(value || "").trim().replace(/\s+/g, " ").toLocaleLowerCase();
+  const classesByName = new Map(classes
+    .map((item) => [normalize(item.nama), String(item.nama || "").trim()])
+    .filter(([name, registeredName]) => name && registeredName));
+  const missingClasses = new Set();
+  const normalizedStudents = students.map((student) => {
+    const className = String(student.kelas || "").trim();
+    const registeredName = classesByName.get(normalize(className));
+    if (!registeredName) {
+      missingClasses.add(className);
+      return student;
+    }
+    return { ...student, kelas: registeredName };
+  });
+  return {
+    students: normalizedStudents,
+    missingClasses: [...missingClasses].sort((left, right) => left.localeCompare(right, "id")),
+  };
+}
+
 export function compareClassThenName(left, right, getClass = (record) => record.kelas || record.kelasTerakhir || "", getName = (record) => record.nama || record.siswa || "") {
   const classOrder = String(getClass(left) || "").localeCompare(String(getClass(right) || ""), "id", { numeric: true, sensitivity: "base" });
   return classOrder || String(getName(left) || "").localeCompare(String(getName(right) || ""), "id", { numeric: true, sensitivity: "base" });
@@ -363,6 +384,37 @@ export function buildEnrollmentBackfill({ students, grades, photos, attendance, 
 
 export function recordBelongsToStudent(record, student, students) {
   return Boolean(student && resolveStudentForRecord(record, students)?.id === student.id);
+}
+
+export function getStudentGradeHistory(record, grades, students) {
+  const studentId = record?.sourceStudentId || record?.id || "";
+  if (!studentId) return [];
+  const student = students.find((item) => item.id === studentId) || { ...record, id: studentId };
+  const groups = new Map();
+  grades.filter((grade) => grade.nilai !== null
+    && grade.nilai !== undefined
+    && String(grade.nilai).trim() !== ""
+    && Number.isFinite(Number(grade.nilai))
+    && (grade.studentId === studentId
+      || (!grade.studentId && recordBelongsToStudent(grade, student, students))))
+    .forEach((grade) => {
+      const semesterText = String(grade.semester || "");
+      const semesterNumber = semesterText.match(/semester\s*(\d+)/i)?.[1] || "";
+      const semester = semesterNumber ? `Semester ${semesterNumber}` : semesterText || "Semester tidak diketahui";
+      const year = grade.tahunPelajaran || semesterText.match(/\d{4}\/\d{4}/)?.[0] || "Tahun pelajaran tidak diketahui";
+      const key = `${year}\u0000${semester}`;
+      if (!groups.has(key)) groups.set(key, { tahunPelajaran: year, semester, records: [] });
+      groups.get(key).records.push(grade);
+    });
+  return [...groups.values()]
+    .sort((left, right) => right.tahunPelajaran.localeCompare(left.tahunPelajaran, "id", { numeric: true })
+      || right.semester.localeCompare(left.semester, "id", { numeric: true }))
+    .map((group) => ({
+      ...group,
+      records: group.records.sort((left, right) =>
+        String(left.mata_pelajaran || "").localeCompare(String(right.mata_pelajaran || ""), "id")
+        || String(left.jenis_nilai || "").localeCompare(String(right.jenis_nilai || ""), "id")),
+    }));
 }
 
 export function getStudentPhotoRecords(record, photos, students) {
