@@ -354,8 +354,7 @@ service cloud.firestore {
       allow create: if activeStaff()
         && validGrade()
         && request.resource.data.kelas
-          == get(/databases/$(database)/documents/siswa/$(request.resource.data.studentId)).data.kelas
-        && hasSubjectReference(request.resource.data);
+          == get(/databases/$(database)/documents/siswa/$(request.resource.data.studentId)).data.kelas;
       allow update: if activeStaff() && validGrade()
         && canAccessClass(resource.data.kelas)
         && (admin() || request.resource.data.kelas == resource.data.kelas)
