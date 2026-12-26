@@ -7,3 +7,6 @@ dist/
 !.env.example
 /Code.gs
 /index (1).html
+
+# Local Netlify folder
+.netlify
