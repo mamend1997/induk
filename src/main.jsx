@@ -115,7 +115,7 @@ const toLocalIsoDate = (value) => {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 };
 const getGradeSaveError = (error) => error?.code === "permission-denied"
-  ? "Firestore menolak penyimpanan nilai. Publikasikan firestore.rules terbaru di Firebase, lalu pastikan akun staf berstatus aktif."
+  ? "Firestore menolak penyimpanan nilai. Pastikan firestore.rules terbaru sudah dipublikasikan, akun staf aktif, dan Guru ditugaskan ke kelas serta mata pelajaran yang dipilih."
   : getError(error);
 const recordStudentName = (record, students) => resolveStudentForRecord(record, students)?.nama || record.siswa || "—";
 async function downloadExcel(filename, rows, sheetName) {
@@ -2508,6 +2508,18 @@ function App() {
     try {
       assertDataSynced();
       if (!targetSubjects.length) throw new Error("Belum ada mata pelajaran untuk jenjang kelas siswa ini.");
+      const subjectWithoutReference = targetSubjects.find((subject) => !subject?.id);
+      if (subjectWithoutReference) {
+        throw new Error(`Mata pelajaran ${subjectWithoutReference.nama || "tanpa nama"} tidak memiliki referensi dokumen yang valid.`);
+      }
+      if (profile?.role === "Guru") {
+        const assignedClasses = Array.isArray(profile.kelasIds) && profile.kelasIds.length
+          ? profile.kelasIds
+          : (typeof profile.kelas === "string" && profile.kelas.trim() ? [profile.kelas.trim()] : []);
+        if (!assignedClasses.includes(student.kelas)) {
+          throw new Error(`Guru belum ditugaskan ke kelas ${student.kelas || "siswa ini"}.`);
+        }
+      }
       if (!data.siswa.some((item) => item.id === student.id && isActiveStudent(item))) {
         throw new Error("Siswa ini sudah tidak aktif dan tidak dapat menerima nilai baru.");
       }
