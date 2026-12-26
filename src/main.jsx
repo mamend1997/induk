@@ -2618,7 +2618,7 @@ function App() {
     }
   };
   const openClasses = () => setModal({ type: "classes" });
-  const openSubjects = () => setModal({ type: "subjects" });
+  const openSubjects = () => setTab("subjects");
   const openAcademicYear = () => setModal({ type: "academic-year" });
   const openDelete = (name, record, label) => { if (!preventDemoMutation()) setModal({ type: "confirm", name, record, label }); };
   const teacherName = profile.nama || "Guru";
@@ -2667,6 +2667,7 @@ function App() {
       {tab === "absensi" && <AttendancePage students={displayData.siswa} records={displayData.absensi} year={year} academicYears={academicYears} canAdd={year === activeYear} busy={busy} onAdd={() => openAttendance()} onPreview={previewAttendance} onEdit={openAttendance} onDelete={(record) => openDelete("absensi", record, `absensi ${record.siswa || "siswa"} tanggal ${record.tanggal || "—"}`)} onDeleteMany={(ids) => removeRecords("absensi", ids, "catatan absensi")} isAdmin={isAdmin} />}
       {tab === "buku" && <BookPage students={yearStudents} selected={yearStudents.find((item) => item.id === selectedId) || yearStudents[0] || null} setSelectedId={setSelectedId} grades={yearGrades} photos={yearPhotos} classes={yearClasses} homeroomUsers={homeroomUsers} year={year} schoolIdentity={schoolIdentity} onEdit={openStudent} />}
       {tab === "nilai" && <GradesPage students={displayData.siswa} grades={yearGrades} year={year} busy={busy} onAdd={() => openGrade()} onSubjects={openSubjects} onPreview={previewGrade} onEdit={openGrade} onDelete={(record) => openDelete("nilai", record, `${record.mata_pelajaran} · ${resolveStudentForRecord(record, displayData.siswa)?.nama || record.siswa || "siswa"}`)} onDeleteMany={removeGrades} isAdmin={isAdmin} />}
+      {tab === "subjects" && <SubjectsModal subjects={subjectRecords} gradeLevels={getClassGradeLevels(schoolIdentity.jenjangPendidikan)} busy={busy} loading={subjectsLoading} loadError={subjectLoadError} isAdmin={isAdmin} onRetry={() => setSubjectSyncAttempt((attempt) => attempt + 1)} onClose={() => setTab("nilai")} onSave={saveSubject} onDelete={deleteSubject} pageMode />}
       {tab === "foto" && <PhotosPage students={displayData.siswa} alumni={displayData.alumni} photos={yearPhotos} year={year} onManageStudents={() => setTab("siswa")} onDelete={(record) => openDelete("foto", record, `foto ${resolveStudentForRecord(record, displayData.siswa)?.nama || record.siswa || "siswa"}`)} onDeleteMany={(ids) => removeRecords("foto", ids, "foto")} onPhotoPreview={(photo) => setModal({ type: "photo-preview", photo })} isAdmin={isAdmin} />}
       {tab === "laporan" && <ReportsPage
         students={reportStudents}
@@ -2718,7 +2719,6 @@ function App() {
     {modal?.type === "transfer" && <TransferStudentModal student={modal.record} busy={busy} onClose={() => setModal(null)} onSave={(values) => saveStudentTransfer(modal.record, values)} />}
     {modal?.type === "student-exit" && <StudentExitModal student={modal.record} busy={busy} onClose={() => setModal(null)} onSave={(values) => saveStudentExit(modal.record, values)} />}
     {modal?.type === "classes" && <ClassesModal classes={classes} gradeLevels={getClassGradeLevels(schoolIdentity.jenjangPendidikan)} isAdmin={isAdmin} busy={busy} year={activeYear} onLoadUsers={loadManagedUsers} onClose={() => setModal(null)} onSave={saveClass} onDelete={deleteClass} />}
-    {modal?.type === "subjects" && <SubjectsModal subjects={subjectRecords} gradeLevels={getClassGradeLevels(schoolIdentity.jenjangPendidikan)} busy={busy} loading={subjectsLoading} loadError={subjectLoadError} isAdmin={isAdmin} onRetry={() => setSubjectSyncAttempt((attempt) => attempt + 1)} onClose={() => setModal(null)} onSave={saveSubject} onDelete={deleteSubject} />}
     {modal?.type === "academic-year" && <AcademicYearModal key={modal.record?.id || "new"} record={modal.record} years={academicYears} activeYear={activeYear} busy={busy} onClose={() => setModal(null)} onSave={(values, options) => modal.record ? updateAcademicYear(modal.record, values) : addAcademicYear(values, options)} />}
     {modal?.type === "attendance" && <AttendanceModal record={modal.record} students={displayData.siswa} classes={yearClasses} busy={busy} onClose={() => setModal(null)} onSave={(values) => saveRecord("absensi", modal.record?.id, values)} onBulkSave={saveAttendanceBulk} />}
     {modal?.type === "attendance-preview" && <AttendancePreviewModal record={modal.record} students={displayData.siswa} onClose={() => setModal(null)} />}
@@ -3469,7 +3469,7 @@ function ClassesModal({ classes, gradeLevels, isAdmin, busy, year, onLoadUsers, 
   </Modal>;
 }
 
-function SubjectsModal({ subjects, gradeLevels, busy, loading, loadError, isAdmin, onRetry, onClose, onSave, onDelete }) {
+function SubjectsModal({ subjects, gradeLevels, busy, loading, loadError, isAdmin, onRetry, onClose, onSave, onDelete, pageMode = false }) {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -3527,7 +3527,7 @@ function SubjectsModal({ subjects, gradeLevels, busy, loading, loadError, isAdmi
     if (await onDelete(deleteTarget.id)) setDeleteTarget(null);
   };
   const sortedSubjects = [...subjects].sort((left, right) => String(left.nama || "").localeCompare(String(right.nama || ""), "id"));
-  return <Modal title="Data Mata Pelajaran" onClose={onClose} wide>
+  const pageContent = <>
     <div className="modal-body">
       {loadError && <div className="inline-error">{loadError}<button type="button" onClick={onRetry}>Coba lagi</button></div>}
       {adding ? <form className="form-grid" onSubmit={save}>
@@ -3548,12 +3548,17 @@ function SubjectsModal({ subjects, gradeLevels, busy, loading, loadError, isAdmi
         return <tr key={item.id}><td><b>{item.nama}</b></td><td>{item.kode || "—"}</td><td title={levels}>{levels}</td><td>{item.kategori}</td><td>{item.namaGuru}</td><td><div className="row-actions"><button className="row-icon" title="Edit mata pelajaran" disabled={busy} onClick={() => edit(item)}><Pencil size={15} /></button>{isAdmin && <button className="row-icon danger-icon" title="Hapus mata pelajaran" disabled={busy} onClick={() => setDeleteTarget(item)}><Trash2 size={15} /></button>}</div></td></tr>;
       })}</tbody></table>{!sortedSubjects.length && <EmptyState text="Belum ada data mata pelajaran." />}</div>}
     </div>
-    {!adding && <footer className="modal-foot"><button type="button" className="button button-quiet" onClick={onClose}>Tutup</button><button type="button" className="button button-primary" disabled={busy || loading} onClick={startAdding}><Plus size={16} /> Tambah Mata Pelajaran</button></footer>}
+    {!adding && <footer className="modal-foot">{!pageMode && <button type="button" className="button button-quiet" onClick={onClose}>Tutup</button>}<button type="button" className="button button-primary" disabled={busy || loading} onClick={startAdding}><Plus size={16} /> Tambah Mata Pelajaran</button></footer>}
     {deleteTarget && <div className="subject-delete-confirm" role="alertdialog" aria-label="Konfirmasi hapus mata pelajaran">
       <div><b>Hapus “{deleteTarget.nama}”?</b><span>Nilai lama tetap tersimpan sebagai riwayat.</span></div>
       <div className="row-actions"><button type="button" className="button button-quiet button-small" disabled={busy} onClick={() => setDeleteTarget(null)}>Batal</button><button type="button" className="button button-danger button-small" disabled={busy} onClick={confirmDelete}>{busy ? "Menghapus..." : "Hapus"}</button></div>
     </div>}
-  </Modal>;
+  </>;
+  if (pageMode) return <>
+    <PageTitle title="Data Mata Pelajaran" action={<button type="button" className="button button-quiet" onClick={onClose}><ArrowLeft size={16} /> Kembali ke Nilai Ujian</button>} />
+    <section className="page-section subjects-page">{pageContent}</section>
+  </>;
+  return <Modal title="Data Mata Pelajaran" onClose={onClose} wide>{pageContent}</Modal>;
 }
 
 function AcademicYearsPage({ years, registeredYears, activeYear, onAdd, onEdit, onDelete, isAdmin, busy }) {
@@ -5801,7 +5806,7 @@ function GradeModal({ record, presetStudent, students, subjects, classes, year, 
             <ScoreInput ariaLabel={`Nilai ${subject.nama}`} value={scores[subject.id || subject.nama] ?? ""} decimals={2} placeholder="Contoh: 85,5" onChange={(event) => setScores((current) => ({ ...current, [subject.id || subject.nama]: event.target.value }))} />
           </div>)}
         </div> : <p className="grade-entry-message span-two">{gradeLevel ? `Belum ada mapel yang ditetapkan untuk jenjang ${gradeLevel}.` : `Jenjang untuk kelas ${form.kelas} belum diatur pada Data Kelas.`}</p>
-          : <p className="grade-entry-message span-two">Pilih kelas, nama siswa, dan semester untuk menampilkan mapel sesuai jenjang.</p>}
+          : null}
       </div>
       <footer className="modal-foot"><button type="button" className="button button-quiet" onClick={onClose}>Batal</button><button className="button button-primary" disabled={busy || (record ? !editSubjects.length : !form.studentId || !form.semester || !classSubjects.length)}>{busy ? "Menyimpan..." : "Simpan Nilai"}</button></footer>
     </form>
