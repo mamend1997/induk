@@ -2672,7 +2672,7 @@ function App() {
       {tab === "dashboard" && <Dashboard data={{ ...activeDisplayData, siswa: yearStudents }} subjects={subjectRecords} yearStudents={yearStudents} academicYears={academicYears} year={year} classCount={yearClasses.length || new Set(yearStudents.map((item) => item.kelas).filter(Boolean)).size} student={yearStudents.find((item) => item.id === selectedId) || yearStudents[0] || null} teacherName={teacherName} schoolIdentity={schoolIdentity} setSelectedId={setSelectedId} onStudent={() => setTab("siswa")} onGrade={(dashboardStudent) => openGrade(null, dashboardStudent)} onPhoto={openPhoto} onPhotoPreview={(photo) => setModal({ type: "photo-preview", photo })} onTab={setTab} onDelete={openDelete} isAdmin={isAdmin} />}
       {tab === "siswa" && <StudentsPage students={yearStudents} transferRecords={transferredStudents} exitedRecords={exitedStudents} photos={yearPhotos} classes={classes} year={year} canMoveClass={year === activeYear} busy={busy} onPreviewImport={previewStudentImport} onImport={importStudents} onAcademicYears={() => setTab("tahun")} onClasses={openClasses} onTransferArchive={openTransferred} onExitArchive={openExited} onAdd={() => openStudent()} onPreview={previewStudent} onEdit={openStudent} onDelete={(record) => openDelete("siswa", record, record.nama)} onDeleteTransfer={(record) => openDelete("siswa", record, record.nama)} onReactivateTransfer={(record) => setModal({ type: "confirm-reactivate-transfer", record })} onDeleteMany={removeStudents} onMoveClass={moveStudentsToClass} onTransfer={() => openTransferred()} onExit={() => openExited()} onReactivateExit={(record) => setModal({ type: "confirm-reactivate-exit", record })} onDeleteExit={(record) => openDelete("siswa", record, record.nama)} onGraduate={openGraduateStudent} isAdmin={isAdmin} />}
       {tab === "alumni" && <AlumniPage alumni={displayData.alumni} busy={busy} isAdmin={isAdmin} onAdd={() => setModal({ type: "alumni", record: null })} onEdit={(record) => setModal({ type: "alumni", record })} onPreview={previewAlumni} onReactivate={(record) => setModal({ type: "confirm-reactivate-alumni", record })} onDelete={(record) => openDelete("alumni", record, record.nama)} onDeleteMany={(ids) => removeRecords("alumni", ids, "alumni")} />}
-      {tab === "tahun" && <AcademicYearsPage years={availableYears} registeredYears={academicYears} activeYear={activeYear} onAdd={openAcademicYear} onEdit={(record) => setModal({ type: "academic-year", record })} onDelete={(record) => setModal({ type: "delete-academic-year", record })} isAdmin={isAdmin} busy={busy} />}
+      {tab === "tahun" && <AcademicYearsPage years={availableYears} registeredYears={academicYears} activeYear={activeYear} onAdd={openAcademicYear} onEdit={(record) => setModal({ type: "academic-year", record })} onDelete={(record) => setModal({ type: "delete-academic-year", record })} onBack={() => setTab("siswa")} isAdmin={isAdmin} busy={busy} />}
       {tab === "classes" && <ClassesModal classes={classes} gradeLevels={getClassGradeLevels(schoolIdentity.jenjangPendidikan)} isAdmin={isAdmin} busy={busy} year={activeYear} onLoadUsers={loadManagedUsers} onClose={() => setTab("siswa")} onSave={saveClass} onDelete={deleteClass} pageMode />}
       {tab === "transferred" && <TransferManagementPage students={activeStudents} records={transferredStudents} busy={busy} isAdmin={isAdmin} onSave={saveStudentTransfer} onBack={() => setTab("siswa")} onReactivate={reactivateTransferredStudent} onDelete={(record) => openDelete("siswa", record, record.nama)} />}
       {tab === "exited" && <ExitManagementPage students={activeStudents} records={exitedStudents} busy={busy} isAdmin={isAdmin} onSave={saveStudentExit} onBack={() => setTab("siswa")} onReactivate={reactivateExitedStudent} onDelete={(record) => openDelete("siswa", record, record.nama)} />}
@@ -3339,14 +3339,13 @@ function TransferManagementPage({ students, records, busy, isAdmin, onSave, onBa
   const selectedStudent = students.find((item) => item.id === studentId);
   return <><PageTitle title="Siswa Pindah" action={<button type="button" className="button button-quiet" onClick={onBack}><ArrowLeft size={16} /> Kembali ke Data Siswa</button>} />
     <div className="panel page-panel">
-      <div className="form-grid">
-        <Field label="Pilih siswa" required><CustomSelect className="field" value={studentId} onChange={(event) => { setStudentId(event.target.value); setForm({ pindahTanggal: "", sekolahTujuan: "", alasanPindah: "" }); }} ariaLabel="Pilih siswa pindah" placeholder="Pilih siswa" options={[{ value: "", label: "Pilih siswa", disabled: true }, ...students.map((item) => ({ value: item.id, label: `${item.nama} · ${item.kelas}` }))]} searchable /></Field>
-      </div>
+      {!selectedStudent && <div className="table-scroll"><table className="data-table full-table"><thead><tr><th>NIS</th><th>Nama</th><th>Kelas</th><th>Aksi</th></tr></thead><tbody>{students.map((student) => <tr key={student.id}><td>{student.nis || "—"}</td><td><b>{student.nama}</b></td><td>{student.kelas || "—"}</td><td><button type="button" className="button button-primary button-small" disabled={busy} onClick={() => { setStudentId(student.id); setForm({ pindahTanggal: "", sekolahTujuan: "", alasanPindah: "" }); }}>Catat Pindah</button></td></tr>)}</tbody></table>{!students.length && <EmptyState text="Belum ada siswa aktif." />}</div>}
       {selectedStudent && <form className="form-grid" onSubmit={async (event) => { event.preventDefault(); if (await onSave(selectedStudent, form)) { setStudentId(""); setForm({ pindahTanggal: "", sekolahTujuan: "", alasanPindah: "" }); } }}>
+        <p className="muted span-two">Siswa: <b>{selectedStudent.nama}</b> · {selectedStudent.kelas}</p>
         <Field label="Tanggal pindah" required><DatePicker ariaLabel="Tanggal pindah" value={form.pindahTanggal} onChange={(event) => setForm((current) => ({ ...current, pindahTanggal: event.target.value }))} required /></Field>
         <Field label="Sekolah tujuan" required><input className="field" value={form.sekolahTujuan} onChange={(event) => setForm((current) => ({ ...current, sekolahTujuan: event.target.value }))} required /></Field>
         <Field label="Alasan pindah" required><textarea className="field field-textarea" rows={3} value={form.alasanPindah} onChange={(event) => setForm((current) => ({ ...current, alasanPindah: event.target.value }))} required /></Field>
-        <footer className="modal-foot span-two"><button type="button" className="button button-primary" disabled={busy}>{busy ? "Menyimpan..." : "Simpan Siswa Pindah"}</button></footer>
+        <footer className="modal-foot span-two"><button type="button" className="button button-quiet" onClick={() => setStudentId("")}>Batal</button><button type="submit" className="button button-primary" disabled={busy}>{busy ? "Menyimpan..." : "Simpan Siswa Pindah"}</button></footer>
       </form>}
       <div className="table-scroll"><table className="data-table full-table"><thead><tr><th>NIS</th><th>Nama</th><th>Kelas terakhir</th><th>Tanggal pindah</th><th>Sekolah tujuan</th><th>Alasan</th><th>Aksi</th></tr></thead><tbody>{records.map((record) => <tr key={record.id}><td>{record.nis || "—"}</td><td><b>{record.nama}</b></td><td>{record.kelas || "—"}</td><td>{record.pindahTanggal ? formatDateId(record.pindahTanggal) : "—"}</td><td>{record.sekolahTujuan || "—"}</td><td>{record.alasanPindah || "—"}</td><td><div className="row-actions"><button type="button" className="row-icon" title="Aktifkan kembali" disabled={busy} onClick={() => onReactivate(record)}><RotateCcw size={15} /></button>{isAdmin && <button type="button" className="row-icon danger-icon" title="Hapus" disabled={busy} onClick={() => onDelete(record)}><Trash2 size={15} /></button>}</div></td></tr>)}</tbody></table>{!records.length && <EmptyState text="Belum ada siswa yang dicatat pindah." />}</div>
     </div>
@@ -3359,13 +3358,12 @@ function ExitManagementPage({ students, records, busy, isAdmin, onSave, onBack, 
   const selectedStudent = students.find((item) => item.id === studentId);
   return <><PageTitle title="Siswa Keluar" action={<button type="button" className="button button-quiet" onClick={onBack}><ArrowLeft size={16} /> Kembali ke Data Siswa</button>} />
     <div className="panel page-panel">
-      <div className="form-grid">
-        <Field label="Pilih siswa" required><CustomSelect className="field" value={studentId} onChange={(event) => { setStudentId(event.target.value); setForm({ keluarTanggal: "", alasanKeluar: "" }); }} ariaLabel="Pilih siswa keluar" placeholder="Pilih siswa" options={[{ value: "", label: "Pilih siswa", disabled: true }, ...students.map((item) => ({ value: item.id, label: `${item.nama} · ${item.kelas}` }))]} searchable /></Field>
-      </div>
+      {!selectedStudent && <div className="table-scroll"><table className="data-table full-table"><thead><tr><th>NIS</th><th>Nama</th><th>Kelas</th><th>Aksi</th></tr></thead><tbody>{students.map((student) => <tr key={student.id}><td>{student.nis || "—"}</td><td><b>{student.nama}</b></td><td>{student.kelas || "—"}</td><td><button type="button" className="button button-primary button-small" disabled={busy} onClick={() => { setStudentId(student.id); setForm({ keluarTanggal: "", alasanKeluar: "" }); }}>Catat Keluar</button></td></tr>)}</tbody></table>{!students.length && <EmptyState text="Belum ada siswa aktif." />}</div>}
       {selectedStudent && <form className="form-grid" onSubmit={async (event) => { event.preventDefault(); if (await onSave(selectedStudent, form)) { setStudentId(""); setForm({ keluarTanggal: "", alasanKeluar: "" }); } }}>
+        <p className="muted span-two">Siswa: <b>{selectedStudent.nama}</b> · {selectedStudent.kelas}</p>
         <Field label="Tanggal keluar" required><DatePicker ariaLabel="Tanggal keluar" value={form.keluarTanggal} onChange={(event) => setForm((current) => ({ ...current, keluarTanggal: event.target.value }))} required /></Field>
         <Field label="Alasan keluar" required><textarea className="field field-textarea" rows={3} value={form.alasanKeluar} onChange={(event) => setForm((current) => ({ ...current, alasanKeluar: event.target.value }))} required /></Field>
-        <footer className="modal-foot span-two"><button type="button" className="button button-primary" disabled={busy}>{busy ? "Menyimpan..." : "Simpan Siswa Keluar"}</button></footer>
+        <footer className="modal-foot span-two"><button type="button" className="button button-quiet" onClick={() => setStudentId("")}>Batal</button><button type="submit" className="button button-primary" disabled={busy}>{busy ? "Menyimpan..." : "Simpan Siswa Keluar"}</button></footer>
       </form>}
       <div className="table-scroll"><table className="data-table full-table"><thead><tr><th>NIS</th><th>Nama</th><th>Kelas terakhir</th><th>Tanggal keluar</th><th>Alasan</th><th>Aksi</th></tr></thead><tbody>{records.map((record) => <tr key={record.id}><td>{record.nis || "—"}</td><td><b>{record.nama}</b></td><td>{record.kelas || "—"}</td><td>{record.keluarTanggal ? formatDateId(record.keluarTanggal) : "—"}</td><td>{record.alasanKeluar || "—"}</td><td><div className="row-actions"><button type="button" className="row-icon" title="Aktifkan kembali" disabled={busy} onClick={() => onReactivate(record)}><RotateCcw size={15} /></button>{isAdmin && <button type="button" className="row-icon danger-icon" title="Hapus" disabled={busy} onClick={() => onDelete(record)}><Trash2 size={15} /></button>}</div></td></tr>)}</tbody></table>{!records.length && <EmptyState text="Belum ada siswa yang dicatat keluar." />}</div>
     </div>
@@ -3500,22 +3498,28 @@ function ClassesModal({ classes, gradeLevels, isAdmin, busy, year, onLoadUsers, 
   const duplicateHomerooms = [...homeroomByClass.entries()].filter(([, assigned]) => assigned.length > 1);
   const formHomerooms = homeroomByClass.get(form.nama.trim()) || [];
   const formWaliKelas = formHomerooms.length === 1 ? formHomerooms[0].nama || "" : "";
+  const classTable = <div className="table-scroll"><table className="data-table full-table"><thead><tr><th>Nama Kelas</th><th>Tingkat</th><th>Wali Kelas</th>{isAdmin && <th>Aksi</th>}</tr></thead><tbody>{sortedClasses.map((item) => {
+    const assigned = homeroomByClass.get(String(item.nama || "").trim()) || [];
+    const waliName = assigned.length === 1 ? assigned[0].nama || "—" : assigned.length > 1 ? "Konflik: beberapa Wali Kelas" : "Belum ditugaskan";
+    return <tr key={item.id}><td><b>{item.nama}</b></td><td>{item.tingkat}</td><td>{waliName}</td>{isAdmin && <td><div className="row-actions"><button className="row-icon" title={`Edit kelas ${item.nama}`} disabled={busy} onClick={() => edit(item)}><Pencil size={15} /></button><button className="row-icon danger-icon" title={`Hapus kelas ${item.nama}`} disabled={busy} onClick={() => setDeleteTarget(item)}><Trash2 size={15} /></button></div></td>}</tr>;
+  })}</tbody></table>{!sortedClasses.length && <EmptyState text="Belum ada data kelas." />}</div>;
+  const classForm = <div className="form-grid">
+    <Field label="Nama kelas" required><input className="field" value={form.nama} onChange={(event) => setForm((current) => ({ ...current, nama: event.target.value }))} placeholder="Contoh: VI A" required /></Field>
+    <Field label="Tingkat kelas" required><CustomSelect className="field" value={form.tingkat} onChange={(event) => setForm((current) => ({ ...current, tingkat: event.target.value }))} required ariaLabel="Tingkat kelas" placeholder="Pilih tingkat" options={[{ value: "", label: "Pilih tingkat", disabled: true }, ...gradeLevels]} /></Field>
+    <Field label="Wali kelas"><input className="field" value={formHomerooms.length > 1 ? "Konflik: lebih dari satu Wali Kelas" : formWaliKelas || "Belum ditugaskan di Manajemen Pengguna"} readOnly /></Field>
+    {usersError && <span className="form-error span-two">Daftar pengguna gagal dimuat: {usersError}</span>}
+  </div>;
   const content = <>
     <div className="modal-body">
       {duplicateHomerooms.length > 0 && <div className="inline-error" role="alert">{duplicateHomerooms.map(([className, assigned]) => `Kelas ${className} memiliki lebih dari satu Wali Kelas: ${assigned.map((item) => item.nama).filter(Boolean).join(", ")}.`).join(" ")}</div>}
-      {adding ? <form className="form-grid" onSubmit={save}>
-        <Field label="Nama kelas" required><input className="field" value={form.nama} onChange={(event) => setForm((current) => ({ ...current, nama: event.target.value }))} placeholder="Contoh: VI A" required /></Field>
-        <Field label="Tingkat kelas" required><CustomSelect className="field" value={form.tingkat} onChange={(event) => setForm((current) => ({ ...current, tingkat: event.target.value }))} required ariaLabel="Tingkat kelas" placeholder="Pilih tingkat" options={[{ value: "", label: "Pilih tingkat", disabled: true }, ...gradeLevels]} /></Field>
-        <Field label="Wali kelas"><input className="field" value={formHomerooms.length > 1 ? "Konflik: lebih dari satu Wali Kelas" : formWaliKelas || "Belum ditugaskan di Manajemen Pengguna"} readOnly /></Field>
-        {usersError && <span className="form-error span-two">Daftar pengguna gagal dimuat: {usersError}</span>}
-        <footer className="modal-foot span-two"><button type="button" className="button button-quiet" onClick={cancelForm}>Kembali</button><button className="button button-primary" disabled={busy || usersLoading || formHomerooms.length > 1}>{busy ? "Menyimpan..." : editing ? "Simpan Perubahan" : "Simpan Kelas"}</button></footer>
-      </form> :       <div className="table-scroll"><table className="data-table full-table"><thead><tr><th>Nama Kelas</th><th>Tingkat</th><th>Wali Kelas</th>{isAdmin && <th>Aksi</th>}</tr></thead><tbody>{sortedClasses.map((item) => {
-        const assigned = homeroomByClass.get(String(item.nama || "").trim()) || [];
-        const waliName = assigned.length === 1 ? assigned[0].nama || "—" : assigned.length > 1 ? "Konflik: beberapa Wali Kelas" : "Belum ditugaskan";
-        return <tr key={item.id}><td><b>{item.nama}</b></td><td>{item.tingkat}</td><td>{waliName}</td>{isAdmin && <td><div className="row-actions"><button className="row-icon" title={`Edit kelas ${item.nama}`} disabled={busy} onClick={() => edit(item)}><Pencil size={15} /></button><button className="row-icon danger-icon" title={`Hapus kelas ${item.nama}`} disabled={busy} onClick={() => setDeleteTarget(item)}><Trash2 size={15} /></button></div></td>}</tr>;
-      })}</tbody></table>{!sortedClasses.length && <EmptyState text="Belum ada data kelas." />}</div>}
+      {adding && !pageMode
+        ? <form onSubmit={save}>{classForm}<footer className="modal-foot span-two"><button type="button" className="button button-quiet" onClick={cancelForm}>Kembali</button><button type="submit" className="button button-primary" disabled={busy || usersLoading || formHomerooms.length > 1}>{busy ? "Menyimpan..." : editing ? "Simpan Perubahan" : "Simpan Kelas"}</button></footer></form>
+        : (pageMode && adding ? null : classTable)}
     </div>
     {!adding && <footer className="modal-foot">{pageMode ? <button type="button" className="button button-quiet" onClick={onClose}><ArrowLeft size={16} /> Kembali ke Data Siswa</button> : <button type="button" className="button button-quiet" onClick={onClose}>Tutup</button>}{isAdmin && <button type="button" className="button button-primary" onClick={startAdding}><Plus size={16} /> Tambah Kelas</button>}</footer>}
+    {pageMode && adding && <Modal title={editing ? "Edit Kelas" : "Tambah Kelas"} onClose={cancelForm}>
+      <form onSubmit={save}><div className="modal-body">{classForm}</div><footer className="modal-foot"><button type="button" className="button button-quiet" onClick={cancelForm}>Batal</button><button type="submit" className="button button-primary" disabled={busy || usersLoading || formHomerooms.length > 1}>{busy ? "Menyimpan..." : editing ? "Simpan Perubahan" : "Simpan Kelas"}</button></footer></form>
+    </Modal>}
     {deleteTarget && <ConfirmModal title="Hapus kelas?" text={`Kelas ${deleteTarget.nama} akan dihapus dari tahun pelajaran aktif. Kelas yang masih digunakan siswa aktif tidak dapat dihapus.`} onCancel={() => setDeleteTarget(null)} onConfirm={remove} busy={busy} />}
   </>;
   if (pageMode) return <><PageTitle eyebrow={`TAHUN PELAJARAN ${year}`} title="Data Kelas" />{content}</>;
@@ -3605,7 +3609,7 @@ function SubjectsModal({ subjects, gradeLevels, busy, loading, loadError, isAdmi
     </section>
     {adding && <Modal title={editing ? "Edit Mata Pelajaran" : "Tambah Mata Pelajaran"} onClose={closeForm} wide>
       <form onSubmit={save}>
-        {subjectForm}
+        <div className="modal-body">{subjectForm}</div>
         <footer className="modal-foot"><button type="button" className="button button-quiet" onClick={closeForm}>Batal</button><button type="submit" className="button button-primary" disabled={busy}>{busy ? "Menyimpan..." : editing ? "Simpan Perubahan" : "Simpan Mata Pelajaran"}</button></footer>
       </form>
     </Modal>}
@@ -3625,9 +3629,9 @@ function SubjectsModal({ subjects, gradeLevels, busy, loading, loadError, isAdmi
   return <Modal title="Data Mata Pelajaran" onClose={onClose} wide>{pageContent}</Modal>;
 }
 
-function AcademicYearsPage({ years, registeredYears, activeYear, onAdd, onEdit, onDelete, isAdmin, busy }) {
+function AcademicYearsPage({ years, registeredYears, activeYear, onAdd, onEdit, onDelete, onBack, isAdmin, busy }) {
   const recordByYear = new Map(registeredYears.map((item) => [item.tahun, item]));
-  return <><PageTitle title="Tahun Pelajaran" action={isAdmin && <button className="button button-primary" onClick={onAdd}><Plus size={16} /> Tambah Tahun Pelajaran</button>} />
+  return <><PageTitle title="Tahun Pelajaran" action={<div className="page-actions">{isAdmin && <button className="button button-primary" onClick={onAdd}><Plus size={16} /> Tambah Tahun Pelajaran</button>}<button type="button" className="button button-quiet" onClick={onBack}><ArrowLeft size={16} /> Kembali ke Data Siswa</button></div>} />
     <div className="panel page-panel">
       <div className="table-scroll"><table className="data-table full-table"><thead><tr><th>Tahun Pelajaran</th><th>Mulai Tanggal</th><th>Akhir Tanggal</th><th>Status</th><th>Aksi</th></tr></thead><tbody>{years.map((item) => {
         const record = recordByYear.get(item);
@@ -3681,7 +3685,6 @@ function AcademicYearModal({ record, years, activeYear, busy, onClose, onSave })
       }} placeholder="2026/2027" maxLength={9} pattern="[0-9]{4}/[0-9]{4}" readOnly={Boolean(record)} required /></Field>
       <Field label="Mulai tanggal" required><DatePicker ariaLabel="Tanggal mulai tahun pelajaran" value={tanggalMulai} onChange={(event) => setTanggalMulai(event.target.value)} required /></Field>
       <Field label="Akhir tanggal" required><DatePicker ariaLabel="Tanggal akhir tahun pelajaran" value={tanggalAkhir} onChange={(event) => setTanggalAkhir(event.target.value)} required /></Field>
-      {record && <div className="field-help span-two">Nama tahun pelajaran menjadi kunci arsip nilai dan foto, sehingga hanya rentang tanggal yang dapat diubah.</div>}
       {!record && isNextYear && <>
         <div className="field-help span-two">Tahun terbaru akan langsung aktif. Nilai dan foto lama tetap sebagai arsip dan tidak dibawa ke tahun baru.</div>
         <label className="academic-year-checkbox span-two"><input type="checkbox" checked={advanceStudents} onChange={(event) => setAdvanceStudents(event.target.checked)} /><span>Naikkan kelas siswa sesuai tingkat berikutnya</span></label>
