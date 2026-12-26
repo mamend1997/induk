@@ -354,6 +354,12 @@ export function validateSchoolIdentity(body) {
     namaKepalaSekolah: typeof body.namaKepalaSekolah === "string" ? body.namaKepalaSekolah.trim() : "",
     nip: typeof body.nip === "string" ? body.nip.trim() : "",
     logoData: validateImageData(body.logoData, "Logo sekolah", false),
+    loginBannerLeft: body.loginBannerLeft === undefined
+      ? ""
+      : validateImageData(body.loginBannerLeft, "Banner login kiri", false),
+    loginBannerRight: body.loginBannerRight === undefined
+      ? ""
+      : validateImageData(body.loginBannerRight, "Banner login kanan", false),
     dashboardWelcomeImage: body.dashboardWelcomeImage === undefined
       ? ""
       : validateImageData(body.dashboardWelcomeImage, "Banner dashboard", false),
@@ -391,6 +397,8 @@ async function getSchoolIdentity(actor) {
     namaKepalaSekolah: data.namaKepalaSekolah || "",
     nip: data.nip || "",
     logoData: data.logoData || "",
+    loginBannerLeft: typeof data.loginBannerLeft === "string" ? data.loginBannerLeft : "",
+    loginBannerRight: typeof data.loginBannerRight === "string" ? data.loginBannerRight : "",
     dashboardWelcomeImage: typeof data.dashboardWelcomeImage === "string" ? data.dashboardWelcomeImage : "",
     dashboardWelcomeTitle: typeof data.dashboardWelcomeTitle === "string" && data.dashboardWelcomeTitle.trim()
       ? data.dashboardWelcomeTitle.trim()

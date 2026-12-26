@@ -38,8 +38,11 @@ ChartJS.register(ArcElement, BarElement, CategoryScale, LinearScale, Tooltip, Le
 
 const SCHOOL = "SD Muhammadiyah Cimanggu";
 const SCHOOL_NAME_STORAGE_KEY = "buku-induk-digital.namaSekolah";
+const SCHOOL_IDENTITY_STORAGE_KEY = "buku-induk-digital.identitasSekolah";
 const DEFAULT_SCHOOL_IDENTITY = {
   namaSekolah: SCHOOL, jenjangPendidikan: "SD", npsn: "", alamat: "", namaKepalaSekolah: "", nip: "", logoData: "",
+  loginBannerLeft: "",
+  loginBannerRight: "",
   dashboardWelcomeImage: "",
   dashboardWelcomeTitle: "Selamat Datang",
   dashboardWelcomeMessage: "",
@@ -47,7 +50,8 @@ const DEFAULT_SCHOOL_IDENTITY = {
 function getCachedSchoolIdentity() {
   try {
     const namaSekolah = window.localStorage.getItem(SCHOOL_NAME_STORAGE_KEY)?.trim();
-    return { ...DEFAULT_SCHOOL_IDENTITY, ...(namaSekolah ? { namaSekolah } : {}) };
+    const stored = JSON.parse(window.localStorage.getItem(SCHOOL_IDENTITY_STORAGE_KEY) || "null");
+    return { ...DEFAULT_SCHOOL_IDENTITY, ...(stored && typeof stored === "object" ? stored : {}), ...(namaSekolah ? { namaSekolah } : {}) };
   } catch (error) {
     console.warn("Nama sekolah lokal tidak dapat dibaca.", error);
     return DEFAULT_SCHOOL_IDENTITY;
@@ -59,6 +63,12 @@ function cacheSchoolName(namaSekolah) {
   } catch (error) {
     console.warn("Nama sekolah lokal tidak dapat disimpan.", error);
   }
+}
+function cacheSchoolIdentity(identity) {
+  try { window.localStorage.setItem(SCHOOL_IDENTITY_STORAGE_KEY, JSON.stringify(identity)); } catch (error) {
+    console.warn("Identitas sekolah lokal tidak dapat disimpan.", error);
+  }
+  cacheSchoolName(identity.namaSekolah);
 }
 const DEFAULT_ACADEMIC_YEAR = "2025/2026";
 const MONTH_NAMES = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
@@ -586,17 +596,19 @@ function ConfirmModal({ title, text, onCancel, onConfirm, busy, confirmLabel = "
   </Modal>;
 }
 
-function Login({ onLogin, busy, error }) {
+function Login({ onLogin, busy, error, schoolIdentity }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const leftBannerStyle = schoolIdentity?.loginBannerLeft ? { "--login-banner-left": `url("${schoolIdentity.loginBannerLeft}")` } : undefined;
+  const rightBannerStyle = schoolIdentity?.loginBannerRight ? { "--login-banner-right": `url("${schoolIdentity.loginBannerRight}")` } : undefined;
   return <main className="login-page">
-    <section className="login-art">
+    <section className="login-art" style={leftBannerStyle}>
       <div className="brand-lockup"><div className="brand-mark"><GraduationCap size={24} /></div><div><b>Buku Induk</b><span>Digital Sekolah</span></div></div>
       <div className="art-copy"><h1>Semua data siswa,<br /><em>dalam satu tempat.</em></h1><p>Kelola identitas, nilai semester, dan dokumentasi siswa dengan mudah dan aman.</p></div>
       <div className="art-shape shape-one" /><div className="art-shape shape-two" />
     </section>
-    <section className="login-side"><div className="login-card">
+    <section className="login-side" style={rightBannerStyle}><div className="login-card">
       <div className="mobile-brand"><div className="brand-mark"><GraduationCap size={23} /></div><b>Buku Induk Digital</b></div>
       <h2>Masuk ke akun Anda</h2>
       <form onSubmit={(event) => { event.preventDefault(); onLogin(email, password); }}>
@@ -1001,7 +1013,7 @@ function App() {
       if (active) {
         const identity = { ...DEFAULT_SCHOOL_IDENTITY, ...(result.identity || {}) };
         setSchoolIdentity(identity);
-        cacheSchoolName(identity.namaSekolah);
+        cacheSchoolIdentity(identity);
       }
     }).catch((error) => {
       if (active) setSchoolIdentityLoadError(getError(error));
@@ -1541,6 +1553,8 @@ function App() {
         namaKepalaSekolah: String(values.namaKepalaSekolah || "").trim(),
         nip: String(values.nip || "").trim(),
         logoData: String(values.logoData || ""),
+        loginBannerLeft: String(values.loginBannerLeft || ""),
+        loginBannerRight: String(values.loginBannerRight || ""),
         dashboardWelcomeImage: String(values.dashboardWelcomeImage || ""),
         dashboardWelcomeTitle: String(values.dashboardWelcomeTitle || "").trim(),
         dashboardWelcomeMessage: String(values.dashboardWelcomeMessage || "").trim(),
@@ -1552,6 +1566,8 @@ function App() {
         throw new Error("Pilih jenjang pendidikan sekolah.");
       }
       if (normalized.logoData.length > 220000) throw new Error("Ukuran logo terlalu besar setelah kompresi.");
+      if (normalized.loginBannerLeft.length > 220000) throw new Error("Ukuran banner login kiri terlalu besar setelah kompresi.");
+      if (normalized.loginBannerRight.length > 220000) throw new Error("Ukuran banner login kanan terlalu besar setelah kompresi.");
       if (normalized.dashboardWelcomeImage.length > 220000) throw new Error("Ukuran banner terlalu besar setelah kompresi.");
       if (!normalized.dashboardWelcomeTitle || normalized.dashboardWelcomeTitle.length > 100) {
         throw new Error("Judul sambutan wajib diisi dan maksimal 100 karakter.");
@@ -1561,7 +1577,7 @@ function App() {
       }
       const { identity } = await adminRequest("save-school-identity", normalized);
       setSchoolIdentity({ ...DEFAULT_SCHOOL_IDENTITY, ...identity });
-      cacheSchoolName(identity.namaSekolah);
+      cacheSchoolIdentity({ ...DEFAULT_SCHOOL_IDENTITY, ...identity });
       setSchoolIdentityLoadError("");
       toastSuccess("Identitas sekolah berhasil disimpan.", { activityType: "update", resourceType: "school-identity" });
       return true;
@@ -2585,7 +2601,7 @@ function App() {
 
   if (!isFirebaseConfigured) return <div className="setup-notice"><div className="notice-icon"><CircleHelp size={25} /></div><span className="eyebrow">KONFIGURASI DIPERLUKAN</span><h1>Hubungkan proyek Firebase</h1><p>Isi nilai Firebase pada file <code>.env</code> menggunakan panduan di <code>.env.example</code>, lalu jalankan ulang server lokal.</p></div>;
   if (!authReady) return <LoadingSkeleton label="Memuat sesi aman..." />;
-  if (!user || !profile) return <Login onLogin={handleLogin} busy={loginBusy} error={loginError} />;
+  if (!user || !profile) return <Login onLogin={handleLogin} busy={loginBusy} error={loginError} schoolIdentity={schoolIdentity} />;
   if (!dataReady) return <LoadingSkeleton label="Menyinkronkan data Firestore..." />;
 
   const openStudent = (student = null) => {
@@ -4869,6 +4885,7 @@ function BackupRestorePanel({ onExport, onRestoreDocuments, onRestorePhoto, onBa
 function SchoolIdentityForm({ identity, busy, isAdmin, onSave }) {
   const [form, setForm] = useState({ ...DEFAULT_SCHOOL_IDENTITY, ...identity });
   const [imageError, setImageError] = useState("");
+  const [loginBannerError, setLoginBannerError] = useState("");
   const [bannerImageError, setBannerImageError] = useState("");
   useEffect(() => setForm({ ...DEFAULT_SCHOOL_IDENTITY, ...identity }), [identity]);
   const change = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }));
@@ -4896,10 +4913,23 @@ function SchoolIdentityForm({ identity, busy, isAdmin, onSave }) {
       setBannerImageError(getError(error));
     }
   };
+  const chooseLoginBanner = (key) => async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    try {
+      const imageData = await prepareSmallImageData(file);
+      setForm((current) => ({ ...current, [key]: imageData }));
+      setLoginBannerError("");
+    } catch (error) {
+      setLoginBannerError(getError(error));
+    }
+  };
   const submit = async (event) => {
     event.preventDefault();
     if (await onSave(form)) {
       setImageError("");
+      setLoginBannerError("");
       setBannerImageError("");
     }
   };
@@ -4917,6 +4947,22 @@ function SchoolIdentityForm({ identity, busy, isAdmin, onSave }) {
         <div className="school-logo-actions"><input className="field file-field" type="file" accept="image/png,image/jpeg,image/webp" onChange={chooseLogo} disabled={!isAdmin || busy} /></div>
         {Boolean(form.logoData) && isAdmin && <button type="button" className="button button-quiet button-small" disabled={busy} onClick={() => setForm((current) => ({ ...current, logoData: "" }))}>Hapus logo</button>}
       </div>{imageError && <span className="form-error">{imageError}</span>}</div>
+      <div className="span-two login-banner-settings">
+        <h4>Banner halaman login</h4>
+        <div className="login-banner-fields">
+          <div className="field-wrap"><span className="field-label">Banner kiri</span>
+            <div className="login-banner-preview">{form.loginBannerLeft ? <img src={form.loginBannerLeft} alt="Pratinjau banner login kiri" /> : <ImagePlus size={27} />}</div>
+            <input className="field file-field" type="file" accept="image/png,image/jpeg,image/webp" onChange={chooseLoginBanner("loginBannerLeft")} disabled={!isAdmin || busy} />
+            {Boolean(form.loginBannerLeft) && isAdmin && <button type="button" className="button button-quiet button-small" disabled={busy} onClick={() => setForm((current) => ({ ...current, loginBannerLeft: "" }))}>Gunakan latar bawaan</button>}
+          </div>
+          <div className="field-wrap"><span className="field-label">Banner kanan</span>
+            <div className="login-banner-preview">{form.loginBannerRight ? <img src={form.loginBannerRight} alt="Pratinjau banner login kanan" /> : <ImagePlus size={27} />}</div>
+            <input className="field file-field" type="file" accept="image/png,image/jpeg,image/webp" onChange={chooseLoginBanner("loginBannerRight")} disabled={!isAdmin || busy} />
+            {Boolean(form.loginBannerRight) && isAdmin && <button type="button" className="button button-quiet button-small" disabled={busy} onClick={() => setForm((current) => ({ ...current, loginBannerRight: "" }))}>Gunakan latar bawaan</button>}
+          </div>
+        </div>
+        {loginBannerError && <span className="form-error">{loginBannerError}</span>}
+      </div>
       <div className="span-two dashboard-welcome-settings">
         <h4>Banner selamat datang dashboard</h4>
         <div className="field-wrap dashboard-banner-upload">
