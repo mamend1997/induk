@@ -3577,39 +3577,50 @@ function SubjectsModal({ subjects, gradeLevels, busy, loading, loadError, isAdmi
     setGradeLevelError("");
   };
   const confirmDelete = async () => {
-    if (await onDelete(deleteTarget.id)) setDeleteTarget(null);
+    if (deleteTarget && await onDelete(deleteTarget.id)) setDeleteTarget(null);
   };
   const sortedSubjects = [...subjects].sort((left, right) => String(left.nama || "").localeCompare(String(right.nama || ""), "id"));
+  const subjectForm = <div className="form-grid">
+    <Field label="Nama mata pelajaran" required><input className="field" maxLength={120} value={form.nama} onChange={(event) => setForm((current) => ({ ...current, nama: event.target.value }))} placeholder="Contoh: Bahasa Jawa" required /></Field>
+    <Field label="Kode mapel"><input className="field" maxLength={20} value={form.kode} onChange={(event) => setForm((current) => ({ ...current, kode: event.target.value }))} placeholder="Contoh: MTK" /></Field>
+    <fieldset className="subject-grade-level-field">
+      <legend>Jenjang kelas <i>*</i></legend>
+      {gradeLevels.length
+        ? <div className="subject-grade-level-options">{gradeLevels.map((level) => <label className="subject-grade-level-option" key={level}><input type="checkbox" checked={form.jenjangKelas.includes(level)} onChange={() => toggleGradeLevel(level)} /><span>{level}</span></label>)}</div>
+        : <span className="form-error">Atur jenjang pendidikan sekolah terlebih dahulu.</span>}
+      {gradeLevelError && <span className="form-error">{gradeLevelError}</span>}
+    </fieldset>
+    <Field label="Kategori" required><CustomSelect className="field" value={form.kategori} onChange={(event) => setForm((current) => ({ ...current, kategori: event.target.value }))} required ariaLabel="Kategori mata pelajaran" placeholder="Pilih kategori" options={[{ value: "", label: "Pilih kategori", disabled: true }, "Umum", "Mulok"]} /></Field>
+    <Field label="Nama guru" required><input className="field" maxLength={120} value={form.namaGuru} onChange={(event) => setForm((current) => ({ ...current, namaGuru: event.target.value }))} required /></Field>
+  </div>;
+  if (pageMode) return <>
+    <PageTitle title="Data Mata Pelajaran" action={<button type="button" className="button button-quiet" onClick={onClose}><ArrowLeft size={16} /> Kembali ke Nilai Ujian</button>} />
+    <section className="page-section subjects-page">
+      {loadError && <div className="inline-error">{loadError}<button type="button" onClick={onRetry}>Coba lagi</button></div>}
+      {loading ? <SettingsInlineSkeleton /> : <div className="table-scroll"><table className="data-table full-table"><thead><tr><th>Nama Mata Pelajaran</th><th>Kode Mapel</th><th>Jenjang Kelas</th><th>Kategori</th><th>Nama Guru</th><th>Aksi</th></tr></thead><tbody>{sortedSubjects.map((item) => {
+        const levels = Array.isArray(item.jenjangKelas) && item.jenjangKelas.length ? item.jenjangKelas.join(", ") : "Semua jenjang";
+        return <tr key={item.id}><td><b>{item.nama}</b></td><td>{item.kode || "—"}</td><td title={levels}>{levels}</td><td>{item.kategori}</td><td>{item.namaGuru}</td><td><div className="row-actions"><button className="row-icon" title="Edit mata pelajaran" disabled={busy} onClick={() => edit(item)}><Pencil size={15} /></button>{isAdmin && <button className="row-icon danger-icon" title="Hapus mata pelajaran" disabled={busy} onClick={() => setDeleteTarget(item)}><Trash2 size={15} /></button>}</div></td></tr>;
+      })}</tbody></table>{!sortedSubjects.length && <EmptyState text="Belum ada data mata pelajaran." />}</div>}
+      {!loading && <footer className="modal-foot"><button type="button" className="button button-primary" disabled={busy} onClick={startAdding}><Plus size={16} /> Tambah Mata Pelajaran</button></footer>}
+    </section>
+    {adding && <Modal title={editing ? "Edit Mata Pelajaran" : "Tambah Mata Pelajaran"} onClose={closeForm} wide>
+      <form onSubmit={save}>
+        {subjectForm}
+        <footer className="modal-foot"><button type="button" className="button button-quiet" onClick={closeForm}>Batal</button><button type="submit" className="button button-primary" disabled={busy}>{busy ? "Menyimpan..." : editing ? "Simpan Perubahan" : "Simpan Mata Pelajaran"}</button></footer>
+      </form>
+    </Modal>}
+    {deleteTarget && <ConfirmModal title={`Hapus ${deleteTarget.nama}?`} text="Nilai lama tetap tersimpan sebagai riwayat." onCancel={() => setDeleteTarget(null)} onConfirm={confirmDelete} busy={busy} confirmLabel="Hapus" />}
+  </>;
   const pageContent = <>
     <div className="modal-body">
       {loadError && <div className="inline-error">{loadError}<button type="button" onClick={onRetry}>Coba lagi</button></div>}
-      {adding ? <form className="form-grid" onSubmit={save}>
-        <Field label="Nama mata pelajaran" required><input className="field" maxLength={120} value={form.nama} onChange={(event) => setForm((current) => ({ ...current, nama: event.target.value }))} placeholder="Contoh: Bahasa Jawa" required /></Field>
-        <Field label="Kode mapel"><input className="field" maxLength={20} value={form.kode} onChange={(event) => setForm((current) => ({ ...current, kode: event.target.value }))} placeholder="Contoh: MTK" /></Field>
-        <fieldset className="subject-grade-level-field">
-          <legend>Jenjang kelas <i>*</i></legend>
-          {gradeLevels.length
-            ? <div className="subject-grade-level-options">{gradeLevels.map((level) => <label className="subject-grade-level-option" key={level}><input type="checkbox" checked={form.jenjangKelas.includes(level)} onChange={() => toggleGradeLevel(level)} /><span>{level}</span></label>)}</div>
-            : <span className="form-error">Atur jenjang pendidikan sekolah terlebih dahulu.</span>}
-          {gradeLevelError && <span className="form-error">{gradeLevelError}</span>}
-        </fieldset>
-        <Field label="Kategori" required><CustomSelect className="field" value={form.kategori} onChange={(event) => setForm((current) => ({ ...current, kategori: event.target.value }))} required ariaLabel="Kategori mata pelajaran" placeholder="Pilih kategori" options={[{ value: "", label: "Pilih kategori", disabled: true }, "Umum", "Mulok"]} /></Field>
-        <Field label="Nama guru" required><input className="field" maxLength={120} value={form.namaGuru} onChange={(event) => setForm((current) => ({ ...current, namaGuru: event.target.value }))} required /></Field>
-        <footer className="modal-foot span-two"><button type="button" className="button button-quiet" onClick={closeForm}>Kembali</button><button className="button button-primary" disabled={busy}>{busy ? "Menyimpan..." : editing ? "Simpan Perubahan" : "Simpan Mata Pelajaran"}</button></footer>
-      </form> : loading ? <SettingsInlineSkeleton /> : <div className="table-scroll"><table className="data-table full-table"><thead><tr><th>Nama Mata Pelajaran</th><th>Kode Mapel</th><th>Jenjang Kelas</th><th>Kategori</th><th>Nama Guru</th><th>Aksi</th></tr></thead><tbody>{sortedSubjects.map((item) => {
+      {adding ? <form className="form-grid" onSubmit={save}>{subjectForm}<footer className="modal-foot span-two"><button type="button" className="button button-quiet" onClick={closeForm}>Kembali</button><button type="submit" className="button button-primary" disabled={busy}>{busy ? "Menyimpan..." : editing ? "Simpan Perubahan" : "Simpan Mata Pelajaran"}</button></footer></form> : loading ? <SettingsInlineSkeleton /> : <div className="table-scroll"><table className="data-table full-table"><thead><tr><th>Nama Mata Pelajaran</th><th>Kode Mapel</th><th>Jenjang Kelas</th><th>Kategori</th><th>Nama Guru</th><th>Aksi</th></tr></thead><tbody>{sortedSubjects.map((item) => {
         const levels = Array.isArray(item.jenjangKelas) && item.jenjangKelas.length ? item.jenjangKelas.join(", ") : "Semua jenjang";
         return <tr key={item.id}><td><b>{item.nama}</b></td><td>{item.kode || "—"}</td><td title={levels}>{levels}</td><td>{item.kategori}</td><td>{item.namaGuru}</td><td><div className="row-actions"><button className="row-icon" title="Edit mata pelajaran" disabled={busy} onClick={() => edit(item)}><Pencil size={15} /></button>{isAdmin && <button className="row-icon danger-icon" title="Hapus mata pelajaran" disabled={busy} onClick={() => setDeleteTarget(item)}><Trash2 size={15} /></button>}</div></td></tr>;
       })}</tbody></table>{!sortedSubjects.length && <EmptyState text="Belum ada data mata pelajaran." />}</div>}
     </div>
-    {!adding && <footer className="modal-foot">{!pageMode && <button type="button" className="button button-quiet" onClick={onClose}>Tutup</button>}<button type="button" className="button button-primary" disabled={busy || loading} onClick={startAdding}><Plus size={16} /> Tambah Mata Pelajaran</button></footer>}
-    {deleteTarget && <div className="subject-delete-confirm" role="alertdialog" aria-label="Konfirmasi hapus mata pelajaran">
-      <div><b>Hapus “{deleteTarget.nama}”?</b><span>Nilai lama tetap tersimpan sebagai riwayat.</span></div>
-      <div className="row-actions"><button type="button" className="button button-quiet button-small" disabled={busy} onClick={() => setDeleteTarget(null)}>Batal</button><button type="button" className="button button-danger button-small" disabled={busy} onClick={confirmDelete}>{busy ? "Menghapus..." : "Hapus"}</button></div>
-    </div>}
-  </>;
-  if (pageMode) return <>
-    <PageTitle title="Data Mata Pelajaran" action={<button type="button" className="button button-quiet" onClick={onClose}><ArrowLeft size={16} /> Kembali ke Nilai Ujian</button>} />
-    <section className="page-section subjects-page">{pageContent}</section>
+    {!adding && <footer className="modal-foot"><button type="button" className="button button-quiet" onClick={onClose}>Tutup</button><button type="button" className="button button-primary" disabled={busy || loading} onClick={startAdding}><Plus size={16} /> Tambah Mata Pelajaran</button></footer>}
+    {deleteTarget && <ConfirmModal title={`Hapus ${deleteTarget.nama}?`} text="Nilai lama tetap tersimpan sebagai riwayat." onCancel={() => setDeleteTarget(null)} onConfirm={confirmDelete} busy={busy} confirmLabel="Hapus" />}
   </>;
   return <Modal title="Data Mata Pelajaran" onClose={onClose} wide>{pageContent}</Modal>;
 }
