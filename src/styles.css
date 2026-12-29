@@ -1252,6 +1252,25 @@ small, .eyebrow, .field-help, .result-count, .topbar .year-picker > span { font-
   .profile-chip .avatar-small { width: 28px; height: 28px; }
 }
 
+.grade-summary-legend {
+  flex: 1 1 0;
+  min-width: 0;
+  max-height: 116px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+  scrollbar-color: #9aa8bd #edf1f7;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
+.grade-summary-legend::-webkit-scrollbar { width: 6px; }
+.grade-summary-legend::-webkit-scrollbar-track { border-radius: 8px; background: #edf1f7; }
+.grade-summary-legend::-webkit-scrollbar-thumb { border-radius: 8px; background: #9aa8bd; }
+.grade-summary-legend .legend-row { grid-template-columns: 8px minmax(0, 1fr) auto; min-width: 0; }
+.grade-summary-legend .legend-row span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grade-summary-legend .legend-row b { white-space: nowrap; }
+
 /* Unified search/filter control sizing across application modules. */
 .student-toolbar .search-field,
 .student-filter-fields .field,
