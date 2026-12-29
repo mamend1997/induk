@@ -112,6 +112,8 @@ test("school identity validation accepts an empty logo and trims supplied fields
     namaKepalaSekolah: "",
     nip: "",
     logoData: "",
+    loginBannerLeft: "",
+    loginBannerRight: "",
     dashboardWelcomeImage: "",
     dashboardWelcomeTitle: "Selamat Datang",
     dashboardWelcomeMessage: "",
