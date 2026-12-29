@@ -22,6 +22,10 @@ async function authenticatedPostResponse(user, endpoint, payload, messages) {
 
 export async function authenticatedPost(user, endpoint, payload, messages) {
   const response = await authenticatedPostResponse(user, endpoint, payload, messages);
+  const contentType = response.headers.get("content-type") || "";
+  if (/text\/html/i.test(contentType)) {
+    throw new Error(messages.unexpectedContentType || messages.invalidResponse);
+  }
   let result;
   try { result = await response.json(); }
   catch { throw new Error(messages.invalidResponse); }

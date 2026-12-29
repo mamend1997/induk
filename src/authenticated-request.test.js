@@ -5,8 +5,26 @@ import { authenticatedPost, authenticatedPostBlob } from "./authenticated-reques
 const messages = {
   unavailable: "offline",
   invalidResponse: "invalid response",
+  unexpectedContentType: "unexpected content type",
   failed: "request failed",
 };
+
+test("reports when a Pages SPA fallback responds instead of the administrator API", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response("<!doctype html><html></html>", {
+    status: 200,
+    headers: { "Content-Type": "text/html; charset=utf-8" },
+  });
+
+  try {
+    await assert.rejects(
+      authenticatedPost({ async getIdToken() { return "token"; } }, "/api/admin", { action: "list-users" }, messages),
+      /unexpected content type/,
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
 
 test("refreshes the Firebase ID token once after an unauthorized response", async () => {
   const originalFetch = globalThis.fetch;

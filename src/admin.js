@@ -12,6 +12,7 @@ export async function adminRequest(action, values = {}) {
     {
       unavailable: "Fungsi administrator tidak dapat dijangkau. Jalankan aplikasi melalui Cloudflare Pages atau deploy ke Cloudflare Pages.",
       invalidResponse: "Fungsi administrator mengirim respons yang tidak valid.",
+      unexpectedContentType: "Endpoint administrator mengembalikan halaman aplikasi, bukan API. Pastikan Cloudflare Pages Functions di folder functions ikut ter-deploy.",
       failed: "Permintaan administrator gagal",
     },
   );
